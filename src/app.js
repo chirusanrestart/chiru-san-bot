@@ -753,15 +753,54 @@ async function startBotInternal() {
     );
 
     
+    let pairingPromptActive = false;
+    let pairingCodeRequested = false;
+
     sock.ev.on(
         "connection.update",
 
         async ({
             connection,
-            lastDisconnect
+            lastDisconnect,
+            qr
         }) => {
 
             if (sock !== activeSocket) return;
+
+            // requestPairingCode() só deve ser chamado depois que o socket
+            // já começou a conexão. O evento "qr" também é emitido nesse
+            // modo e é um gatilho seguro para solicitar o código.
+            if (
+                !state.creds.registered &&
+                !pairingPromptActive &&
+                !pairingCodeRequested &&
+                (connection === "connecting" || !!qr)
+            ) {
+                pairingPromptActive = true;
+
+                getReadline().question(
+                    "Digite seu número (ex: 5598999999999): ",
+                    async numero => {
+                        try {
+                            const codigo = await sock.requestPairingCode(
+                                numero.replace(/\D/g, "")
+                            );
+
+                            pairingCodeRequested = true;
+
+                            console.log("\nCódigo:");
+                            console.log(codigo);
+                        } catch (error) {
+                            console.error(
+                                "Erro ao gerar código:",
+                                error
+                            );
+                        } finally {
+                            pairingPromptActive = false;
+                        }
+                    }
+                );
+            }
 
             if (
                 connection ===
@@ -820,46 +859,6 @@ async function startBotInternal() {
             }
         }
     );
-
-    
-
-    if (
-        !state.creds.registered
-    ) {
-
-        getReadline().question(
-
-            "Digite seu número (ex: 5598999999999): ",
-
-            async numero => {
-
-                try {
-
-                    const codigo =
-                        await sock.requestPairingCode(
-                            numero
-                        );
-
-                    console.log(
-                        "\nCódigo:"
-                    );
-
-                    console.log(
-                        codigo
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "Erro ao gerar código:",
-                        error
-                    );
-                }
-
-                rl.close();
-            }
-        );
-    }
 }
 
 // Impede duas inicializações simultâneas, por exemplo se o início e uma
