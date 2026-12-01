@@ -767,48 +767,70 @@ async function startBotInternal() {
 
             if (sock !== activeSocket) return;
 
-            // requestPairingCode() só deve ser chamado depois que o socket
-            // já começou a conexão. O evento "qr" também é emitido nesse
-            // modo e é um gatilho seguro para solicitar o código.
-            if (
-                !state.creds.registered &&
-                !pairingPromptActive &&
-                !pairingCodeRequested &&
-                connection === "connecting"
-            ) {
-                pairingPromptActive = true;
+            // Pareamento por número: uma solicitação por socket, após a conexão inicial.
+    if (
+        !state.creds.registered &&
+        !pairingPromptActive &&
+        !pairingCodeRequested &&
+        connection === "connecting"
+    ) {
+        pairingPromptActive = true;
 
-                getReadline().question(
-                    "Digite seu número (ex: 5598999999999): ",
-                    async numero => {
-                        try {
-                            // Dá tempo para o socket concluir o handshake inicial.
-                            // Chamar requestPairingCode cedo demais pode produzir
-                            // 428 "Connection Closed".
-                            await sleep(1500);
+        getReadline().question(
+            "Digite seu número com código do país (ex: 5598999999999): ",
+            async numero => {
+                try {
+                    const phoneNumber = String(numero || "").replace(/\D/g, "");
 
-                            if (sock !== activeSocket) return;
-                            if (state.creds.registered) return;
-
-                            const codigo = await sock.requestPairingCode(
-                                numero.replace(/\D/g, "")
-                            );
-
-                            pairingCodeRequested = true;
-
-                            console.log("\nCódigo:");
-                            console.log(codigo);
-                        } catch (error) {
-                            console.error(
-                                "Erro ao gerar código:",
-                                error
-                            );
-                        } finally {
-                            pairingPromptActive = false;
-                        }
+                    if (phoneNumber.length < 8 || phoneNumber.length > 15) {
+                        console.error(
+                            "Número inválido. Informe o código do país e tente iniciar o bot novamente."
+                        );
+                        return;
                     }
-                );
+
+                    // Aguardar mais não garante que o WhatsApp aceitará o pedido,
+                    // mas evita solicitá-lo imediatamente no início do socket.
+                    await sleep(5000);
+
+                    if (sock !== activeSocket || state.creds.registered) return;
+
+                    // Uma única solicitação por socket. Se falhar, reinicie o bot
+                    // para abrir uma conexão nova em vez de reutilizar esta.
+                    pairingCodeRequested = true;
+
+                    const codigo = await sock.requestPairingCode(phoneNumber);
+
+                    console.log("\nCódigo de pareamento:");
+                    console.log(codigo);
+                    console.log(
+                        "No WhatsApp, escolha Dispositivos conectados > Conectar dispositivo > Conectar com número."
+                    );
+                } catch (error) {
+                    pairingCodeRequested = true;
+
+                    const statusCode =
+                        error?.output?.statusCode ??
+                        error?.statusCode ??
+                        error?.data?.statusCode;
+
+                    if (Number(statusCode) === 428) {
+                        console.error(
+                            "O WhatsApp fechou a conexão antes de gerar o código (428). " +
+                            "Esta tentativa foi interrompida; reinicie o bot para criar um socket novo."
+                        );
+                    } else {
+                        console.error(
+                            "Erro ao gerar código de pareamento:",
+                            error?.message || error
+                        );
+                    }
+                } finally {
+                    pairingPromptActive = false;
+                }
             }
+        );
+    }
 
             if (
                 connection ===
