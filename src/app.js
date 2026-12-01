@@ -27,6 +27,15 @@ import makeWASocket, {
     Browsers
 } from "@whiskeysockets/baileys";
 
+// Preferir versão do WhatsApp Web (mais atual) quando disponível.
+let fetchLatestWaWebVersion = null;
+try {
+    const baileysMod = await import("@whiskeysockets/baileys");
+    fetchLatestWaWebVersion = baileysMod.fetchLatestWaWebVersion ?? null;
+} catch {
+    fetchLatestWaWebVersion = null;
+}
+
 import P from "pino";
 import { Boom } from "@hapi/boom";
 
@@ -635,10 +644,26 @@ async function startBotInternal() {
             "./auth"
         );
 
-    const {
-        version
-    } =
-        await fetchLatestBaileysVersion();
+    // Busca a versão mais recente do WhatsApp Web para reduzir 428 por versão stale.
+    let version;
+    try {
+        if (typeof fetchLatestWaWebVersion === "function") {
+            const result = await fetchLatestWaWebVersion();
+            version = result.version;
+            console.log("📌 Versão WA Web:", version?.join?.(".") ?? version);
+        } else {
+            const result = await fetchLatestBaileysVersion();
+            version = result.version;
+            console.log("📌 Versão Baileys:", version?.join?.(".") ?? version);
+        }
+    } catch (versionError) {
+        console.warn("⚠️ Falha ao buscar versão; usando fallback do Baileys:", versionError?.message || versionError);
+        const result = await fetchLatestBaileysVersion();
+        version = result.version;
+    }
+
+    // Pequeno delay aleatório antes de abrir o socket ajuda a evitar 428 por rate-limit.
+    await sleep(1500 + Math.floor(Math.random() * 2000));
 
     const sock =
         makeWASocket({
@@ -647,7 +672,8 @@ async function startBotInternal() {
 
             version,
 
-            browser: Browsers.macOS("Chrome"),
+            // Chrome no Ubuntu costuma ser mais estável que Desktop/macOS em alguns RCs.
+            browser: Browsers.ubuntu("Chrome"),
 
             // Baileys não oferece desativação segura desse timeout; 24h evita
             // desconexões por timeout durante inicializações/rede muito lentas.
@@ -655,6 +681,9 @@ async function startBotInternal() {
 
             markOnlineOnConnect:
                 false,
+
+            // Reduz frequência de keep-alive agressivo que pode contribuir para 428.
+            keepAliveIntervalMs: 30000,
 
             logger:
                 P({
@@ -920,13 +949,17 @@ async function startBotInternal() {
                     "🔄 Conexão encerrada; tentando reconectar..."
                 );
 
+                // Delay maior + jitter evita loop de 428 por reconexão agressiva.
+                const reconnectDelay = 5000 + Math.floor(Math.random() * 10000);
+                console.log(`⏳ Aguardando ${reconnectDelay}ms antes de reconectar...`);
+
                 setTimeout(() => {
                     if (sock === activeSocket) return;
 
                     startBot().catch(error => {
                         console.error("❌ Falha na reconexão:", error);
                     });
-                }, 1000);
+                }, reconnectDelay);
                 } catch (error) {
                     console.error("❌ Erro tratando desconexão:", error);
                 }
