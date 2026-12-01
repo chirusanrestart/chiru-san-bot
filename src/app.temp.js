@@ -1,5 +1,1 @@
-import makeWASocket, {
-    useMultiFileAuthState,
-    fetchLatestBaileysVersion,
-    DisconnectReason
-} from "@whiskeysockets/baileys";
+// This file is replaced by the cleanup operation.
