@@ -774,7 +774,7 @@ async function startBotInternal() {
                 !state.creds.registered &&
                 !pairingPromptActive &&
                 !pairingCodeRequested &&
-                (connection === "connecting" || !!qr)
+                connection === "connecting"
             ) {
                 pairingPromptActive = true;
 
@@ -782,6 +782,14 @@ async function startBotInternal() {
                     "Digite seu número (ex: 5598999999999): ",
                     async numero => {
                         try {
+                            // Dá tempo para o socket concluir o handshake inicial.
+                            // Chamar requestPairingCode cedo demais pode produzir
+                            // 428 "Connection Closed".
+                            await sleep(1500);
+
+                            if (sock !== activeSocket) return;
+                            if (state.creds.registered) return;
+
                             const codigo = await sock.requestPairingCode(
                                 numero.replace(/\D/g, "")
                             );
@@ -846,13 +854,27 @@ async function startBotInternal() {
                     return;
                 }
 
+                // Durante o pareamento não reinicie o socket em loop.
+                // Um fechamento nessa fase precisa deixar o processo parado
+                // para que o pareamento seja reiniciado manualmente.
+                if (!state.creds.registered) {
+                    console.log(
+                        "⚠️ Conexão encerrada durante o pareamento. Não vou reconectar em loop."
+                    );
+                    return;
+                }
+
                 console.log(
-                    "🔄 Conexão encerrada; tentando reconectar imediatamente..."
+                    "🔄 Conexão encerrada; tentando reconectar..."
                 );
 
-                startBot().catch(error => {
-                    console.error("❌ Falha na reconexão imediata:", error);
-                });
+                setTimeout(() => {
+                    if (sock === activeSocket) return;
+
+                    startBot().catch(error => {
+                        console.error("❌ Falha na reconexão:", error);
+                    });
+                }, 1000);
                 } catch (error) {
                     console.error("❌ Erro tratando desconexão:", error);
                 }
