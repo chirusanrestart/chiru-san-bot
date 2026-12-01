@@ -845,6 +845,33 @@ async function startBotInternal() {
 
                         : 0;
 
+                // Registra a causa original antes de interromper o pareamento
+                // ou iniciar uma reconexão.
+                const disconnectError = lastDisconnect?.error;
+
+                console.error(
+                    "❌ Detalhes do fechamento do socket:",
+                    {
+                        statusCode:
+                            status ||
+                            disconnectError?.output?.statusCode ||
+                            disconnectError?.statusCode ||
+                            null,
+                        errorName: disconnectError?.name ?? null,
+                        errorMessage: disconnectError?.message ?? null,
+                        errorData: disconnectError?.data ?? null,
+                        errorOutput: disconnectError?.output ?? null,
+                        errorCause: disconnectError?.cause ?? null,
+                        errorStack: disconnectError?.stack ?? null,
+                        disconnectDate: lastDisconnect?.date ?? null
+                    }
+                );
+
+                console.error(
+                    "❌ Objeto original do erro:",
+                    disconnectError
+                );
+
                 if (
                     status === DisconnectReason.loggedOut
                 ) {
