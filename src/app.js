@@ -680,7 +680,7 @@ async function startBotInternal() {
         console.error("❌ Falha retomando a varredura do histórico para o megapack:", error);
     });
 
-    await commandHandler.loadCommands();
+    const commandsLoadPromise = commandHandler.loadCommands();
 
     // Recebe novas pessoas nos grupos com boas-vindas ativadas.
     sock.ev.on("group-participants.update", async update => {
@@ -908,6 +908,10 @@ async function startBotInternal() {
             }
         }
     );
+
+    // Aguarda os comandos somente depois de registrar connection.update,
+    // para não perder o primeiro evento "connecting" do Baileys.
+    await commandsLoadPromise;
 }
 
 // Impede duas inicializações simultâneas, por exemplo se o início e uma
