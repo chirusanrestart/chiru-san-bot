@@ -56,14 +56,18 @@ import {
     sendStickerPack
 } from "./services/stickerPack.js";
 
-const rl =
-    readline.createInterface({
-        input:
-            process.stdin,
+let rl = null;
 
-        output:
-            process.stdout
-    });
+function getReadline() {
+    if (!rl || rl.closed) {
+        rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout
+        });
+    }
+
+    return rl;
+}
 
 const AUTO_STICKER_WAIT =
     2000;
@@ -823,7 +827,7 @@ async function startBotInternal() {
         !state.creds.registered
     ) {
 
-        rl.question(
+        getReadline().question(
 
             "Digite seu número (ex: 5598999999999): ",
 
