@@ -23,7 +23,8 @@ console.log(
 import makeWASocket, {
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
-    DisconnectReason
+    DisconnectReason,
+    Browsers
 } from "@whiskeysockets/baileys";
 
 import P from "pino";
@@ -645,6 +646,8 @@ async function startBotInternal() {
                 state,
 
             version,
+
+            browser: Browsers.macOS("Chrome"),
 
             // Baileys não oferece desativação segura desse timeout; 24h evita
             // desconexões por timeout durante inicializações/rede muito lentas.
