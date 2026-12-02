@@ -12,6 +12,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { zipStickerFiles } from "./zipWorker.js";
+import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
 
 import { proto } from "@whiskeysockets/baileys/WAProto/index.js";
 
@@ -330,6 +331,16 @@ async function encryptFileToDisk(
 async function createThumbnail(
     webpBuffer
 ) {
+    if (isMelissaApiConfigured()) {
+        try {
+            const remote = await processMedia("thumbnail", webpBuffer);
+            if (remote.data.length > 0) return remote.data;
+            throw new Error("A API retornou uma miniatura vazia.");
+        } catch (error) {
+            console.warn("[Melissa API/Pack thumbnail] Falhou; usando fallback local:", error.message);
+        }
+    }
+
 
     const id =
         generateMessageIDV2();
