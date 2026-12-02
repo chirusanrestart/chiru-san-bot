@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 
@@ -268,6 +268,74 @@ export async function processMedia(kind, media, options = {}) {
   const result = Buffer.from(await response.arrayBuffer());
   if (!result.length) throw new Error("Melissa API retornou mídia vazia.");
   return { data: result, contentType };
+}
+
+
+export async function processFigSomFile(inputPath, stickerOutputPath, audioOutputPath) {
+  const { baseUrl, apiKey } = config();
+  if (!apiKey) {
+    const error = new Error("MELISSA_API_KEY não configurada.");
+    error.code = "MELISSA_API_NOT_CONFIGURED";
+    throw error;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180_000);
+  timer.unref?.();
+
+  try {
+    const response = await fetch(new URL("/media/figsom", baseUrl + "/"), {
+      method: "POST",
+      headers: {
+        "x-api-key": apiKey,
+        "content-type": "video/mp4",
+        "accept": "application/json",
+        "user-agent": "ChiruSanBot/3.2"
+      },
+      body: createReadStream(inputPath),
+      duplex: "half",
+      signal: controller.signal,
+      redirect: "follow"
+    });
+
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(
+        "Melissa API HTTP " + response.status + ": " +
+        String(detail.details || detail.error || "Falha no processamento").slice(0, 300)
+      );
+    }
+
+    const result = await response.json();
+    if (!result?.ok || typeof result.sticker !== "string" || typeof result.audio !== "string") {
+      throw new Error("Melissa API retornou uma figurinha com som incompleta.");
+    }
+
+    const sticker = Buffer.from(result.sticker, "base64");
+    const audio = Buffer.from(result.audio, "base64");
+    if (!sticker.length || !audio.length) {
+      throw new Error("Melissa API retornou arquivos vazios.");
+    }
+
+    const { writeFile } = await import("node:fs/promises");
+    await Promise.all([
+      writeFile(stickerOutputPath, sticker, { flag: "wx" }),
+      writeFile(audioOutputPath, audio, { flag: "wx" })
+    ]);
+
+    console.log(
+      "[Melissa API] Figsom recebido: " +
+      sticker.length + " bytes WebP; " + audio.length + " bytes OGG."
+    );
+    return { stickerPath: stickerOutputPath, audioPath: audioOutputPath };
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("Tempo limite consultando a Melissa API para criar a figurinha com som.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function checkMelissaApi() {
