@@ -243,7 +243,8 @@ export async function processMedia(kind, media, options = {}) {
   const routes = {
     sticker: "/media/sticker",
     toimg: "/media/toimg",
-    hd: "/media/hd"
+    hd: "/media/hd",
+    upscale: "/media/upscale"
   };
   const route = routes[kind];
   if (!route) throw new TypeError("Tipo de processamento de mídia desconhecido.");
@@ -256,7 +257,10 @@ export async function processMedia(kind, media, options = {}) {
       animated: Boolean(options.animated),
       packname: String(options.packname || "Figurinhas").slice(0, 128),
       publisher: String(options.publisher || options.author || "Melissa").slice(0, 128),
-      profile: String(options.profile || "balanced")
+      profile: String(options.profile || "balanced"),
+      width: Number(options.width) || undefined,
+      height: Number(options.height) || undefined,
+      preserveAspectRatio: options.preserveAspectRatio !== false
     },
     timeoutMs: kind === "sticker" && options.animated ? 120_000 : 60_000
   });
