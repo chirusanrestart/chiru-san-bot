@@ -3,6 +3,7 @@ import { promisify } from "util";
 import { downloadMediaMessage } from "@whiskeysockets/baileys";
 import fs from "fs/promises";
 import crypto from "crypto";
+import { processFfmpegFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
 
 const execAsync = promisify(exec);
 
@@ -57,9 +58,14 @@ export default {
             await fs.mkdir("./temp", { recursive: true });
             await fs.writeFile(input, buffer);
 
-            await execAsync(
-                `ffmpeg -y -i "${input}" -vf "eq=contrast=1.15:brightness=0.03:saturation=0.82,colorbalance=rs=-0.08:gs=0.04:bs=0.28,curves=blue='0/0 0.45/0.55 0.75/0.82 1/1',unsharp=5:5:0.4" "${output}"`
-            );
+            if (isMelissaApiConfigured()) {
+                await processFfmpegFile(input, output, { operation: "nord" });
+            } else {
+                await execAsync(
+                    `ffmpeg -y -i "${input}" -vf "eq=contrast=1.15:brightness=0.03:saturation=0.82,colorbalance=rs=-0.08:gs=0.04:bs=0.28,curves=blue='0/0 0.45/0.55 0.75/0.82 1/1',unsharp=5:5:0.4" "${output}"`
+                );
+
+            }
 
             await sock.sendMessage(
                 msg.key.remoteJid,
