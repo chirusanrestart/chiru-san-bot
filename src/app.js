@@ -128,7 +128,7 @@ const randomDelay =
 // Valor padrão alto para absorver rajadas; ajuste via MESSAGE_CONCURRENCY se necessário.
 const MESSAGE_CONCURRENCY = Math.max(
     1,
-    Number.parseInt(process.env.MESSAGE_CONCURRENCY || "32", 10) || 32
+    Number.parseInt(process.env.MESSAGE_CONCURRENCY || "8", 10) || 8
 );
 
 // Fila sem limite fixo de mensagens: tarefas são processadas gradualmente
@@ -136,9 +136,9 @@ const MESSAGE_CONCURRENCY = Math.max(
 const incomingMessages = [];
 let activeMessageTasks = 0;
 
-// Concorrência fixa: até 10 conversões simultâneas.
-const AUTO_STICKER_CONCURRENCY = 20;
-const AUTO_STICKER_QUEUE_LIMIT = 300;
+// Poucas conversões simultâneas para manter o uso de RAM previsível em hosts pequenos.
+const AUTO_STICKER_CONCURRENCY = 2;
+const AUTO_STICKER_QUEUE_LIMIT = 60;
 const autoStickerJobs = [];
 let activeAutoStickerJobs = 0;
 
