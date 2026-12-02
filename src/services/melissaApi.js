@@ -8,7 +8,7 @@ const DEFAULT_TIMEOUT_MS = 240_000;
 function config() {
   return {
     baseUrl: API_BASE_URL,
-    apiKey: (process.env.MELISSA_API_KEY || "").trim()
+    apiKey: (process.env.MELISSA_API || "").trim()
   };
 }
 
@@ -19,7 +19,7 @@ export function isMelissaApiConfigured() {
 async function request(path, { body, timeoutMs = 45_000 } = {}) {
   const { baseUrl, apiKey } = config();
   if (!apiKey) {
-    const error = new Error("MELISSA_API_KEY não configurada.");
+    const error = new Error("MELISSA_API não configurada.");
     error.code = "MELISSA_API_NOT_CONFIGURED";
     throw error;
   }
@@ -47,7 +47,7 @@ async function request(path, { body, timeoutMs = 45_000 } = {}) {
 
     if (response.status === 401 || response.status === 403) {
       await response.body?.cancel().catch(() => {});
-      const error = new Error("Melissa API recusou a chave configurada. Confira se MELISSA_API_KEY é igual a API_KEY no servidor.");
+      const error = new Error("Melissa API recusou a chave configurada. Confira se MELISSA_API é igual a API_KEY no servidor.");
       error.code = "MELISSA_API_UNAUTHORIZED";
       throw error;
     }
@@ -274,7 +274,7 @@ export async function processMedia(kind, media, options = {}) {
 export async function processFigSomFile(inputPath, stickerOutputPath, audioOutputPath) {
   const { baseUrl, apiKey } = config();
   if (!apiKey) {
-    const error = new Error("MELISSA_API_KEY não configurada.");
+    const error = new Error("MELISSA_API não configurada.");
     error.code = "MELISSA_API_NOT_CONFIGURED";
     throw error;
   }
