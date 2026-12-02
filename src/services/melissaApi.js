@@ -241,40 +241,73 @@ export async function processStickerPack(items, packname = "Figurinhas", publish
 
 
 export async function processMedia(kind, media, options = {}) {
-  const routes = {
-    sticker: "/media/sticker",
-    toimg: "/media/toimg",
-    hd: "/media/hd",
-    upscale: "/media/upscale",
-    "wedding-card": "/media/wedding-card",
-    thumbnail: "/media/thumbnail"
-  };
-  const route = routes[kind];
-  if (!route) throw new TypeError("Tipo de processamento de mídia desconhecido.");
+  const operations = new Set(["sticker", "toimg", "hd", "upscale", "wedding-card", "thumbnail"]);
+  if (!operations.has(kind)) throw new TypeError("Tipo de processamento de mídia desconhecido.");
   const buffer = Buffer.isBuffer(media) ? media : Buffer.from(media);
   if (!buffer.length) throw new TypeError("A mídia está vazia.");
   if (buffer.length > 12 * 1024 * 1024) throw new Error("A mídia excede o limite de 12 MiB para processamento na nuvem.");
-  const response = await request(route, {
-    body: {
-      data: buffer.toString("base64"),
-      animated: Boolean(options.animated),
-      packname: String(options.packname || "Figurinhas").slice(0, 128),
-      publisher: String(options.publisher || options.author || "Melissa").slice(0, 128),
-      profile: String(options.profile || "balanced"),
-      width: Number(options.width) || undefined,
-      height: Number(options.height) || undefined,
-      preserveAspectRatio: options.preserveAspectRatio !== false
-    },
-    timeoutMs: kind === "sticker" && options.animated ? 120_000 : 60_000
-  });
-  const contentType = (response.headers.get("content-type") || "").toLowerCase();
-  if (contentType.includes("application/json") || contentType.includes("text/html")) {
-    const detail = (await response.text().catch(() => "")).slice(0, 300);
-    throw new Error("Melissa API retornou erro em vez de mídia" + (detail ? ": " + detail : ""));
+
+  const { baseUrl, apiKey } = config();
+  if (!apiKey) {
+    const error = new Error("MELISSA_API não configurada.");
+    error.code = "MELISSA_API_NOT_CONFIGURED";
+    throw error;
   }
-  const result = Buffer.from(await response.arrayBuffer());
-  if (!result.length) throw new Error("Melissa API retornou mídia vazia.");
-  return { data: result, contentType };
+
+  const controller = new AbortController();
+  const timeoutMs = kind === "sticker" && options.animated ? 120_000 : 60_000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+
+  try {
+    const headers = {
+      "x-api-key": apiKey,
+      "content-type": "application/octet-stream",
+      "accept": "image/webp, image/png, image/jpeg, application/octet-stream",
+      "x-media-operation": kind,
+      "x-media-animated": options.animated ? "1" : "0",
+      "x-media-packname": encodeURIComponent(String(options.packname || "Figurinhas").slice(0, 128)),
+      "x-media-publisher": encodeURIComponent(String(options.publisher || options.author || "Melissa").slice(0, 128)),
+      "x-media-profile": String(options.profile || "balanced").slice(0, 32),
+      "x-media-width": String(Number(options.width) || ""),
+      "x-media-height": String(Number(options.height) || ""),
+      "x-media-preserve-ratio": options.preserveAspectRatio === false ? "0" : "1",
+      "user-agent": "ChiruSanBot/3.3"
+    };
+    const response = await fetch(new URL("/media/stream", baseUrl + "/"), {
+      method: "POST",
+      headers,
+      body: Readable.from([buffer]),
+      duplex: "half",
+      signal: controller.signal,
+      redirect: "follow"
+    });
+
+    if (!response.ok) {
+      const type = response.headers.get("content-type") || "";
+      const detail = type.includes("application/json")
+        ? await response.json().catch(() => ({}))
+        : { error: (await response.text().catch(() => "")).slice(0, 300) };
+      throw new Error("Melissa API HTTP " + response.status + ": " +
+        String(detail.details || detail.error || "Falha no processamento").slice(0, 300));
+    }
+
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json") || contentType.includes("text/html")) {
+      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      throw new Error("Melissa API retornou erro em vez de mídia" + (detail ? ": " + detail : ""));
+    }
+    const result = Buffer.from(await response.arrayBuffer());
+    if (!result.length) throw new Error("Melissa API retornou mídia vazia.");
+    return { data: result, contentType };
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("Tempo limite consultando a Melissa API para " + kind + ".");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 
