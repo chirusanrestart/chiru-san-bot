@@ -271,6 +271,28 @@ export async function processMedia(kind, media, options = {}) {
 }
 
 
+export async function processFfmpegFile(inputPath, outputPath, { operation, duration = 6 } = {}) {
+  if (!["togif", "nord"].includes(operation)) throw new TypeError("Operação FFmpeg remota inválida.");
+  const { baseUrl, apiKey } = config();
+  if (!apiKey) { const error = new Error("MELISSA_API não configurada."); error.code = "MELISSA_API_NOT_CONFIGURED"; throw error; }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 150_000);
+  timer.unref?.();
+  try {
+    const headers = { "x-api-key": apiKey, "content-type": "application/octet-stream", "accept": operation === "togif" ? "video/mp4" : "image/jpeg", "user-agent": "ChiruSanBot/3.2" };
+    if (operation === "togif") headers["x-media-duration"] = String(duration);
+    const response = await fetch(new URL("/media/" + operation, baseUrl + "/"), { method: "POST", headers, body: createReadStream(inputPath), duplex: "half", signal: controller.signal, redirect: "follow" });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error("Melissa API HTTP " + response.status + ": " + String(detail.details || detail.error || "Falha no processamento").slice(0, 300));
+    }
+    await saveBinaryResponse(response, outputPath, operation + " processado na nuvem");
+    return { success: true, file: outputPath };
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("Tempo limite consultando a Melissa API para " + operation + ".");
+    throw error;
+  } finally { clearTimeout(timer); }
+}
 export async function processFigSomFile(inputPath, stickerOutputPath, audioOutputPath) {
   const { baseUrl, apiKey } = config();
   if (!apiKey) {
