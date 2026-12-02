@@ -1,6 +1,7 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { Readable, Writable } from "node:stream";
+import { finished } from "node:stream/promises";
 
 const API_BASE_URL = "https://melissa-api-server.hostless.app";
 const DEFAULT_TIMEOUT_MS = 240_000;
@@ -334,27 +335,77 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
       );
     }
 
-    const result = await response.json();
-    if (!result?.ok || typeof result.sticker !== "string" || typeof result.audio !== "string") {
-      throw new Error("Melissa API retornou uma figurinha com som incompleta.");
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("application/vnd.chiru.figsom") || !response.body) {
+      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      throw new Error("Melissa API retornou formato inválido para figsom" + (detail ? ": " + detail : ""));
     }
 
-    const sticker = Buffer.from(result.sticker, "base64");
-    const audio = Buffer.from(result.audio, "base64");
-    if (!sticker.length || !audio.length) {
-      throw new Error("Melissa API retornou arquivos vazios.");
+    const stickerStream = createWriteStream(stickerOutputPath, { flags: "wx" });
+    const audioStream = createWriteStream(audioOutputPath, { flags: "wx" });
+    let prefix = Buffer.alloc(4);
+    let prefixBytes = 0;
+    let stickerSize = null;
+    let stickerReceived = 0;
+    let audioReceived = 0;
+
+    const writeChunk = (target, chunk) => new Promise((resolve, reject) => {
+      if (!chunk.length) return resolve();
+      target.write(chunk, error => error ? reject(error) : resolve());
+    });
+
+    try {
+      await pipeline(Readable.fromWeb(response.body), new Writable({
+        write(chunk, encoding, callback) {
+          (async () => {
+            let offset = 0;
+            if (stickerSize === null) {
+              const take = Math.min(4 - prefixBytes, chunk.length);
+              chunk.copy(prefix, prefixBytes, 0, take);
+              prefixBytes += take;
+              offset += take;
+              if (prefixBytes === 4) {
+                stickerSize = prefix.readUInt32BE(0);
+                if (stickerSize < 1 || stickerSize > 1024 * 1024) {
+                  throw new Error("Tamanho da figurinha inválido no retorno da API.");
+                }
+              }
+            }
+
+            if (stickerSize !== null && offset < chunk.length) {
+              const stickerRemaining = stickerSize - stickerReceived;
+              if (stickerRemaining > 0) {
+                const take = Math.min(stickerRemaining, chunk.length - offset);
+                await writeChunk(stickerStream, chunk.subarray(offset, offset + take));
+                stickerReceived += take;
+                offset += take;
+              }
+              if (offset < chunk.length) {
+                const audioChunk = chunk.subarray(offset);
+                await writeChunk(audioStream, audioChunk);
+                audioReceived += audioChunk.length;
+              }
+            }
+          })().then(() => callback(), callback);
+        }
+      }));
+
+      if (prefixBytes !== 4 || stickerSize === null ||
+          stickerReceived !== stickerSize || audioReceived < 1) {
+        throw new Error("Transferência da figurinha com som incompleta.");
+      }
+
+      stickerStream.end();
+      audioStream.end();
+      await Promise.all([finished(stickerStream), finished(audioStream)]);
+    } catch (error) {
+      stickerStream.destroy();
+      audioStream.destroy();
+      throw error;
     }
 
-    const { writeFile } = await import("node:fs/promises");
-    await Promise.all([
-      writeFile(stickerOutputPath, sticker, { flag: "wx" }),
-      writeFile(audioOutputPath, audio, { flag: "wx" })
-    ]);
-
-    console.log(
-      "[Melissa API] Figsom recebido: " +
-      sticker.length + " bytes WebP; " + audio.length + " bytes OGG."
-    );
+    console.log("[Melissa API] Figsom recebido em stream: " +
+      stickerReceived + " bytes WebP; " + audioReceived + " bytes OGG.");
     return { stickerPath: stickerOutputPath, audioPath: audioOutputPath };
   } catch (error) {
     if (error.name === "AbortError") {
