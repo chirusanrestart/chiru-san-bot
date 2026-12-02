@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { downloadMediaToFile } from "../../utils/download.js";
 import { convertVideoToGifPlayback } from "../../services/gif.js";
+import { processFfmpegFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
 
 const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const TEMP_DIRECTORY = "./temp";
@@ -75,7 +76,11 @@ export default {
                 throw error;
             }
 
-            await convertVideoToGifPlayback(input, output, { duration });
+            if (isMelissaApiConfigured()) {
+                await processFfmpegFile(input, output, { operation: "togif", duration });
+            } else {
+                await convertVideoToGifPlayback(input, output, { duration });
+            }
 
             await sock.sendMessage(jid, {
                 video: { url: output },
