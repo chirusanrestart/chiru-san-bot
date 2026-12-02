@@ -245,7 +245,8 @@ export async function processMedia(kind, media, options = {}) {
     toimg: "/media/toimg",
     hd: "/media/hd",
     upscale: "/media/upscale",
-    "wedding-card": "/media/wedding-card"
+    "wedding-card": "/media/wedding-card",
+    thumbnail: "/media/thumbnail"
   };
   const route = routes[kind];
   if (!route) throw new TypeError("Tipo de processamento de mídia desconhecido.");
