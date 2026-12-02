@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_CARD_BYTES = 8 * 1024 * 1024;
@@ -362,6 +363,15 @@ export async function renderWeddingCardWithFfmpeg({
 }
 
 export async function renderWeddingCard(svg, options = {}) {
+    if (isMelissaApiConfigured()) {
+        try {
+            const remote = await processMedia("wedding-card", Buffer.from(String(svg)));
+            if (remote.data.length > 0 && remote.data.length <= MAX_CARD_BYTES) return remote.data;
+            throw new Error("A arte remota ficou vazia ou excedeu 8 MiB.");
+        } catch (error) {
+            console.warn("[Melissa API/Casar] Falhou; usando renderização local:", error?.message || error);
+        }
+    }
     const sharpModule = await import("sharp").catch(() => null);
     if (sharpModule) {
         const sharp = sharpModule.default || sharpModule;
