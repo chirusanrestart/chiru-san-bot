@@ -35,7 +35,7 @@ O áudio é extraído do vídeo com duração limitada a cinco segundos. A dispo
 
 - Node.js compatível com as dependências do projeto
 - npm
-- FFmpeg para recursos de mídia/figurinhas que dependem dele
+- Melissa API configurada em `MELISSA_API` para processamento remoto de mídia; FFmpeg local é opcional e serve como fallback
 - Uma conta do WhatsApp
 - Chaves de API para os serviços externos que você decidir utilizar
 
