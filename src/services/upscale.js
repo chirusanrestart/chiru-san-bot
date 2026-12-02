@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
 
 const MAX_WIDTH = 1920;
 const MAX_HEIGHT = 1080;
@@ -88,6 +89,22 @@ export async function upscaleImage(buffer, dimensionArg, preserveAspectRatio) {
     }
     if (buffer.length > MAX_INPUT_BYTES) {
         throw new Error("A imagem original ultrapassa o limite de 10 MB.");
+    }
+
+    if (isMelissaApiConfigured()) {
+        try {
+            const remote = await processMedia("upscale", buffer, {
+                width,
+                height,
+                preserveAspectRatio
+            });
+            if (remote.data.length > 15 * 1024 * 1024) {
+                throw new Error("A imagem processada ultrapassou 15 MB.");
+            }
+            return remote.data;
+        } catch (error) {
+            console.warn("[Melissa API/Upscale] Falhou; usando fallback local:", error.message);
+        }
     }
 
     const tempDir = path.resolve("./temp");
