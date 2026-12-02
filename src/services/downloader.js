@@ -79,7 +79,7 @@ export default class Downloader {
           console.warn(`[Melissa API] Fallback remoto falhou; tentando yt-dlp local: ${apiError.message}`);
         }
       } else {
-        console.warn("[Melissa API] Fallback ignorado: MELISSA_API_KEY não está configurada.");
+        console.warn("[Melissa API] Fallback ignorado: MELISSA_API não está configurada.");
       }
     }
 
