@@ -1,5 +1,6 @@
 import { downloadMediaToFile } from "../../utils/download.js";
 import { createSticker } from "../../services/sticker.js";
+import { processFigSomFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
 import {
     extractStickerAudio,
     sendStickerWithAudio
@@ -56,21 +57,25 @@ export default {
                 input
             );
 
-            await createSticker(
-                input,
-                stickerOutput,
-                {
-                    packname: "Chiru-san-bot",
-                    author: "Chiru-san-bot"
-                },
-                "video"
-            );
+            if (isMelissaApiConfigured()) {
+                await processFigSomFile(input, stickerOutput, audioOutput);
+            } else {
+                await createSticker(
+                    input,
+                    stickerOutput,
+                    {
+                        packname: "Chiru-san-bot",
+                        author: "Chiru-san-bot"
+                    },
+                    "video"
+                );
 
-            await extractStickerAudio(
-                input,
-                audioOutput,
-                5
-            );
+                await extractStickerAudio(
+                    input,
+                    audioOutput,
+                    5
+                );
+            }
 
             const sticker = await fs.readFile(stickerOutput);
             const audio = await fs.readFile(audioOutput);
