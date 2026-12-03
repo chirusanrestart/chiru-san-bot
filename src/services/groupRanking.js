@@ -12,6 +12,8 @@ const BOT_DISPLAY_NAME = "Chiru-san Bot";
 let statePromise = null;
 let flushTimer = null;
 let writeQueue = Promise.resolve();
+let stateRevision = 0;
+let persistedRevision = 0;
 
 function createEmptyState() {
     return {
@@ -43,7 +45,11 @@ function validateState(value) {
 async function loadState() {
     if (!statePromise) {
         statePromise = fs.readFile(statePath, "utf8")
-            .then(raw => validateState(JSON.parse(raw)))
+            .then(raw => {
+                const state = validateState(JSON.parse(raw));
+                persistedRevision = stateRevision;
+                return state;
+            })
             .catch(error => {
                 if (error.code === "ENOENT") return createEmptyState();
                 statePromise = null;
@@ -86,7 +92,6 @@ function getMessageText(message) {
         || message?.extendedTextMessage?.text
         || message?.imageMessage?.caption
         || message?.videoMessage?.caption
-        || message?.documentMessage?.caption
         || ""
     );
 }
@@ -248,6 +253,7 @@ export async function recordGroupMessage(msg) {
     member.firstMessageAt ||= now;
     member.lastMessageAt = now;
     state.updatedAt = now;
+    stateRevision++;
 
     scheduleFlush();
     return true;
@@ -312,17 +318,28 @@ export async function flushGroupRankings() {
         flushTimer = null;
     }
 
+    if (stateRevision === persistedRevision) {
+        return false;
+    }
+
+    const revisionToPersist = stateRevision;
+
     const operation = writeQueue.then(async () => {
+        if (revisionToPersist === persistedRevision) {
+            return;
+        }
+
         await fs.mkdir(path.dirname(statePath), { recursive: true });
 
         const temporaryPath = `${statePath}.${process.pid}.tmp`;
         try {
             await fs.writeFile(
                 temporaryPath,
-                `${JSON.stringify(state, null, 2)}\n`,
+                `${JSON.stringify(state)}\n`,
                 "utf8"
             );
             await fs.rename(temporaryPath, statePath);
+            persistedRevision = revisionToPersist;
         } catch (error) {
             await fs.unlink(temporaryPath).catch(() => {});
             throw error;
@@ -330,5 +347,12 @@ export async function flushGroupRankings() {
     });
 
     writeQueue = operation.catch(() => {});
+
+    operation.finally(() => {
+        if (stateRevision !== persistedRevision) {
+            scheduleFlush();
+        }
+    }).catch(() => {});
+
     return operation;
 }
