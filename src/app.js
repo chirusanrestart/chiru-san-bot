@@ -343,12 +343,6 @@ async function createAutoSticker(sock, msg) {
         return;
     }
 
-    const enabled = await isEnabled(jid);
-
-    if (!enabled) {
-        return;
-    }
-
     console.log(`🖼️ Auto-sticker ativado em: ${jid}`);
 
     const id = randomUUID();
