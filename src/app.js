@@ -43,6 +43,7 @@ import { randomUUID } from "node:crypto";
 
 import CommandHandler from "./handlers/CommandHandler.js";
 import { recordGroupMessage } from "./services/groupRanking.js";
+import { createCachedAuthState } from "./services/baileysAuth.js";
 import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
 import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
@@ -450,7 +451,7 @@ async function startBotInternal() {
     await sleep(1500 + Math.floor(Math.random() * 2000));
 
     const sock = makeWASocket({
-        auth: state,
+        auth: createCachedAuthState(state),
         version,
         browser: Browsers.ubuntu("Chrome"),
         connectTimeoutMs: 24 * 60 * 60 * 1000,
