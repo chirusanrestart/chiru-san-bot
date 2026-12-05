@@ -1,5 +1,5 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, unlink } from "node:fs/promises";
+import { mkdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -92,37 +92,51 @@ export async function downloadYouTubeToFile(url, outputPath, { mode = "video" } 
   const quality = normalizedMode === "audio" ? "mp3" : "720p";
   const result = await createYouTubeLink(url.trim(), quality);
 
-  const response = await fetchWithTimeout(result.url, {
-    method: "GET",
-    headers: {
-      accept: normalizedMode === "audio" ? "audio/mpeg, audio/mp4, application/octet-stream" : "video/mp4, application/octet-stream",
-      "user-agent": "ChiruSanBot/1.0"
-    }
-  }, DOWNLOAD_TIMEOUT_MS);
-
-  if (!response.ok || !response.body) {
-    throw createError("Falha ao receber o arquivo do SaveAPI: HTTP " + response.status, "SAVEAPI_FILE_HTTP_ERROR");
-  }
-
-  const contentType = (response.headers.get("content-type") || "").toLowerCase();
-  if (contentType.includes("application/json") || contentType.includes("text/html")) {
-    const detail = (await response.text().catch(() => "")).slice(0, 250);
-    throw createError("SaveAPI retornou uma resposta inválida em vez de mídia." + (detail ? " " + detail : ""), "SAVEAPI_INVALID_MEDIA");
-  }
-
   await mkdir(path.dirname(outputPath), { recursive: true });
 
-  try {
-    await pipeline(
-      Readable.fromWeb(response.body),
-      createWriteStream(outputPath, { flags: "wx" })
-    );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+  timer.unref?.();
+  let outputCreated = false;
+  let contentType = "";
 
-    const { size } = await import("node:fs/promises").then(fs => fs.stat(outputPath));
-    if (!size) throw createError("SaveAPI retornou um arquivo vazio.", "SAVEAPI_EMPTY_FILE");
+  try {
+    const response = await fetch(result.url, {
+      method: "GET",
+      headers: {
+        accept: normalizedMode === "audio" ? "audio/mpeg, audio/mp4, application/octet-stream" : "video/mp4, application/octet-stream",
+        "user-agent": "ChiruSanBot/1.0"
+      },
+      signal: controller.signal,
+      redirect: "follow"
+    });
+
+    if (!response.ok || !response.body) {
+      throw createError("Falha ao receber o arquivo do SaveAPI: HTTP " + response.status, "SAVEAPI_FILE_HTTP_ERROR");
+    }
+
+    contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json") || contentType.includes("text/html")) {
+      const detail = (await response.text().catch(() => "")).slice(0, 250);
+      throw createError("SaveAPI retornou uma resposta inválida em vez de mídia." + (detail ? " " + detail : ""), "SAVEAPI_INVALID_MEDIA");
+    }
+
+    const output = createWriteStream(outputPath, { flags: "wx" });
+    output.once("open", () => { outputCreated = true; });
+    await pipeline(Readable.fromWeb(response.body), output);
+
+    const fileStat = await stat(outputPath);
+    if (!fileStat.size) {
+      throw createError("SaveAPI retornou um arquivo vazio.", "SAVEAPI_EMPTY_FILE");
+    }
   } catch (error) {
-    await unlink(outputPath).catch(() => {});
+    if (outputCreated) await unlink(outputPath).catch(() => {});
+    if (error?.name === "AbortError") {
+      throw createError("Tempo limite baixando o arquivo do SaveAPI.", "SAVEAPI_DOWNLOAD_TIMEOUT");
+    }
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
 
   const ext = String(result.ext || (normalizedMode === "audio" ? "mp3" : "mp4"))
