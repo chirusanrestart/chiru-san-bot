@@ -48,3 +48,6 @@ jobs:
 
       - name: Test AI providers
         run: npm run test:ai
+
+      - name: Test Baileys auth key cache
+        run: npm run test:auth-cache
