@@ -4,7 +4,6 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
-import { downloadYouTubeToFile, isSaveApiConfigured } from "./saveApi.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -29,26 +28,6 @@ export default class Downloader {
     const isYouTube = /(^|\.)((youtube\.com)|(youtu\.be)|(youtube-nocookie\.com))$/.test(hostname);
     const isTikTok = /(^|\.)((tiktok\.com)|(tiktokv\.com)|(tiktokcdn\.com))$/.test(hostname);
     const isInstagram = /(^|\.)(instagram\.com|instagr\.am)$/.test(hostname);
-
-    // YouTube prioriza o SaveAPI; em caso de falha, preserva a cadeia atual de fallback.
-    if (isYouTube && isSaveApiConfigured()) {
-      const extension = type === "audio" ? "mp3" : "mp4";
-      const apiOutput = path.join(DOWNLOAD_DIR, `${randomUUID()}-saveapi.${extension}`);
-      try {
-        console.log("[SaveAPI] Tentando extração remota do YouTube...");
-        const result = await downloadYouTubeToFile(url, apiOutput, { mode: type });
-        console.log("[SaveAPI] Download do YouTube concluído.");
-        return {
-          ...result,
-          title: result.title || path.basename(apiOutput),
-          description: result.description || null,
-          thumbnail: result.thumbnail || null
-        };
-      } catch (error) {
-        await fs.unlink(apiOutput).catch(() => {});
-        console.warn("[SaveAPI] Falhou; mantendo os fallbacks existentes: " + error.message);
-      }
-    }
 
     // Para TikTok em vídeo, prioriza o TikWM e usa a Melissa API como fallback.
     // YouTube, Instagram e TikTok em áudio continuam podendo usar a API primeiro.
