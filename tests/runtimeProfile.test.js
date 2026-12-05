@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getRuntimeProfile, getRuntimeProfileSummary } from "../src/services/runtimeProfile.js";
 
+// Also exercise the authentication cache contract in the Node 20/22 compatibility matrix.
+import "./baileysAuth.test.js";
+
 test("detects ARMv7 Node runtimes as 32-bit compatibility profile", () => {
     assert.deepEqual(getRuntimeProfile("arm"), {
         arch: "arm", profile: "v7", bits: 32, tier: "compat",
