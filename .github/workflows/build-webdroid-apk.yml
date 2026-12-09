@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout bot repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Checkout WebDroid source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: takafu/webdroid
           path: webdroid

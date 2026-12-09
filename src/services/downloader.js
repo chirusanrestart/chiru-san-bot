@@ -4,13 +4,18 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
+import { enqueueDownload } from "./downloadQueue.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
 await fs.mkdir(DOWNLOAD_DIR, { recursive: true });
 
 export default class Downloader {
-  static async download(url, options = {}) {
+  static download(url, options = {}) {
+    return enqueueDownload(() => Downloader.#download(url, options));
+  }
+
+  static async #download(url, options = {}) {
     const type = options.type || "video";
 
     let parsedUrl;

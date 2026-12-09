@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import Downloader from "../../services/downloader.js";
 import { downloadYouTubePlaylistToFile, getYouTubePlaylist, isMelissaApiConfigured } from "../../services/melissaApi.js";
 import { getPlaylistTracks } from "../../services/youtubePlaylist.js";
+import { enqueueDownload } from "../../services/downloadQueue.js";
 
 function parseArgs(args) {
   const first = String(args[0] || "").toLowerCase();
@@ -147,7 +148,7 @@ export default {
             const extension = mode === "audio" ? "m4a" : "mp4";
             file = path.resolve("downloads", `${randomUUID()}-playlist.${extension}`);
             try {
-              result = await downloadYouTubePlaylistToFile(trackUrl, file, { mode });
+              result = await enqueueDownload(() => downloadYouTubePlaylistToFile(trackUrl, file, { mode }));
             } catch (apiError) {
               // Falha da API, incluindo HTTP 502: tenta baixar esta faixa localmente.
               await fs.unlink(file).catch(() => {});
