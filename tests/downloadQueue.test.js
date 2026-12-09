@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createDownloadQueue,
   enqueueDownload,
   getDownloadQueueStatus
 } from "../src/services/downloadQueue.js";
@@ -12,12 +13,13 @@ function deferred() {
 }
 
 test("runs download tasks in FIFO order with one active download", async () => {
+  const queue = createDownloadQueue({ maxPending: 10 });
   const gate = deferred();
   const order = [];
   let active = 0;
   let maximumActive = 0;
 
-  const first = enqueueDownload(async () => {
+  const first = queue.enqueue(async () => {
     active++;
     maximumActive = Math.max(maximumActive, active);
     order.push("start:first");
@@ -26,14 +28,14 @@ test("runs download tasks in FIFO order with one active download", async () => {
     active--;
     return "first";
   });
-  const second = enqueueDownload(async () => {
+  const second = queue.enqueue(async () => {
     active++;
     maximumActive = Math.max(maximumActive, active);
     order.push("start:second");
     active--;
     return "second";
   });
-  const third = enqueueDownload(async () => {
+  const third = queue.enqueue(async () => {
     active++;
     maximumActive = Math.max(maximumActive, active);
     order.push("start:third");
@@ -41,7 +43,7 @@ test("runs download tasks in FIFO order with one active download", async () => {
     return "third";
   });
 
-  assert.deepEqual(getDownloadQueueStatus(), { pending: 2, running: 1 });
+  assert.deepEqual(queue.getStatus(), { pending: 2, running: 1 });
   gate.resolve();
 
   assert.deepEqual(await Promise.all([first, second, third]), ["first", "second", "third"]);
@@ -52,33 +54,61 @@ test("runs download tasks in FIFO order with one active download", async () => {
     "start:third"
   ]);
   assert.equal(maximumActive, 1);
-  assert.deepEqual(getDownloadQueueStatus(), { pending: 0, running: 0 });
+  assert.deepEqual(queue.getStatus(), { pending: 0, running: 0 });
 });
 
 test("a failed download does not block the next queued download", async () => {
-  const failed = enqueueDownload(async () => {
+  const queue = createDownloadQueue({ maxPending: 10 });
+  const failed = queue.enqueue(async () => {
     throw new Error("expected failure");
   });
-  const next = enqueueDownload(async () => "next completed");
+  const next = queue.enqueue(async () => "next completed");
 
   await assert.rejects(failed, /expected failure/);
   assert.equal(await next, "next completed");
-  assert.deepEqual(getDownloadQueueStatus(), { pending: 0, running: 0 });
+  assert.deepEqual(queue.getStatus(), { pending: 0, running: 0 });
 });
 
 test("the waiting capacity is enforced without counting the active download", async () => {
+  const queue = createDownloadQueue({ maxPending: 1 });
   const gate = deferred();
-  const active = enqueueDownload(() => gate.promise);
-  const waiting = enqueueDownload(async () => "waiting");
+  const active = queue.enqueue(() => gate.promise);
+  const waiting = queue.enqueue(async () => "waiting");
 
-  assert.deepEqual(getDownloadQueueStatus(), { pending: 1, running: 1 });
+  assert.deepEqual(queue.getStatus(), { pending: 1, running: 1 });
   await assert.rejects(
-    enqueueDownload(async () => "must not run"),
+    queue.enqueue(async () => "must not run"),
     error => error.code === "DOWNLOAD_QUEUE_FULL"
   );
 
   gate.resolve("active");
   assert.equal(await active, "active");
   assert.equal(await waiting, "waiting");
+  assert.deepEqual(queue.getStatus(), { pending: 0, running: 0 });
+});
+
+test("Downloader callers share one module-level FIFO queue", async () => {
+  const gate = deferred();
+  const order = [];
+
+  const first = enqueueDownload(async () => {
+    order.push("first");
+    await gate.promise;
+  });
+  const second = enqueueDownload(async () => {
+    order.push("second");
+  });
+
+  assert.deepEqual(getDownloadQueueStatus(), { pending: 1, running: 1 });
+  gate.resolve();
+  await Promise.all([first, second]);
+
+  assert.deepEqual(order, ["first", "second"]);
   assert.deepEqual(getDownloadQueueStatus(), { pending: 0, running: 0 });
+});
+
+test("rejects invalid tasks and invalid queue capacities", () => {
+  assert.throws(() => createDownloadQueue({ maxPending: 0 }), /maxPending/);
+  const queue = createDownloadQueue({ maxPending: 1 });
+  assert.throws(() => queue.enqueue(null), /função/);
 });
