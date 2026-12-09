@@ -38,6 +38,7 @@
 - Modify: `download-agent-hub.js`
 - Modify: `test/download-agent-hub.test.js`
 - Modify: `Dockerfile`
+- Modify: `.github/workflows/verify.yml`
 
 **Interfaces:**
 - `createDownloadQueue({ maxPending })` returns `enqueue(task)` and `getStatus()`.
@@ -62,6 +63,7 @@
 - Create: `tests/downloadQueue.test.js`
 - Modify: `src/services/downloader.js`
 - Modify: `src/commands/member/playlist.js`
+- Create: `.github/workflows/download-queue.yml`
 
 **Interfaces:**
 - `enqueueDownload(task)` uses one shared queue instance and returns the task result promise.
@@ -73,9 +75,11 @@
 - [ ] Implement the queue with a default capacity of 1,000 waiting jobs, configurable through `DOWNLOAD_QUEUE_LIMIT`.
 - [ ] Wrap the existing `Downloader.download()` implementation without changing its providers or fallback order.
 - [ ] Wrap the playlist's direct `downloadYouTubePlaylistToFile()` call with the same queue so it cannot bypass ordinary downloads.
-- [ ] Run `node --test tests/downloadQueue.test.js`, `node --test`, and `npm run check:syntax`.
+- [ ] Run `node --test tests/downloadQueue.test.js` and `npm run check:syntax`.
+- [ ] Run the full `node --test` suite and record any unrelated baseline failures without changing provider code in this task.
 
 ### Final verification
 - Inspect both branch diffs for unintended files or behavior changes.
-- Confirm both GitHub Actions workflows pass before opening reviewable PRs.
+- Confirm the API verification workflow and bot download-queue workflow pass.
+- The full bot `node --test` run was attempted; an unrelated existing Portkey routing test currently fails with `PORTKEY_ROUTING_NOT_CONFIGURED` in CI. Keep that provider issue out of this queue change and report it.
 - Do not merge either PR automatically.
