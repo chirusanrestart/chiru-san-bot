@@ -6,4 +6,4 @@
 // Para servidor muito pequeno (ex.: 0,35 vCPU), comece com 1 ou 2.
 // Quanto maior o número, maior a capacidade de absorver rajadas,
 // mas também maior o uso de CPU/RAM.
-export const MESSAGE_CONCURRENCY = 2;
+export const MESSAGE_CONCURRENCY = 32;
