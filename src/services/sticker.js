@@ -6,7 +6,6 @@ import path from "node:path";
 import { runFFmpegSticker } from "./ffmpeg.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
-import { trySharpSticker } from "./sharpSticker.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -85,13 +84,10 @@ export async function createSticker(input, output, metadata, type = "image") {
         if (type === "video") {
             await encodeAnimatedSticker(input, output);
         } else {
-            // Mantém o caminho estático existente: Sharp, seguido do FFmpeg/Vulkan atual.
-            const convertedWithSharp = await trySharpSticker(input, output, 80);
-            if (!convertedWithSharp) {
-                temporaryInput = await prepareImageForSticker(input, output);
-                stickerInput = temporaryInput;
-                await runFFmpegSticker(stickerInput, output, "image");
-            }
+            // Processamento estático local somente com FFmpeg e os backends já existentes.
+            temporaryInput = await prepareImageForSticker(input, output);
+            stickerInput = temporaryInput;
+            await runFFmpegSticker(stickerInput, output, "image");
         }
 
         const img = new webp.Image();
