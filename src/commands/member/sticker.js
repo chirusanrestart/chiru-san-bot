@@ -11,7 +11,9 @@ export default {
 
     name: "s",
 
-    description: "Cria uma figurinha",
+    aliases: ["f", "fig", "sticker"],
+
+    description: "Cria figurinhas estáticas e animadas com compressão adaptativa e aceleração Vulkan quando disponível",
 
 
     async execute(sock, msg) {
