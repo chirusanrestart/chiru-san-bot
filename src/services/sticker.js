@@ -1,28 +1,25 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { unlink, readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { unlink, readFile, writeFile, mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { runFFmpegSticker } from "./ffmpeg.js";
+import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
 import { trySharpSticker } from "./sharpSticker.js";
 
 const execFileAsync = promisify(execFile);
 
-async function removeTemporaryFile(path) {
+async function removeTemporaryFile(filePath) {
     try {
-        await unlink(path);
+        await unlink(filePath);
     } catch {}
 }
 
 async function prepareImageForSticker(input, output) {
     const squareInput = `${output}.square.png`;
-
     await removeTemporaryFile(squareInput);
-
     try {
-        // Fit the complete image inside a 512x512 canvas without stretching
-        // or cropping; transparent padding fills the unused area.
         await execFileAsync("ffmpeg", [
             "-y",
             "-i", input,
@@ -30,10 +27,7 @@ async function prepareImageForSticker(input, output) {
             "-frames:v", "1",
             "-an",
             squareInput
-        ], {
-            maxBuffer: 16 * 1024 * 1024
-        });
-
+        ], { maxBuffer: 16 * 1024 * 1024 });
         return squareInput;
     } catch (error) {
         await removeTemporaryFile(squareInput);
@@ -64,16 +58,9 @@ function createExif(packname, author) {
         "sticker-pack-id": "chiru-san-bot",
         "sticker-pack-name": packname,
         "sticker-pack-publisher": author,
-        "emojis": [
-            "🌸"
-        ]
+        "emojis": ["🌸"]
     };
-
-    const jsonBuff = Buffer.from(
-        JSON.stringify(json),
-        "utf-8"
-    );
-
+    const jsonBuff = Buffer.from(JSON.stringify(json), "utf-8");
     const exifAttr = Buffer.from([
         0x49, 0x49, 0x2a, 0x00,
         0x08, 0x00,
@@ -86,67 +73,40 @@ function createExif(packname, author) {
         0x16, 0x00,
         0x00, 0x00
     ]);
-
-    const exif = Buffer.concat([
-        exifAttr,
-        jsonBuff
-    ]);
-
-    exif.writeUIntLE(
-        jsonBuff.length,
-        14,
-        4
-    );
-
+    const exif = Buffer.concat([exifAttr, jsonBuff]);
+    exif.writeUIntLE(jsonBuff.length, 14, 4);
     return exif;
 }
 
-export async function createSticker(
-    input,
-    output,
-    metadata,
-    type = "image"
-) {
+export async function createSticker(input, output, metadata, type = "image") {
     let stickerInput = input;
     let temporaryInput = null;
-
     try {
-        // Sharp é uma opção rápida para imagens estáticas quando instalado.
-        // Vídeos/GIFs e ambientes incompatíveis continuam no pipeline antigo.
-        let convertedWithSharp = false;
-        if (type !== "video") {
-            convertedWithSharp = await trySharpSticker(input, output, 80);
-        }
-
-        if (!convertedWithSharp) {
-            // Keep the existing animated-video path unchanged.
-            if (type !== "video") {
+        if (type === "video") {
+            await encodeAnimatedSticker(input, output);
+        } else {
+            // Mantém o caminho estático existente: Sharp, seguido do FFmpeg/Vulkan atual.
+            const convertedWithSharp = await trySharpSticker(input, output, 80);
+            if (!convertedWithSharp) {
                 temporaryInput = await prepareImageForSticker(input, output);
                 stickerInput = temporaryInput;
+                await runFFmpegSticker(stickerInput, output, "image");
             }
-
-            await runFFmpegSticker(
-                stickerInput,
-                output,
-                type
-            );
         }
 
         const img = new webp.Image();
-
         await img.load(output);
-
-        img.exif = createExif(
-            metadata.packname,
-            metadata.author
-        );
-
+        img.exif = createExif(metadata.packname, metadata.author);
         await img.save(output);
 
+        if (type === "video") {
+            const info = await stat(output);
+            if (info.size > 1_000_000) {
+                throw new Error(`A figurinha animada excedeu 1 MB após adicionar os metadados (${info.size} bytes).`);
+            }
+        }
         return output;
     } finally {
-        if (temporaryInput) {
-            await removeTemporaryFile(temporaryInput);
-        }
+        if (temporaryInput) await removeTemporaryFile(temporaryInput);
     }
 }
