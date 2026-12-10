@@ -3,8 +3,8 @@ import { promisify } from "node:util";
 import { stat, unlink } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
-const MAX_BYTES = 1_000_000;
-const MAX_DURATION = 30;
+const MAX_BYTES = 500 * 1024;
+const MAX_DURATION = 10;
 const MAX_ATTEMPTS = 5;
 const PROFILES = [
     { size: 512, fps: 30, quality: 76 },
@@ -184,7 +184,7 @@ export async function encodeAnimatedSticker(input, output) {
             const size = (await stat(candidate)).size;
             if (size < bestSize) bestSize = size;
 
-            if (size > 0 && size <= MAX_BYTES - 8192) {
+            if (size > 0 && size <= MAX_BYTES - 4096) {
                 await unlink(output).catch(() => {});
                 const { rename } = await import("node:fs/promises");
                 await rename(candidate, output);
@@ -197,7 +197,7 @@ export async function encodeAnimatedSticker(input, output) {
 
         throw new Error(
             bestSize < Number.POSITIVE_INFINITY
-                ? `A figurinha continuou acima de 1 MB após compressão (${bestSize} bytes).`
+                ? `A figurinha continuou acima de 1 MB após compressão (${bestSize} bytes; limite de 500 KB).`
                 : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`
         );
     } finally {
