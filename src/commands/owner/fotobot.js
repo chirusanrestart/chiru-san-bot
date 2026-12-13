@@ -1,4 +1,3 @@
-import { Jimp } from "jimp";
 import { downloadMedia } from "../../utils/download.js";
 
 function unwrapMessage(message) {
@@ -19,8 +18,7 @@ function unwrapMessage(message) {
 }
 
 function getImageMessage(message) {
-    const current = unwrapMessage(message);
-    return current?.imageMessage || null;
+    return unwrapMessage(message)?.imageMessage || null;
 }
 
 export default {
@@ -53,24 +51,18 @@ export default {
         }
 
         try {
-            const input = await downloadMedia(imageMessage, "image");
-            if (!input?.length) {
+            const image = await downloadMedia(imageMessage, "image");
+            if (!image?.length) {
                 throw new Error("A imagem recebida está vazia.");
             }
-
-            const image = await Jimp.read(input);
-            image.cover({ w: 640, h: 640 });
-
-            const profilePicture = await image.getBuffer("image/jpeg", {
-                quality: 85
-            });
 
             const botJid = sock.user?.id;
             if (!botJid) {
                 throw new Error("O identificador do perfil do bot não está disponível.");
             }
 
-            await sock.updateProfilePicture(botJid, profilePicture);
+            // O Baileys processa e ajusta a imagem usando Jimp instalado como peer opcional.
+            await sock.updateProfilePicture(botJid, image);
             await reply("✅ Foto do perfil do bot atualizada!");
         } catch (error) {
             console.error("Falha no comando .fotobot:", error?.message || error);
