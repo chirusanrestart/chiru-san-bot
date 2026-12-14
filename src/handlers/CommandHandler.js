@@ -159,6 +159,7 @@ export default class CommandHandler {
 
         const args = normalizedText.slice(1).trim().split(/\s+/);
         const commandName = args.shift()?.toLowerCase();
+        if (commandName) this.groupInactivity.registerCommand(msg.key?.remoteJid);
         let command = this.commands.get(commandName);
 
         // .pack2 até .pack10 reutilizam o comando .pack e sua fila FIFO.
@@ -170,7 +171,6 @@ export default class CommandHandler {
 
         if (!command && MEDIA_COMMANDS.has(commandName)) {
             const mediaJid = msg.key?.remoteJid;
-            this.groupInactivity.registerCommand(mediaJid);
             if (
                 mediaJid?.endsWith("@g.us") &&
                 !(await isGroupEnabled(mediaJid))
@@ -198,8 +198,6 @@ export default class CommandHandler {
 
         const jid = msg.key?.remoteJid;
         if (!jid) return;
-
-        this.groupInactivity.registerCommand(jid);
 
         // Os comandos da categoria owner exigem autenticação explícita.
         if (command.ownerOnly && !(await isOwnerMessage(msg))) {
