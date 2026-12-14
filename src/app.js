@@ -230,7 +230,10 @@ function drainIncomingMessages() {
                 const { sock, commandHandler, msg } = task;
                 const jid = msg.key.remoteJid;
 
-                if (msg.message?.imageMessage || msg.message?.videoMessage) {
+                if (
+                    (msg.message?.imageMessage || msg.message?.videoMessage) &&
+                    !commandHandler.groupInactivity.isInactive(jid)
+                ) {
                     scheduleAutoSticker(sock, msg).catch(error => {
                         console.error("❌ Erro agendando auto-sticker:", error);
                     });
