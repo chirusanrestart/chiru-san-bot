@@ -5,6 +5,7 @@ import { isGroupEnabled } from "../services/groupState.js";
 import { isCommandEnabled } from "../services/commandLimiter.js";
 import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
+import { GroupInactivityManager } from "../services/groupInactivity.js";
 
 const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador"]);
 
@@ -99,6 +100,7 @@ export default class CommandHandler {
     constructor(sock) {
         this.sock = sock;
         this.commands = new Map();
+        this.groupInactivity = new GroupInactivityManager(sock);
     }
 
     async loadCommands() {
@@ -168,6 +170,7 @@ export default class CommandHandler {
 
         if (!command && MEDIA_COMMANDS.has(commandName)) {
             const mediaJid = msg.key?.remoteJid;
+            this.groupInactivity.registerCommand(mediaJid);
             if (
                 mediaJid?.endsWith("@g.us") &&
                 !(await isGroupEnabled(mediaJid))
@@ -195,6 +198,8 @@ export default class CommandHandler {
 
         const jid = msg.key?.remoteJid;
         if (!jid) return;
+
+        this.groupInactivity.registerCommand(jid);
 
         // Os comandos da categoria owner exigem autenticação explícita.
         if (command.ownerOnly && !(await isOwnerMessage(msg))) {
