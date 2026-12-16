@@ -32,7 +32,7 @@ export function resolveMarriageParticipants(msg, ownJid) {
     }
 
     const mentionedJid = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid;
-    if (!Array.isArray(mentionedJid) || mentionedJid.length !== 1) {
+    if (!Array.isArray(mentionedJid) || mentionedJid.length === 0) {
         return { ok: false, reason: "mention" };
     }
 
@@ -40,13 +40,37 @@ export function resolveMarriageParticipants(msg, ownJid) {
         ? (ownJid || msg.key?.participant)
         : msg.key?.participant;
     const first = normalizeJid(senderSource);
-    const second = normalizeJid(mentionedJid[0]);
-
     if (!first) return { ok: false, reason: "sender" };
-    if (!second) return { ok: false, reason: "mention" };
-    if (first === second) return { ok: false, reason: "self" };
 
-    return { ok: true, first, second };
+    const mentioned = [...new Set(mentionedJid.map(normalizeJid).filter(Boolean))];
+    if (!mentioned.length) return { ok: false, reason: "mention" };
+    if (mentioned.includes(first)) return { ok: false, reason: "self" };
+
+    return {
+        ok: true,
+        first,
+        second: mentioned[0],
+        participants: [first, ...mentioned]
+    };
+}
+
+export function buildGroupMarriageCaption(participants) {
+    const people = participants.map((participant, index) => ({
+        jid: normalizeJid(participant.jid),
+        name: cleanWeddingName(participant.name, `Pessoa ${index + 1}`)
+    })).filter(participant => participant.jid);
+
+    const mentions = people.map(person => `@${person.jid.split("@")[0]}`);
+    return [
+        "💍 *CERTIDÃO DE CASAMENTO EM GRUPO*",
+        "",
+        `💕 Esta união virtual reúne *${people.length} participantes*:`,
+        "",
+        ...people.map((person, index) => `${index + 1}. *${person.name}* • @${person.jid.split("@")[0]}`),
+        "",
+        "🥂 Que nunca faltem carinho, risadas e memes nessa união!",
+        "🌸 Casamento virtual oficialmente celebrado!"
+    ].join("\n");
 }
 
 export function buildMarriageCaption(firstName, firstJid, secondName, secondJid) {
@@ -164,7 +188,7 @@ function getCurrentDateLabel() {
 export default {
     name: "casar",
     aliases: ["casamento"],
-    description: "Casa você virtualmente com uma pessoa do grupo",
+    description: "Celebra casamentos virtuais individuais ou em grupo",
 
     async execute(sock, msg) {
         const groupJid = msg.key?.remoteJid;
@@ -174,7 +198,7 @@ export default {
         if (!participants.ok) {
             const messages = {
                 group: "💍 O casamento virtual acontece nos grupos! Use .casar @pessoa por lá.",
-                mention: "💗 Marque exatamente uma pessoa para realizar o casamento: .casar @pessoa",
+                mention: "💗 Marque pelo menos uma pessoa para realizar o casamento: .casar @pessoa",
                 sender: "⚠️ Não consegui identificar quem está enviando o pedido.",
                 self: "😂 Casar consigo mesmo ainda não foi liberado! Marque outra pessoa."
             };
@@ -186,6 +210,41 @@ export default {
         }
 
         const { first, second } = participants;
+        const allParticipants = participants.participants || [first, second];
+
+        if (allParticipants.length > 2) {
+            try {
+                const metadata = await sock.groupMetadata(groupJid).catch(() => null);
+                const people = allParticipants.map((jid, index) => {
+                    const participant = metadata?.participants?.find(item =>
+                        [item?.id, item?.jid, item?.lid].some(identifier =>
+                            normalizeJid(identifier) === jid
+                        )
+                    );
+                    const fallback = jid === first
+                        ? cleanWeddingName(msg.pushName, getDisplayNameFromJid(jid, "Pessoa 1"))
+                        : getDisplayNameFromJid(jid, `Pessoa ${index + 1}`);
+                    return {
+                        jid,
+                        name: cleanWeddingName(
+                            participant?.notify || participant?.name || participant?.verifiedName || fallback,
+                            fallback
+                        )
+                    };
+                });
+
+                await sock.sendMessage(groupJid, {
+                    text: buildGroupMarriageCaption(people),
+                    mentions: allParticipants
+                }, { quoted: msg });
+            } catch (error) {
+                console.error("❌ Erro no casamento em grupo:", error?.message || error);
+                await sock.sendMessage(groupJid, {
+                    text: "💍 Não consegui emitir a certidão do casamento em grupo agora. Tente novamente daqui a pouquinho."
+                }, { quoted: msg });
+            }
+            return;
+        }
 
         try {
             const firstFallback = cleanWeddingName(msg.pushName, getDisplayNameFromJid(first, "Pessoa 1"));
