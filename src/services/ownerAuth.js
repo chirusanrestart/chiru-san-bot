@@ -1,12 +1,19 @@
 function normalizePhoneJid(value) {
     if (typeof value !== "string") return "";
-    const jid = value.trim().split(":")[0];
-    if (!jid.endsWith("@s.whatsapp.net")) return "";
-    return jid.slice(0, -"@s.whatsapp.net".length).replace(/\D/g, "");
+
+    const match = /^(\\d+)(?::\\d+)?@s\\.whatsapp\\.net$/.exec(value.trim());
+    return match?.[1] || "";
 }
 
-export async function isOwnerMessage(msg) {
-    const configuredOwner = String(process.env.OWNER_NUMBER || "").replace(/\D/g, "");
+function normalizeLidJid(value) {
+    if (typeof value !== "string") return "";
+
+    const match = /^(\\d+)(?::\\d+)?@lid$/.exec(value.trim());
+    return match ? `${match[1]}@lid` : "";
+}
+
+export async function isOwnerMessage(msg, sock) {
+    const configuredOwner = String(process.env.OWNER_NUMBER || "").replace(/\\D/g, "");
     if (!configuredOwner) return false;
 
     const key = msg?.key || {};
@@ -18,8 +25,21 @@ export async function isOwnerMessage(msg) {
         key.remoteJid
     ];
 
-    return candidates.some(candidate => {
+    for (const candidate of candidates) {
         const phone = normalizePhoneJid(candidate);
-        return phone !== "" && phone === configuredOwner;
-    });
+        if (phone !== "" && phone === configuredOwner) return true;
+
+        const lid = normalizeLidJid(candidate);
+        if (!lid) continue;
+
+        try {
+            const phoneJid = await sock?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+            const mappedPhone = normalizePhoneJid(phoneJid);
+            if (mappedPhone !== "" && mappedPhone === configuredOwner) return true;
+        } catch {
+            // Sem um mapeamento confiável, a mensagem continua não autorizada.
+        }
+    }
+
+    return false;
 }
