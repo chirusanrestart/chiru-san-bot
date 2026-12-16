@@ -20,10 +20,24 @@ async function candidateDirectories() {
     const candidates = [CGROUP_ROOT];
     const membership = await readText("/proc/self/cgroup");
     if (membership) {
-        const unified = membership.split("\n").find(line => line.startsWith("0::"));
-        if (unified) {
-            const relative = safeCgroupPath(unified.slice(3));
-            if (relative) candidates.unshift(path.join(CGROUP_ROOT, relative));
+        for (const line of membership.split("\\n")) {
+            const parts = line.split(":");
+            if (parts.length !== 3) continue;
+            const [hierarchy, controllers, memberPath] = parts;
+            const relative = safeCgroupPath(memberPath);
+            if (hierarchy === "0" && controllers === "") {
+                if (relative) candidates.unshift(path.join(CGROUP_ROOT, relative));
+                continue;
+            }
+            if (controllers.split(",").includes("cpu")) {
+                const roots = [
+                    path.join(CGROUP_ROOT, "cpu"),
+                    path.join(CGROUP_ROOT, "cpu,cpuacct")
+                ];
+                for (const root of roots) {
+                    candidates.unshift(relative ? path.join(root, relative) : root);
+                }
+            }
         }
     }
     return [...new Set(candidates)];
