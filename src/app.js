@@ -59,6 +59,7 @@ import {
 import { sendStickerPack } from "./services/stickerPack.js";
 
 import { MESSAGE_CONCURRENCY } from "../config/performance.js";
+import { wrapMediaSendWithCpuBurst } from "./services/cpuBurstController.js";
 
 let rl = null;
 
@@ -462,6 +463,7 @@ async function startBotInternal() {
         logger: P({ level: "error" })
     });
 
+    wrapMediaSendWithCpuBurst(sock);
     activeSocket = sock;
 
     const commandHandler = new CommandHandler(sock);
