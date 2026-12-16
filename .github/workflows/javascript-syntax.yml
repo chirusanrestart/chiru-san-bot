@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Run CPU Burst controller tests
+        run: npm run test:cpu-burst
+
       - name: Check all JavaScript modules
         shell: bash
         run: |
