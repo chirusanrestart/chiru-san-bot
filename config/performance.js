@@ -1,9 +1,11 @@
-// Configuração de desempenho do Chiru-san Bot.
-//
-// Mude APENAS o número abaixo para controlar quantas mensagens
-// podem ser processadas simultaneamente.
-//
-// Para servidor muito pequeno (ex.: 0,35 vCPU), comece com 1 ou 2.
-// Quanto maior o número, maior a capacidade de absorver rajadas,
-// mas também maior o uso de CPU/RAM.
-export const MESSAGE_CONCURRENCY = 32;
+// Controle automático de picos de CPU do processo Node.js.
+// O bot mede o próprio consumo e ajusta quantas tarefas inicia em paralelo.
+// 100% representa aproximadamente um núcleo inteiro, não a CPU total da máquina.
+export const CPU_CONTROL = Object.freeze({
+    enabled: true,
+    minConcurrency: 1,
+    maxConcurrency: 32,
+    initialConcurrency: 2,
+    targetCpuPercent: 70,
+    sampleIntervalMs: 1000
+});
