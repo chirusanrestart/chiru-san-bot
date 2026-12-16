@@ -20,7 +20,7 @@ async function candidateDirectories() {
     const candidates = [CGROUP_ROOT];
     const membership = await readText("/proc/self/cgroup");
     if (membership) {
-        for (const line of membership.split("\\n")) {
+        for (const line of membership.split("\n")) {
             const parts = line.split(":");
             if (parts.length !== 3) continue;
             const [hierarchy, controllers, memberPath] = parts;
