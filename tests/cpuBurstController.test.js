@@ -5,7 +5,6 @@ import {
     isMediaSendPayload,
     wrapMediaSendWithCpuBurst
 } from "../src/services/cpuBurstController.js";
-import { getThrottleDelta } from "../src/services/systemCpuLimits.js";
 
 test("media payload detection only matches supported media fields", () => {
     assert.equal(isMediaSendPayload({ video: { url: "video.mp4" } }), true);
@@ -13,26 +12,32 @@ test("media payload detection only matches supported media fields", () => {
     assert.equal(isMediaSendPayload(null), false);
 });
 
-test("CPU Burst serializes media tasks and inserts a pause", async () => {
+test("controller regulates the next task without interrupting the current task", async () => {
     let cpuTotal = 0;
-    const pauses = [];
+    let wallTime = 0;
+    const delays = [];
     const order = [];
     const controller = createCpuBurstController({
         readConfig: async () => ({
             enabled: true,
             cpuLimitPercent: 50,
-            minPauseMs: 25
+            minPauseMs: 0
         }),
         cpuUsage: previous => previous
             ? { user: cpuTotal - previous.user, system: 0 }
             : { user: cpuTotal, system: 0 },
-        sleepFn: async ms => { pauses.push(ms); },
+        now: () => wallTime,
+        sleepFn: async ms => {
+            delays.push(ms);
+            wallTime += ms;
+        },
         log: () => {}
     });
 
     const task = label => controller.run(async () => {
         order.push("start-" + label);
-        cpuTotal += 10_000;
+        cpuTotal += 20_000;
+        wallTime += 20;
         await Promise.resolve();
         order.push("end-" + label);
         return label;
@@ -42,10 +47,10 @@ test("CPU Burst serializes media tasks and inserts a pause", async () => {
 
     assert.deepEqual(results, ["a", "b"]);
     assert.deepEqual(order, ["start-a", "end-a", "start-b", "end-b"]);
-    assert.deepEqual(pauses, [25, 25]);
+    assert.deepEqual(delays, [20, 20]);
 });
 
-test("wrapped socket queues media but leaves text messages untouched", async () => {
+test("wrapped socket regulates media sends but leaves text messages untouched", async () => {
     const calls = [];
     const sock = {
         async sendMessage(jid, content) {
@@ -78,7 +83,7 @@ test("disabled controller does not serialize media tasks", async () => {
         readConfig: async () => ({
             enabled: false,
             cpuLimitPercent: 30,
-            minPauseMs: 500
+            minPauseMs: 0
         }),
         log: () => {}
     });
@@ -97,45 +102,55 @@ test("disabled controller does not serialize media tasks", async () => {
     await Promise.all([first, second]);
 });
 
-
-test("AUTO mode adjusts target using the detected cgroup CPU quota", async () => {
-    let cpuTotal = 0;
-    const pauses = [];
-    const logs = [];
-    const system = {
-        available: true,
-        source: "cgroup-v2",
-        quotaCores: 0.25,
-        periods: 100,
-        throttledPeriods: 10
-    };
+test("minimum interval is respected even when CPU usage is low", async () => {
+    let wallTime = 0;
+    const delays = [];
     const controller = createCpuBurstController({
         readConfig: async () => ({
             enabled: true,
-            mode: "auto",
-            cpuLimitPercent: 50,
-            minPauseMs: 0
+            cpuLimitPercent: 80,
+            minPauseMs: 15
         }),
         cpuUsage: previous => previous
-            ? { user: cpuTotal - previous.user, system: 0 }
-            : { user: cpuTotal, system: 0 },
-        readSystemCpu: async () => system,
-        sleepFn: async ms => { pauses.push(ms); },
-        log: message => logs.push(message)
+            ? { user: 1_000, system: 0 }
+            : { user: 0, system: 0 },
+        now: () => wallTime,
+        sleepFn: async ms => {
+            delays.push(ms);
+            wallTime += ms;
+        },
+        log: () => {}
     });
 
     await controller.run(async () => {
-        cpuTotal += 10_000;
+        wallTime += 100;
     });
 
-    assert.deepEqual(pauses, [70]);
-    assert.match(logs[0], /quota: 0.25 CPU/);
-    assert.match(logs[0], /alvo médio: 12.5%/);
+    assert.deepEqual(delays, [15]);
 });
 
-test("throttle delta detects an increase in throttled cgroup periods", () => {
-    assert.equal(getThrottleDelta(
-        { periods: 100, throttledPeriods: 10 },
-        { periods: 120, throttledPeriods: 16 }
-    ), 0.3);
+test("failed task does not block the next media task", async () => {
+    let attempts = 0;
+    const controller = createCpuBurstController({
+        readConfig: async () => ({
+            enabled: true,
+            cpuLimitPercent: 50,
+            minPauseMs: 0
+        }),
+        cpuUsage: () => ({ user: 0, system: 0 }),
+        now: () => 0,
+        sleepFn: async () => {},
+        log: () => {}
+    });
+
+    await assert.rejects(controller.run(async () => {
+        attempts++;
+        throw new Error("expected failure");
+    }), /expected failure/);
+
+    await controller.run(async () => {
+        attempts++;
+    });
+
+    assert.equal(attempts, 2);
 });
