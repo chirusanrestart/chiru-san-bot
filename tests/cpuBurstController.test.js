@@ -5,6 +5,7 @@ import {
     isMediaSendPayload,
     wrapMediaSendWithCpuBurst
 } from "../src/services/cpuBurstController.js";
+import { getThrottleDelta } from "../src/services/systemCpuLimits.js";
 
 test("media payload detection only matches supported media fields", () => {
     assert.equal(isMediaSendPayload({ video: { url: "video.mp4" } }), true);
@@ -94,4 +95,47 @@ test("disabled controller does not serialize media tasks", async () => {
     assert.deepEqual(started, ["first", "second"]);
     releaseFirst();
     await Promise.all([first, second]);
+});
+
+
+test("AUTO mode adjusts target using the detected cgroup CPU quota", async () => {
+    let cpuTotal = 0;
+    const pauses = [];
+    const logs = [];
+    const system = {
+        available: true,
+        source: "cgroup-v2",
+        quotaCores: 0.25,
+        periods: 100,
+        throttledPeriods: 10
+    };
+    const controller = createCpuBurstController({
+        readConfig: async () => ({
+            enabled: true,
+            mode: "auto",
+            cpuLimitPercent: 50,
+            minPauseMs: 0
+        }),
+        cpuUsage: previous => previous
+            ? { user: cpuTotal - previous.user, system: 0 }
+            : { user: cpuTotal, system: 0 },
+        readSystemCpu: async () => system,
+        sleepFn: async ms => { pauses.push(ms); },
+        log: message => logs.push(message)
+    });
+
+    await controller.run(async () => {
+        cpuTotal += 10_000;
+    });
+
+    assert.deepEqual(pauses, [70]);
+    assert.match(logs[0], /quota: 0.25 CPU/);
+    assert.match(logs[0], /alvo médio: 12.5%/);
+});
+
+test("throttle delta detects an increase in throttled cgroup periods", () => {
+    assert.equal(getThrottleDelta(
+        { periods: 100, throttledPeriods: 10 },
+        { periods: 120, throttledPeriods: 16 }
+    ), 0.3);
 });
