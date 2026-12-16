@@ -4,6 +4,7 @@ import {
     readCpuBurstConfig,
     writeCpuBurstConfig
 } from "./src/services/cpuBurstController.js";
+import { readSystemCpuLimits } from "./src/services/systemCpuLimits.js";
 
 function usage() {
     console.log(`
@@ -13,7 +14,7 @@ Uso:
   node cpu-burst.js status
   node cpu-burst.js on
   node cpu-burst.js off
-  node cpu-burst.js set cpu <1-100>
+  node cpu-burst.js set mode <auto|manual>\n  node cpu-burst.js set cpu <1-100>
   node cpu-burst.js set pause <0-60000>
   node cpu-burst.js reset
 
@@ -36,6 +37,13 @@ async function main() {
         console.log("Alvo médio aproximado: " + current.cpuLimitPercent + "%");
         console.log("Pausa mínima entre envios de mídia: " + current.minPauseMs + " ms");
         console.log("Arquivo: " + path.resolve(process.env.CPU_BURST_CONFIG || "data/cpu-burst.json"));
+        console.log("Modo: " + current.mode.toUpperCase());
+        if (current.mode === "auto") {
+            const system = await readSystemCpuLimits();
+            console.log("Detecção: " + system.source);
+            console.log("Quota efetiva: " + (system.quotaCores === null ? "não detectada/sem limite" : system.quotaCores.toFixed(3) + " CPU"));
+            console.log("Períodos throttled: " + (system.throttledPeriods ?? "indisponível"));
+        }
         console.log("Concorrência de envios de mídia: 1");
         return;
     }
@@ -63,7 +71,12 @@ async function main() {
             throw new Error("Informe um número inteiro válido.");
         }
 
-        if (setting === "cpu") {
+        if (setting === "mode") {
+            if (rawValue !== "auto" && rawValue !== "manual") {
+                throw new Error("O modo precisa ser auto ou manual.");
+            }
+            current.mode = rawValue;
+        } else if (setting === "cpu") {
             if (value < 1 || value > 100) {
                 throw new Error("O alvo de CPU precisa ficar entre 1 e 100.");
             }
