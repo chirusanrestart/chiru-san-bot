@@ -56,15 +56,15 @@ export function createCpuBurstController({
 } = {}) {
     let queue = Promise.resolve();
 
-    function run(task) {
+    async function run(task) {
         if (typeof task !== "function") {
-            return Promise.reject(new TypeError("A tarefa precisa ser uma função."));
+            throw new TypeError("A tarefa precisa ser uma função.");
         }
 
-        const execution = queue.then(async () => {
-            const config = await readConfig();
-            if (!config.enabled) return task();
+        const config = await readConfig();
+        if (!config.enabled) return task();
 
+        const execution = queue.then(async () => {
             const startedCpu = cpuUsage();
 
             try {
