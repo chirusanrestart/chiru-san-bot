@@ -58,7 +58,8 @@ import {
 
 import { sendStickerPack } from "./services/stickerPack.js";
 
-import { MESSAGE_CONCURRENCY } from "../config/performance.js";
+import { CPU_CONTROL } from "../config/performance.js";
+import { createCpuLoadController } from "./services/cpuLoadController.js";
 
 let rl = null;
 
@@ -97,17 +98,6 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const randomDelay = () =>
     Math.floor(Math.random() * 201) + 500;
 
-// Limite configurável em config/performance.js.
-// Esse valor controla quantas mensagens podem ser processadas simultaneamente.
-const incomingMessageConcurrency = Math.max(
-    1,
-    Number.parseInt(String(MESSAGE_CONCURRENCY), 10) || 1
-);
-
-console.log(
-    `⚙️ Concorrência de mensagens: ${incomingMessageConcurrency} por vez.`
-);
-
 const incomingMessages = [];
 let activeMessageTasks = 0;
 
@@ -115,6 +105,31 @@ const AUTO_STICKER_CONCURRENCY = 2;
 const AUTO_STICKER_QUEUE_LIMIT = 60;
 const autoStickerJobs = [];
 let activeAutoStickerJobs = 0;
+
+const cpuController = createCpuLoadController({
+    ...CPU_CONTROL,
+    onChange: ({ cpuPercent, concurrencyLimit }) => {
+        console.log(
+            `🧠 CPU do Node: ${cpuPercent.toFixed(1)}% | limite adaptativo: ${concurrencyLimit} tarefa(s).`
+        );
+        drainIncomingMessages();
+        drainAutoStickerJobs();
+    }
+});
+
+function hasCpuCapacity() {
+    return (
+        activeMessageTasks + activeAutoStickerJobs <
+        cpuController.getConcurrencyLimit()
+    );
+}
+
+if (CPU_CONTROL.enabled !== false) {
+    cpuController.start();
+    console.log(
+        `🧠 Controle automático de CPU ativo: alvo ${CPU_CONTROL.targetCpuPercent}% | concorrência inicial ${cpuController.getConcurrencyLimit()} | máximo ${CPU_CONTROL.maxConcurrency}.`
+    );
+}
 
 async function scheduleAutoSticker(sock, msg) {
     const message = msg.message;
@@ -161,6 +176,7 @@ function scheduleAutoStickerFlush(sock, jid) {
 function drainAutoStickerJobs() {
     while (
         activeAutoStickerJobs < AUTO_STICKER_CONCURRENCY &&
+        hasCpuCapacity() &&
         autoStickerJobs.length > 0
     ) {
         const job = autoStickerJobs.shift();
@@ -186,6 +202,7 @@ function drainAutoStickerJobs() {
                 }
 
                 drainAutoStickerJobs();
+                drainIncomingMessages();
             });
     }
 }
@@ -219,7 +236,7 @@ function scheduleMessage(sock, commandHandler, msg) {
 
 function drainIncomingMessages() {
     while (
-        activeMessageTasks < incomingMessageConcurrency &&
+        hasCpuCapacity() &&
         incomingMessages.length > 0
     ) {
         const task = incomingMessages.shift();
@@ -267,6 +284,7 @@ function drainIncomingMessages() {
             .finally(() => {
                 activeMessageTasks--;
                 drainIncomingMessages();
+                drainAutoStickerJobs();
             });
     }
 }
