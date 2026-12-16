@@ -8,7 +8,7 @@ const CONFIG_PATH = path.resolve(
 
 export const DEFAULT_CPU_BURST_CONFIG = Object.freeze({
     enabled: false,
-    cpuLimitPercent: 40,
+    cpuLimitPercent: 30,
     minPauseMs: 500
 });
 
