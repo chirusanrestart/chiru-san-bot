@@ -15,6 +15,7 @@ const {
 
 const firstGroup = "120363000000000001@g.us";
 const secondGroup = "120363000000000002@g.us";
+const participant = "559911111111@s.whatsapp.net";
 
 test("welcome is disabled by default and settings are isolated per group", async () => {
     assert.equal(await isWelcomeEnabled(firstGroup), false);
@@ -44,7 +45,7 @@ test.after(async () => {
 
 
 test("sends a welcome message and mentions new participants when enabled", async () => {
-    await setWelcomeEnabled(groupJid, true);
+    await setWelcomeEnabled(firstGroup, true);
     const sent = [];
     const sock = {
         user: { id: "559900000000:1@s.whatsapp.net" },
@@ -52,7 +53,7 @@ test("sends a welcome message and mentions new participants when enabled", async
     };
 
     const handled = await handleGroupWelcome(sock, {
-        id: groupJid,
+        id: firstGroup,
         action: "add",
         participants: [participant]
     });
@@ -68,14 +69,14 @@ test("does not welcome disabled groups or non-add participant events", async () 
     const sock = { sendMessage: async (...args) => sent.push(args) };
 
     assert.equal(await handleGroupWelcome(sock, {
-        id: groupJid,
+        id: firstGroup,
         action: "add",
         participants: [participant]
     }), false);
 
-    await setWelcomeEnabled(groupJid, true);
+    await setWelcomeEnabled(firstGroup, true);
     assert.equal(await handleGroupWelcome(sock, {
-        id: groupJid,
+        id: firstGroup,
         action: "remove",
         participants: [participant]
     }), false);
