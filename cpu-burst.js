@@ -67,7 +67,7 @@ async function main() {
 
     if (action === "set") {
         const value = Number(rawValue);
-        if (!Number.isFinite(value) || !Number.isInteger(value)) {
+        if (setting !== "mode" && (!Number.isFinite(value) || !Number.isInteger(value))) {
             throw new Error("Informe um número inteiro válido.");
         }
 
