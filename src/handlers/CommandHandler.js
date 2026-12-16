@@ -200,7 +200,7 @@ export default class CommandHandler {
         if (!jid) return;
 
         // Os comandos da categoria owner exigem autenticação explícita.
-        if (command.ownerOnly && !(await isOwnerMessage(msg))) {
+        if (command.ownerOnly && !(await isOwnerMessage(msg, this.sock))) {
             await this.sock.sendMessage(jid, {
                 text: "⛔ Esse comando é exclusivo da dona do bot."
             }, { quoted: msg });
