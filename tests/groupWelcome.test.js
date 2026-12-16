@@ -9,7 +9,8 @@ process.env.WELCOME_SETTINGS_FILE = path.join(directory, "settings.json");
 
 const {
     isWelcomeEnabled,
-    setWelcomeEnabled
+    setWelcomeEnabled,
+    handleGroupWelcome
 } = await import("../src/services/groupWelcome.js");
 
 const firstGroup = "120363000000000001@g.us";
@@ -39,4 +40,45 @@ test("rejects private-chat JIDs", async () => {
 
 test.after(async () => {
     await fs.rm(directory, { recursive: true, force: true });
+});
+
+
+test("sends a welcome message and mentions new participants when enabled", async () => {
+    await setWelcomeEnabled(groupJid, true);
+    const sent = [];
+    const sock = {
+        user: { id: "559900000000:1@s.whatsapp.net" },
+        sendMessage: async (...args) => sent.push(args)
+    };
+
+    const handled = await handleGroupWelcome(sock, {
+        id: groupJid,
+        action: "add",
+        participants: [participant]
+    });
+
+    assert.equal(handled, true);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0][1].mentions, [participant]);
+    assert.match(sent[0][1].text, /Boas-vindas/);
+});
+
+test("does not welcome disabled groups or non-add participant events", async () => {
+    const sent = [];
+    const sock = { sendMessage: async (...args) => sent.push(args) };
+
+    assert.equal(await handleGroupWelcome(sock, {
+        id: groupJid,
+        action: "add",
+        participants: [participant]
+    }), false);
+
+    await setWelcomeEnabled(groupJid, true);
+    assert.equal(await handleGroupWelcome(sock, {
+        id: groupJid,
+        action: "remove",
+        participants: [participant]
+    }), false);
+
+    assert.equal(sent.length, 0);
 });
