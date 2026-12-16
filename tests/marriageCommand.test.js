@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
     buildMarriageCaption,
+    buildGroupMarriageCaption,
     resolveMarriageParticipants
 } from "../src/commands/member/casar.js";
 import { buildWeddingCardSvg, renderWeddingCard, renderWeddingCardWithFfmpeg } from "../src/services/weddingCard.js";
@@ -31,7 +32,7 @@ function createMessage({
 test("resolves the author and the single mentioned participant", () => {
     assert.deepEqual(
         resolveMarriageParticipants(createMessage(), null),
-        { ok: true, first: senderJid, second: partnerJid }
+        { ok: true, first: senderJid, second: partnerJid, participants: [senderJid, partnerJid] }
     );
 });
 
@@ -56,7 +57,7 @@ test("requires the command to run inside a group", () => {
     assert.deepEqual(result, { ok: false, reason: "group" });
 });
 
-test("requires exactly one mentioned participant", () => {
+test("requires at least one mentioned participant and accepts multiple unique mentions", () => {
     assert.deepEqual(
         resolveMarriageParticipants(createMessage({ mentionedJid: [] }), null),
         { ok: false, reason: "mention" }
@@ -66,7 +67,12 @@ test("requires exactly one mentioned participant", () => {
         resolveMarriageParticipants(createMessage({
             mentionedJid: [partnerJid, "559933445566@s.whatsapp.net"]
         }), null),
-        { ok: false, reason: "mention" }
+        {
+            ok: true,
+            first: senderJid,
+            second: partnerJid,
+            participants: [senderJid, partnerJid, "559933445566@s.whatsapp.net"]
+        }
     );
 });
 
@@ -100,6 +106,20 @@ test("formats a celebratory caption with both WhatsApp mentions", () => {
             "🌸 Felicidades aos recém-casados!"
         ].join("\n")
     );
+});
+
+test("creates a textual certificate for group marriages", () => {
+    const caption = buildGroupMarriageCaption([
+        { name: "Mel", jid: senderJid },
+        { name: "Furina", jid: partnerJid },
+        { name: "Najimi", jid: "559933445566@s.whatsapp.net" }
+    ]);
+
+    assert.match(caption, /CERTIDÃO DE CASAMENTO EM GRUPO/);
+    assert.match(caption, /3 participantes/);
+    assert.match(caption, /Mel/);
+    assert.match(caption, /Furina/);
+    assert.match(caption, /Najimi/);
 });
 
 test("builds a wedding card with embedded portraits and escaped display names", () => {
