@@ -6,6 +6,8 @@ import { isCommandEnabled } from "../services/commandLimiter.js";
 import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
 import { GroupInactivityManager } from "../services/groupInactivity.js";
+import { handleGroupWelcome } from "../services/groupWelcome.js";
+import { initializeGroupTemporary, recordGroupParticipantUpdate } from "../services/groupTemporary.js";
 
 const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador"]);
 
@@ -101,6 +103,23 @@ export default class CommandHandler {
         this.sock = sock;
         this.commands = new Map();
         this.groupInactivity = new GroupInactivityManager(sock);
+
+        this.sock.ev?.on("group-participants.update", update => {
+            handleGroupWelcome(this.sock, update).catch(error => {
+                console.error("❌ Erro enviando boas-vindas:", error?.message || error);
+            });
+            recordGroupParticipantUpdate(update).catch(error => {
+                console.error("❌ Erro atualizando tempo de permanência:", error?.message || error);
+            });
+        });
+
+        this.sock.ev?.on("connection.update", ({ connection } = {}) => {
+            if (connection === "open") {
+                initializeGroupTemporary(this.sock).catch(error => {
+                    console.error("❌ Erro restaurando tempo dos grupos:", error?.message || error);
+                });
+            }
+        });
     }
 
     async loadCommands() {
