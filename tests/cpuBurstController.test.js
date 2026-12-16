@@ -68,3 +68,30 @@ test("wrapped socket queues media but leaves text messages untouched", async () 
     assert.equal(calls.filter(call => call.queued).length, 1);
     assert.equal(calls.length, 3);
 });
+
+test("disabled controller does not serialize media tasks", async () => {
+    let releaseFirst;
+    const gate = new Promise(resolve => { releaseFirst = resolve; });
+    const started = [];
+    const controller = createCpuBurstController({
+        readConfig: async () => ({
+            enabled: false,
+            cpuLimitPercent: 30,
+            minPauseMs: 500
+        }),
+        log: () => {}
+    });
+
+    const first = controller.run(async () => {
+        started.push("first");
+        await gate;
+    });
+    const second = controller.run(async () => {
+        started.push("second");
+    });
+
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(started, ["first", "second"]);
+    releaseFirst();
+    await Promise.all([first, second]);
+});
