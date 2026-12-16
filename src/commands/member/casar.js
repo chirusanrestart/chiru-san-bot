@@ -60,7 +60,6 @@ export function buildGroupMarriageCaption(participants) {
         name: cleanWeddingName(participant.name, `Pessoa ${index + 1}`)
     })).filter(participant => participant.jid);
 
-    const mentions = people.map(person => `@${person.jid.split("@")[0]}`);
     return [
         "💍 *CERTIDÃO DE CASAMENTO EM GRUPO*",
         "",
