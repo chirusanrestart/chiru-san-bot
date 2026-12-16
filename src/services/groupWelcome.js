@@ -36,3 +36,42 @@ export async function setWelcomeEnabled(groupJid, enabled) {
     writeQueue = operation.catch(() => {});
     await operation;
 }
+
+
+function normalizeParticipantJid(value) {
+    if (typeof value !== "string") return null;
+    const separator = value.lastIndexOf("@");
+    if (separator <= 0 || separator === value.length - 1) return null;
+    const user = value.slice(0, separator).split(":")[0];
+    const server = value.slice(separator + 1);
+    return user && server ? `${user}@${server}` : null;
+}
+
+export async function handleGroupWelcome(sock, update) {
+    const groupJid = update?.id;
+    if (
+        typeof groupJid !== "string" ||
+        !groupJid.endsWith("@g.us") ||
+        update.action !== "add" ||
+        !(await isWelcomeEnabled(groupJid))
+    ) {
+        return false;
+    }
+
+    const ownJid = normalizeParticipantJid(sock?.user?.id);
+    const participants = [...new Set(
+        (update.participants || [])
+            .map(normalizeParticipantJid)
+            .filter(jid => jid && jid !== ownJid)
+    )];
+
+    if (!participants.length) return false;
+
+    const mentions = participants.map(jid => `@${jid.split("@")[0]}`);
+    const text = participants.length === 1
+        ? `🌸 *Boas-vindas ao grupo!*\n\n💗 Seja bem-vindo(a), ${mentions[0]}!\n✨ Esperamos que se divirta por aqui!`
+        : `🌸 *Boas-vindas ao grupo!*\n\n💗 Recebam ${mentions.join(", ")} com carinho!\n✨ Esperamos que se divirtam por aqui!`;
+
+    await sock.sendMessage(groupJid, { text, mentions: participants });
+    return true;
+}
