@@ -1,3 +1,5 @@
+import os from "node:os";
+
 function formatDuration(seconds) {
     const total = Math.floor(seconds);
     const days = Math.floor(total / 86400);
@@ -15,7 +17,7 @@ function formatDuration(seconds) {
 
 function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return "indisponível";
-    const units = ["B", "KB", "MB", "GB"];
+    const units = ["B", "KB", "MB", "GB", "TB"];
     let value = bytes;
     let unit = 0;
 
@@ -38,15 +40,34 @@ function serviceStatus(variableNames) {
         : "🔴 Desativado: chave não configurada";
 }
 
+function getCpuInfo() {
+    const cpus = os.cpus();
+    const model = cpus[0]?.model?.trim() || "Não identificado";
+    const load = os.loadavg();
+
+    return {
+        model,
+        cores: cpus.length,
+        load: os.platform() === "win32"
+            ? "indisponível nesta plataforma"
+            : load.map(value => value.toFixed(2)).join(" / ")
+    };
+}
+
 export default {
     name: "status",
-    description: "Mostra o estado do bot e dos serviços",
+    description: "Mostra o estado do bot, memória e informações do sistema",
 
     async execute(sock, msg) {
         const jid = msg.key?.remoteJid;
         if (!jid) return;
 
         const memory = process.memoryUsage();
+        const totalMemory = os.totalmem();
+        const freeMemory = os.freemem();
+        const usedSystemMemory = Math.max(0, totalMemory - freeMemory);
+        const cpu = getCpuInfo();
+
         const connected = Boolean(sock.user?.id);
         const connectionText = connected
             ? "🟢 Conectado ao WhatsApp"
@@ -55,19 +76,33 @@ export default {
         const lines = [
             "🌸 *STATUS • CHIRU SAN BOT*",
             "",
-            `📡 *WhatsApp:* ${connectionText}`,
-            `⏱️ *Tempo ativo:* ${formatDuration(process.uptime())}`,
+            "📡 *Conexão*",
+            `• WhatsApp: ${connectionText}`,
+            `• Tempo ativo: ${formatDuration(process.uptime())}`,
             "",
-            "🧠 *Memória do Node.js*",
+            "🧠 *Memória do processo (Node.js)*",
+            `• RAM total do processo (RSS): ${formatBytes(memory.rss)}`,
             `• Heap usado: ${formatBytes(memory.heapUsed)} / ${formatBytes(memory.heapTotal)}`,
-            `• RSS (processo): ${formatBytes(memory.rss)}`,
             `• Memória externa: ${formatBytes(memory.external)}`,
+            `• ArrayBuffers: ${formatBytes(memory.arrayBuffers)}`,
+            "",
+            "💻 *Memória do sistema*",
+            `• Em uso: ${formatBytes(usedSystemMemory)} / ${formatBytes(totalMemory)}`,
+            `• Livre: ${formatBytes(freeMemory)}`,
+            "",
+            "⚙️ *Processador e ambiente*",
+            `• CPU: ${cpu.model}`,
+            `• Núcleos lógicos: ${cpu.cores}`,
+            `• Carga média (1 / 5 / 15 min): ${cpu.load}`,
+            `• Sistema: ${os.type()} ${os.release()}`,
+            `• Arquitetura: ${process.arch}`,
+            `• Node.js: ${process.version}`,
             "",
             "🧩 *Serviços*",
             `• IA (provedores): ${serviceStatus(["GROQ_API_KEY", "PORTKEY_API_KEY"])}`,
             `• Pesquisa web Tavily: ${serviceStatus(["TAVILY_API_KEY"])}`,
             "",
-            "ℹ️ *Nota:* 'Configurado' confirma apenas a presença da variável, não que a API esteja respondendo. Chaves e dados privados não são exibidos."
+            "ℹ️ *Observação:* RAM do processo e RAM do sistema são medidas diferentes. Carga média não é porcentagem de CPU. Serviços configurados não tiveram sua conexão testada. Nenhuma chave privada é exibida."
         ];
 
         try {
