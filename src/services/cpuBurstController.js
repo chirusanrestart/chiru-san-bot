@@ -81,10 +81,9 @@ export function createCpuBurstController({
                 const quotaCores = Number.isFinite(systemAfter?.quotaCores)
                     ? Math.max(0.01, systemAfter.quotaCores)
                     : null;
-                const quotaAdjusted = quotaCores !== null && quotaCores < 1;
-                const target = Math.min(100, Math.max(1,
-                    config.cpuLimitPercent * (quotaAdjusted ? quotaCores : 1)
-                ));
+                const target = Math.max(1,
+                    config.cpuLimitPercent * (quotaCores ?? 1)
+                );
                 const throttleRatio = config.mode === "auto"
                     ? getThrottleDelta(systemBefore, systemAfter)
                     : 0;
