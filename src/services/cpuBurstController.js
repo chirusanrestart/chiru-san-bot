@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
-import { readSystemCpuLimits, getThrottleDelta } from "./systemCpuLimits.js";
 
 const CONFIG_PATH = path.resolve(
     process.env.CPU_BURST_CONFIG || "data/cpu-burst.json"
@@ -9,9 +9,8 @@ const CONFIG_PATH = path.resolve(
 
 export const DEFAULT_CPU_BURST_CONFIG = Object.freeze({
     enabled: false,
-    mode: "auto",
     cpuLimitPercent: 30,
-    minPauseMs: 500
+    minPauseMs: 0
 });
 
 function normalizeConfig(value = {}) {
@@ -20,7 +19,6 @@ function normalizeConfig(value = {}) {
 
     return {
         enabled: value.enabled === true,
-        mode: value.mode === "manual" ? "manual" : "auto",
         cpuLimitPercent: Number.isFinite(cpuLimitPercent)
             ? Math.min(100, Math.max(1, Math.round(cpuLimitPercent)))
             : DEFAULT_CPU_BURST_CONFIG.cpuLimitPercent,
@@ -51,12 +49,17 @@ export async function writeCpuBurstConfig(value) {
     return config;
 }
 
+/**
+ * Regula a cadência de tarefas usando somente métricas do próprio processo Node.
+ * A tarefa atual sempre termina normalmente; o controlador apenas calcula
+ * quanto deve espaçar o início da próxima tarefa controlada.
+ */
 export function createCpuBurstController({
     readConfig = readCpuBurstConfig,
     cpuUsage = process.cpuUsage,
+    now = () => performance.now(),
     sleepFn = sleep,
-    log = console.log,
-    readSystemCpu = readSystemCpuLimits
+    log = console.log
 } = {}) {
     let queue = Promise.resolve();
 
@@ -69,45 +72,38 @@ export function createCpuBurstController({
         if (!config.enabled) return task();
 
         const execution = queue.then(async () => {
+            const startedAt = now();
             const startedCpu = cpuUsage();
-            const systemBefore = config.mode === "auto" ? await readSystemCpu() : null;
 
             try {
                 return await task();
             } finally {
+                const elapsedMs = Math.max(0, now() - startedAt);
                 const used = cpuUsage(startedCpu);
                 const cpuMs = Math.max(0, (used.user + used.system) / 1000);
-                const systemAfter = config.mode === "auto" ? await readSystemCpu() : null;
-                const quotaCores = Number.isFinite(systemAfter?.quotaCores)
-                    ? Math.max(0.01, systemAfter.quotaCores)
-                    : null;
-                const target = Math.max(1,
-                    config.cpuLimitPercent * (quotaCores ?? 1)
-                );
-                const throttleRatio = config.mode === "auto"
-                    ? getThrottleDelta(systemBefore, systemAfter)
-                    : 0;
-                const calculatedPause = cpuMs * ((100 - target) / target);
-                const throttleExtraMs = throttleRatio > 0.1
-                    ? Math.ceil(config.minPauseMs * Math.min(3, throttleRatio * 3))
-                    : 0;
-                const pauseMs = Math.max(
+                const targetFraction = config.cpuLimitPercent / 100;
+
+                // CPU usada / (tempo da operação + intervalo) <= alvo.
+                // Isso controla a cadência sem interromper a tarefa em andamento.
+                const requiredTotalMs = cpuMs / targetFraction;
+                const calculatedDelayMs = Math.max(0, requiredTotalMs - elapsedMs);
+                const delayMs = Math.max(
                     config.minPauseMs,
-                    Math.ceil(calculatedPause) + throttleExtraMs
+                    Math.ceil(calculatedDelayMs)
                 );
 
-                if (pauseMs > 0) {
+                if (delayMs > 0) {
                     log(
                         `[CPU Burst] tarefa concluída; CPU usada: ${cpuMs.toFixed(1)} ms; ` +
-                        `pausa: ${pauseMs} ms; alvo médio: ${target.toFixed(1)}%; ` +
-                        `modo: ${config.mode}; quota: ${quotaCores === null ? "não detectada" : quotaCores.toFixed(2) + " CPU"}; ` +
-                        `throttling: ${(throttleRatio * 100).toFixed(1)}%.`
+                        `tempo decorrido: ${elapsedMs.toFixed(1)} ms; ` +
+                        `intervalo: ${delayMs} ms; alvo médio: ${config.cpuLimitPercent}%.`
                     );
-                    await sleepFn(pauseMs);
+                    await sleepFn(delayMs);
                 }
             }
         });
 
+        // Uma falha na tarefa não bloqueia as próximas tarefas da fila.
         queue = execution.then(() => undefined, () => undefined);
         return execution;
     }
