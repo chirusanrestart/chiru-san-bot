@@ -1,19 +1,19 @@
 function normalizePhoneJid(value) {
     if (typeof value !== "string") return "";
 
-    const match = /^(\\d+)(?::\\d+)?@s\\.whatsapp\\.net$/.exec(value.trim());
+    const match = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(value.trim());
     return match?.[1] || "";
 }
 
 function normalizeLidJid(value) {
     if (typeof value !== "string") return "";
 
-    const match = /^(\\d+)(?::\\d+)?@lid$/.exec(value.trim());
-    return match ? `${match[1]}@lid` : "";
+    const match = /^(\d+)(?::\d+)?@lid$/.exec(value.trim());
+    return match ? match[1] + "@lid" : "";
 }
 
 export async function isOwnerMessage(msg, sock) {
-    const configuredOwner = String(process.env.OWNER_NUMBER || "").replace(/\\D/g, "");
+    const configuredOwner = String(process.env.OWNER_NUMBER || "").replace(/\D/g, "");
     if (!configuredOwner) return false;
 
     const key = msg?.key || {};
