@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { readSystemCpuLimits, getThrottleDelta } from "./systemCpuLimits.js";
 
 const CONFIG_PATH = path.resolve(
     process.env.CPU_BURST_CONFIG || "data/cpu-burst.json"
@@ -8,6 +9,7 @@ const CONFIG_PATH = path.resolve(
 
 export const DEFAULT_CPU_BURST_CONFIG = Object.freeze({
     enabled: false,
+    mode: "auto",
     cpuLimitPercent: 30,
     minPauseMs: 500
 });
@@ -18,6 +20,7 @@ function normalizeConfig(value = {}) {
 
     return {
         enabled: value.enabled === true,
+        mode: value.mode === "manual" ? "manual" : "auto",
         cpuLimitPercent: Number.isFinite(cpuLimitPercent)
             ? Math.min(100, Math.max(1, Math.round(cpuLimitPercent)))
             : DEFAULT_CPU_BURST_CONFIG.cpuLimitPercent,
@@ -52,7 +55,8 @@ export function createCpuBurstController({
     readConfig = readCpuBurstConfig,
     cpuUsage = process.cpuUsage,
     sleepFn = sleep,
-    log = console.log
+    log = console.log,
+    readSystemCpu = readSystemCpuLimits
 } = {}) {
     let queue = Promise.resolve();
 
@@ -66,20 +70,39 @@ export function createCpuBurstController({
 
         const execution = queue.then(async () => {
             const startedCpu = cpuUsage();
+            const systemBefore = config.mode === "auto" ? await readSystemCpu() : null;
 
             try {
                 return await task();
             } finally {
                 const used = cpuUsage(startedCpu);
                 const cpuMs = Math.max(0, (used.user + used.system) / 1000);
-                const target = Math.min(100, Math.max(1, config.cpuLimitPercent));
+                const systemAfter = config.mode === "auto" ? await readSystemCpu() : null;
+                const quotaCores = Number.isFinite(systemAfter?.quotaCores)
+                    ? Math.max(0.01, systemAfter.quotaCores)
+                    : null;
+                const quotaAdjusted = quotaCores !== null && quotaCores < 1;
+                const target = Math.min(100, Math.max(1,
+                    config.cpuLimitPercent * (quotaAdjusted ? quotaCores : 1)
+                ));
+                const throttleRatio = config.mode === "auto"
+                    ? getThrottleDelta(systemBefore, systemAfter)
+                    : 0;
                 const calculatedPause = cpuMs * ((100 - target) / target);
-                const pauseMs = Math.max(config.minPauseMs, Math.ceil(calculatedPause));
+                const throttleExtraMs = throttleRatio > 0.1
+                    ? Math.ceil(config.minPauseMs * Math.min(3, throttleRatio * 3))
+                    : 0;
+                const pauseMs = Math.max(
+                    config.minPauseMs,
+                    Math.ceil(calculatedPause) + throttleExtraMs
+                );
 
                 if (pauseMs > 0) {
                     log(
                         `[CPU Burst] tarefa concluída; CPU usada: ${cpuMs.toFixed(1)} ms; ` +
-                        `pausa: ${pauseMs} ms; alvo médio: ${target}%.`
+                        `pausa: ${pauseMs} ms; alvo médio: ${target.toFixed(1)}%; ` +
+                        `modo: ${config.mode}; quota: ${quotaCores === null ? "não detectada" : quotaCores.toFixed(2) + " CPU"}; ` +
+                        `throttling: ${(throttleRatio * 100).toFixed(1)}%.`
                     );
                     await sleepFn(pauseMs);
                 }
