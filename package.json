@@ -16,7 +16,8 @@
     "test:gif": "node --test tests/gifConversion.test.js",
     "test:marriage": "node --test tests/marriageCommand.test.js",
     "test:owner": "node --test tests/ownerAuth.test.js",
-    "test:cpu": "node --test tests/cpuLoadController.test.js"
+    "test:cpu": "node --test tests/cpuLoadController.test.js",
+    "test:resources": "node --test tests/resourceController.test.js tests/cpuLoadController.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
