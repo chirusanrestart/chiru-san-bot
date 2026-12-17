@@ -78,7 +78,6 @@ if (isAIServerConfigured()) {
 
 const tools = isAIServerConfigured()
     ? [
-    ? [
         {
             type: "function",
 
