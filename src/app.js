@@ -16,7 +16,8 @@ import makeWASocket, {
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
     DisconnectReason,
-    Browsers
+    Browsers,
+    makeCacheableSignalKeyStore
 } from "@whiskeysockets/baileys";
 
 let fetchLatestWaWebVersion = null;
@@ -68,6 +69,88 @@ function getReadline() {
 }
 
 const AUTO_STICKER_WAIT = 2000;
+
+// Caches limitados à RAM: não dependem do disco (o host pode ser read-only).
+class BoundedTTLCache {
+    constructor({ maxEntries, ttlMs }) {
+        this.maxEntries = maxEntries;
+        this.ttlMs = ttlMs;
+        this.entries = new Map();
+    }
+
+    get(key) {
+        const entry = this.entries.get(key);
+        if (!entry) return undefined;
+
+        if (entry.expiresAt <= Date.now()) {
+            this.entries.delete(key);
+            return undefined;
+        }
+
+        // Atualiza a posição para manter os itens mais usados.
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+        return entry.value;
+    }
+
+    set(key, value) {
+        this.entries.delete(key);
+        this.entries.set(key, {
+            value,
+            expiresAt: Date.now() + this.ttlMs
+        });
+
+        while (this.entries.size > this.maxEntries) {
+            const oldestKey = this.entries.keys().next().value;
+            this.entries.delete(oldestKey);
+        }
+    }
+
+    del(key) {
+        this.entries.delete(key);
+    }
+
+    flushAll() {
+        this.entries.clear();
+    }
+}
+
+const groupMetadataCache = new BoundedTTLCache({
+    maxEntries: 300,
+    ttlMs: 5 * 60 * 1000
+});
+const messageCache = new BoundedTTLCache({
+    maxEntries: 500,
+    ttlMs: 60 * 60 * 1000
+});
+const msgRetryCounterCache = new BoundedTTLCache({
+    maxEntries: 2000,
+    ttlMs: 60 * 60 * 1000
+});
+
+function rememberMessage(msg) {
+    const remoteJid = msg.key?.remoteJid;
+    const messageId = msg.key?.id;
+
+    if (!remoteJid || !messageId || !msg.message) return;
+
+    messageCache.set(`${remoteJid}:${messageId}`, msg.message);
+}
+
+async function refreshGroupMetadata(sock, jid) {
+    if (!jid) return;
+
+    try {
+        const metadata = await sock.groupMetadata(jid);
+        if (metadata) groupMetadataCache.set(jid, metadata);
+    } catch (error) {
+        groupMetadataCache.del(jid);
+        console.warn(
+            `⚠️ Não foi possível atualizar o cache do grupo ${jid}:`,
+            error?.message || error
+        );
+    }
+}
 
 const autoStickerBuffers = new Map();
 const autoStickerTimers = new Map();
@@ -250,8 +333,6 @@ function drainIncomingMessages() {
                 }
 
                 try {
-                    await hidePresence(sock);
-
                     const messageText =
                         msg.message?.conversation ||
                         msg.message?.extendedTextMessage?.text ||
@@ -266,7 +347,6 @@ function drainIncomingMessages() {
                     }
 
                     await commandHandler.handle(msg);
-                    await hidePresence(sock);
                 } catch (error) {
                     console.error("❌ Erro executando comando:", error);
                 }
@@ -463,19 +543,50 @@ async function startBotInternal() {
 
     await sleep(1500 + Math.floor(Math.random() * 2000));
 
+    const logger = P({ level: "error" });
+
     const sock = makeWASocket({
-        auth: state,
+        auth: {
+            creds: state.creds,
+            keys: makeCacheableSignalKeyStore(state.keys, logger)
+        },
         version,
         browser: Browsers.ubuntu("Chrome"),
         connectTimeoutMs: 24 * 60 * 60 * 1000,
         markOnlineOnConnect: false,
         keepAliveIntervalMs: 30000,
-        logger: P({ level: "error" })
+        logger,
+        msgRetryCounterCache,
+        shouldIgnoreJid: jid =>
+            jid === "status@broadcast" ||
+            jid.endsWith("@newsletter") ||
+            jid.endsWith("@broadcast"),
+        getMessage: async key => {
+            if (!key?.remoteJid || !key?.id) return undefined;
+            return messageCache.get(`${key.remoteJid}:${key.id}`);
+        },
+        cachedGroupMetadata: async jid => groupMetadataCache.get(jid)
     });
 
     activeSocket = sock;
 
     const commandHandler = new CommandHandler(sock);
+
+    sock.ev.on("groups.upsert", groups => {
+        for (const metadata of groups) {
+            if (metadata?.id) groupMetadataCache.set(metadata.id, metadata);
+        }
+    });
+
+    sock.ev.on("groups.update", updates => {
+        for (const update of updates) {
+            if (update?.id) refreshGroupMetadata(sock, update.id);
+        }
+    });
+
+    sock.ev.on("group-participants.update", event => {
+        refreshGroupMetadata(sock, event?.id);
+    });
 
     sock.ev.on("messaging-history.set", ({ messages, isLatest }) => {
         scanHistoricalMessages(messages, isLatest).catch(error => {
@@ -489,6 +600,8 @@ async function startBotInternal() {
 
     sock.ev.on("messages.upsert", ({ messages }) => {
         for (const msg of messages) {
+            rememberMessage(msg);
+
             recordGroupMessage(msg).catch(error => {
                 console.error("❌ Falha registrando mensagem no ranking:", error);
             });
