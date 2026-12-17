@@ -49,7 +49,7 @@ export default {
                 "🌸 *MODELOS DE IA • GROQ GRATUITA*",
                 "",
                 ...models.map((model, index) =>
-                    `${index + 1}. ${model.id === currentModel ? "⭐ " : ""}* ${model.name}*
+                    `${index + 1}. ${model.id === currentModel ? "⭐ " : ""}*${model.name}*
    ${model.description}
    \`${model.id}\``
                 ),
