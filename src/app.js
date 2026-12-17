@@ -54,6 +54,7 @@ import { sendStickerPack } from "./services/stickerPack.js";
 
 import { CPU_CONTROL } from "../config/performance.js";
 import { createCpuLoadController } from "./services/cpuLoadController.js";
+import { createPerformanceMonitor } from "./services/performanceMonitor.js";
 
 let rl = null;
 
@@ -291,6 +292,8 @@ const AUTO_STICKER_QUEUE_LIMIT = 60;
 const autoStickerJobs = [];
 let activeAutoStickerJobs = 0;
 
+const performanceMonitor = createPerformanceMonitor({ intervalMs: 60_000 });
+
 const cpuController = createCpuLoadController({
     ...CPU_CONTROL,
     onChange: ({ cpuPercent, concurrencyLimit }) => {
@@ -308,6 +311,9 @@ function hasCpuCapacity() {
         cpuController.getConcurrencyLimit()
     );
 }
+
+performanceMonitor.start();
+console.log("📊 Monitor de desempenho ativo: relatório a cada 60 segundos.");
 
 if (CPU_CONTROL.enabled !== false) {
     cpuController.start();
@@ -368,7 +374,7 @@ function drainAutoStickerJobs() {
         activeAutoStickerJobs++;
 
         Promise.resolve()
-            .then(() => createAutoSticker(job.sock, job.msg))
+            .then(() => performanceMonitor.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg)))
             .catch(error => {
                 console.error("❌ Erro auto-sticker:", error);
             })
@@ -463,7 +469,7 @@ function drainIncomingMessages() {
                         console.log(`⏱️ Delay do comando: ${delay} ms`);
                     }
 
-                    await commandHandler.handle(msg);
+                    await performanceMonitor.measure("comandos", () => commandHandler.handle(msg));
                 } catch (error) {
                     console.error("❌ Erro executando comando:", error);
                 }
@@ -565,15 +571,15 @@ async function createAutoSticker(sock, msg) {
     try {
         await fs.mkdir("./temp", { recursive: true });
 
-        const media = await downloadMedia(video || image, type);
+        const media = await performanceMonitor.measure("download-midia", () => downloadMedia(video || image, type));
 
         if (isMelissaApiConfigured()) {
             try {
-                const remote = await processMedia("sticker", media, {
+                const remote = await performanceMonitor.measure("api-midia", () => processMedia("sticker", media, {
                     animated: type === "video",
                     packname: "chiru san bot",
                     publisher: msg.pushName || "Usuário"
-                });
+                }));
                 const sticker = await addStickerMetadataBuffer(
                     remote.data,
                     "chiru san bot",
@@ -598,7 +604,7 @@ async function createAutoSticker(sock, msg) {
 
         await fs.writeFile(input, media);
 
-        await createSticker(
+        await performanceMonitor.measure("ffmpeg-sticker", () => createSticker(
             input,
             output,
             {
@@ -606,7 +612,7 @@ async function createAutoSticker(sock, msg) {
                 author: msg.pushName || "Usuário"
             },
             type
-        );
+        ));
 
         const sticker = await fs.readFile(output);
 
@@ -722,7 +728,7 @@ async function startBotInternal() {
         for (const msg of messages) {
             rememberMessage(msg);
 
-            recordGroupMessage(msg).catch(error => {
+            performanceMonitor.measure("ranking", () => recordGroupMessage(msg)).catch(error => {
                 console.error("❌ Falha registrando mensagem no ranking:", error);
             });
 
