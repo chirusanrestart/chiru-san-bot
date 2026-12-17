@@ -2,7 +2,7 @@ import Groq from "groq-sdk";
 import { transcribeAudioFile } from "./audioTranscription.js";
 import axios from "axios";
 import { aiProviderManager } from "./providerManager.js";
-import { DEFAULT_GROQ_MODEL, FREE_GROQ_MODELS, filterAvailableFreeGroqModels, getUserAIModel } from "./modelPreferences.js";
+import { FREE_GROQ_MODELS, filterAvailableFreeGroqModels, getUserAIModel } from "./modelPreferences.js";
 
 import personality from "./personality.js";
 
