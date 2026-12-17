@@ -1,4 +1,5 @@
 import { aiProviderManager } from "./providerManager.js";
+import { getUserAIModel } from "./modelPreferences.js";
 import {
     getCharacterLongTermMemory,
     mergeCharacterLongTermMemory,
@@ -14,7 +15,7 @@ export async function extractCharacterLongTermMemories({ userId, chatId, charact
         content: String(message.content ?? "").slice(0, 1200),
     }));
     const response = await aiProviderManager.complete({
-        model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+        model: await getUserAIModel(userId),
         temperature: 0.1,
         max_tokens: 450,
         messages: [
