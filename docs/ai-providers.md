@@ -9,7 +9,7 @@ O Chiru-san Bot envia chat, pesquisa e consulta de modelos para a Melissa Downlo
 | `MELISSA_API` | Chave de autenticação, igual à `API_KEY` configurada no servidor |
 | `GROQ_API_KEY` | Opcional, usada localmente apenas para transcrição de áudio pelo Whisper |
 
-No servidor configure `GROQ_API_1`, `GROQ_API_2`, `GROQ_API_3` e `PESQUISA_API`. O servidor alterna as chaves Groq por solicitação e tenta as demais quando uma chave falha. `GROQ_MODEL` no servidor define o fallback, que é `openai/gpt-oss-120b`.
+No servidor configure `groq_api_1`, `groq_api_2`, `groq_api_3` e `PESQUISA_API`. O servidor alterna as chaves Groq por solicitação e tenta as demais quando uma chave falha. `GROQ_MODEL` no servidor define o fallback, que é `openai/gpt-oss-120b`.
 
 ## Modelos e comandos
 
