@@ -66,7 +66,7 @@ export default {
         } catch (error) {
             console.error("Erro no comando .list-ia:", error?.message || error);
             await sock.sendMessage(jid, {
-                text: "⚠️ Não consegui consultar os modelos da Groq agora. Confira se GROQ_API_KEY está configurada."
+                text: "⚠️ Não consegui consultar os modelos da Groq agora. Confira se MELISSA_API está configurada e se o servidor de IA está online."
             }, { quoted: msg });
         }
     }
