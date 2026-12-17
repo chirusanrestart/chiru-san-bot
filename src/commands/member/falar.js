@@ -61,7 +61,7 @@ export default {
                     { role: "user", content: text }
                 ];
 
-                const answer = await generateCharacterReply(messages);
+                const answer = await generateCharacterReply(messages, userId);
 
                 // Só grava turnos completos. Falhas do provedor não poluem o histórico.
                 const saved = await appendTurn(
