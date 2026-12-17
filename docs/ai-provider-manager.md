@@ -4,15 +4,12 @@
 
 | Variável | Padrão | Uso |
 | --- | --- | --- |
-| `AI_PROVIDER_ORDER` | `groq,openai` | Ordem explícita de provedores habilitados |
 | `AI_CONCURRENCY` | `2` | Chamadas simultâneas |
 | `AI_QUEUE_MAX` | `100` | Tamanho máximo da fila pendente |
 | `AI_TIMEOUT_MS` | `30000` | Timeout por tentativa |
 | `AI_RETRIES` | `2` | Repetições por provedor, de 0 a 5 |
 | `AI_RETRY_BASE_MS` | `500` | Espera inicial exponencial |
 | `AI_RETRY_MAX_MS` | `8000` | Espera máxima |
-| `OPENAI_API_KEY` | vazio | Credencial opcional do provedor OpenAI oficial |
-| `OPENAI_MODEL` | `gpt-4.1-mini` | Modelo OpenAI habilitado na conta |
 
 `GROQ_API_KEY` continua sendo a credencial do adaptador Groq existente. Configure somente chaves às quais você tem autorização de uso. Não coloque segredos no Git.
 
@@ -35,7 +32,7 @@ const response = await aiProviderManager.complete({
 });
 ```
 
-O adaptador OpenAI pode ser criado com `createOpenAIProvider()` de `src/ai/providers/openai.js`; ele retorna `null` se `OPENAI_API_KEY` não estiver configurada.
+No bot, o provedor registrado é a Groq. A seleção do modelo por usuário é controlada pelo módulo `src/ai/modelPreferences.js` e pelo comando `.list-ia`.
 
 ## Testes
 
