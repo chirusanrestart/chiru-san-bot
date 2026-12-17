@@ -1,5 +1,3 @@
-import { registerConfiguredProviders } from "./providers/openaiCompatible.js";
-
 const DEFAULTS = {
     concurrency: 2,
     maxQueue: 100,
@@ -9,7 +7,7 @@ const DEFAULTS = {
     maxDelayMs: 8000,
 };
 
-const DEFAULT_PROVIDER_ORDER = ["groq", "portkey"];
+const DEFAULT_PROVIDER_ORDER = ["groq"];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -41,8 +39,6 @@ export function classifyProviderError(error) {
 }
 
 export function createAIProviderManager(options = {}) {
-    const configuredOrder = (process.env.AI_PROVIDER_ORDER || DEFAULT_PROVIDER_ORDER.join(","))
-        .split(",").map(name => name.trim()).filter(Boolean);
     const config = {
         concurrency: options.concurrency ?? envInt("AI_CONCURRENCY", DEFAULTS.concurrency, 1, 32),
         maxQueue: options.maxQueue ?? envInt("AI_QUEUE_MAX", DEFAULTS.maxQueue, 1, 10000),
@@ -50,7 +46,7 @@ export function createAIProviderManager(options = {}) {
         retries: options.retries ?? envInt("AI_RETRIES", DEFAULTS.retries, 0, 5),
         baseDelayMs: options.baseDelayMs ?? envInt("AI_RETRY_BASE_MS", DEFAULTS.baseDelayMs, 50, 60000),
         maxDelayMs: options.maxDelayMs ?? envInt("AI_RETRY_MAX_MS", DEFAULTS.maxDelayMs, 100, 120000),
-        providerOrder: options.providerOrder ?? configuredOrder,
+        providerOrder: options.providerOrder ?? DEFAULT_PROVIDER_ORDER,
     };
 
     const providers = new Map();
@@ -208,4 +204,3 @@ export function createAIProviderManager(options = {}) {
 }
 
 export const aiProviderManager = createAIProviderManager();
-registerConfiguredProviders(aiProviderManager);
