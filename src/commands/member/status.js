@@ -99,7 +99,7 @@ export default {
             `• Node.js: ${process.version}`,
             "",
             "🧩 *Serviços*",
-            `• IA (provedores): ${serviceStatus(["GROQ_API_KEY", "PORTKEY_API_KEY"])}`,
+            `• IA (provedores): ${serviceStatus(["GROQ_API_KEY"])}`,
             `• Pesquisa web Tavily: ${serviceStatus(["TAVILY_API_KEY"])}`,
             "",
             "ℹ️ *Observação:* RAM do processo e RAM do sistema são medidas diferentes. Carga média não é porcentagem de CPU. Serviços configurados não tiveram sua conexão testada. Nenhuma chave privada é exibida."
