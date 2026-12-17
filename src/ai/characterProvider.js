@@ -2,16 +2,15 @@
 // Importar groq.js inicializa e registra as integrações já existentes antes do primeiro uso.
 import "./groq.js";
 import { aiProviderManager } from "./providerManager.js";
+import { getUserAIModel } from "./modelPreferences.js";
 
-const DEFAULT_MODEL = "openai/gpt-oss-120b";
-
-export async function generateCharacterReply(messages) {
+export async function generateCharacterReply(messages, userId) {
     if (!Array.isArray(messages) || messages.length === 0) {
         throw new TypeError("A lista de mensagens para a IA está vazia.");
     }
 
     const response = await aiProviderManager.complete({
-        model: process.env.GROQ_MODEL || DEFAULT_MODEL,
+        model: await getUserAIModel(userId),
         messages,
         temperature: 0.9,
         max_tokens: 1200,
