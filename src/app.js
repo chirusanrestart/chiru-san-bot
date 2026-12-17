@@ -220,6 +220,10 @@ const msgRetryCounterCache = new BoundedTTLCache({
     maxEntries: 2000,
     ttlMs: 60 * 60 * 1000
 });
+const processedMessageCache = new BoundedTTLCache({
+    maxEntries: 5000,
+    ttlMs: 6 * 60 * 60 * 1000
+});
 
 function rememberMessage(msg) {
     const remoteJid = msg.key?.remoteJid;
@@ -230,19 +234,31 @@ function rememberMessage(msg) {
     messageCache.set(`${remoteJid}:${messageId}`, msg.message);
 }
 
+const groupMetadataRefreshes = new Map();
+
 async function refreshGroupMetadata(sock, jid) {
     if (!jid) return;
-
-    try {
-        const metadata = await sock.groupMetadata(jid);
-        if (metadata) groupMetadataCache.set(jid, metadata);
-    } catch (error) {
-        groupMetadataCache.del(jid);
-        console.warn(
-            `⚠️ Não foi possível atualizar o cache do grupo ${jid}:`,
-            error?.message || error
-        );
+    if (groupMetadataRefreshes.has(jid)) {
+        return groupMetadataRefreshes.get(jid);
     }
+
+    const refreshPromise = (async () => {
+        try {
+            const metadata = await sock.groupMetadata(jid);
+            if (metadata) groupMetadataCache.set(jid, metadata);
+        } catch (error) {
+            groupMetadataCache.del(jid);
+            console.warn(
+                `⚠️ Não foi possível atualizar o cache do grupo ${jid}:`,
+                error?.message || error
+            );
+        } finally {
+            groupMetadataRefreshes.delete(jid);
+        }
+    })();
+
+    groupMetadataRefreshes.set(jid, refreshPromise);
+    return refreshPromise;
 }
 
 const autoStickerBuffers = new Map();
@@ -398,6 +414,14 @@ function isRelevantMessage(msg) {
 
 function scheduleMessage(sock, commandHandler, msg) {
     if (!isRelevantMessage(msg)) return;
+
+    const remoteJid = msg.key?.remoteJid;
+    const messageId = msg.key?.id;
+    if (remoteJid && messageId) {
+        const cacheKey = `${remoteJid}:${messageId}`;
+        if (processedMessageCache.get(cacheKey)) return;
+        processedMessageCache.set(cacheKey, true);
+    }
 
     incomingMessages.push({ sock, commandHandler, msg });
     drainIncomingMessages();
