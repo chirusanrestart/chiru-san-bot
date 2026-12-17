@@ -202,8 +202,8 @@ export default {
                 ));
             }
 
-            items.push(checkEnv(["GROQ_API_KEY"], "Chave da API Groq", true));
-            items.push(checkEnv(["TAVILY_API_KEY"], "Chave da pesquisa Tavily"));
+            items.push(checkEnv(["MELISSA_API"], "Chave Melissa API (IA e pesquisa)", true));
+            items.push(checkEnv(["GROQ_API_KEY"], "Chave Groq para transcrição de áudio"));
             items.push(checkEnv(
                 ["WEBFETCH_API_KEY", "WEBFETCH_KEY", "SCRAPER_API_KEY"],
                 "Chave de scraper (nomes reconhecidos)"
