@@ -1,27 +1,27 @@
-# Integração de IA
+# Integrações de IA
 
-O Chiru-san Bot utiliza exclusivamente a API da Groq para geração de respostas. A chave fica somente no arquivo `.env` local; nunca publique nem compartilhe esse arquivo.
+O Chiru envia as conversas e as pesquisas para a Melissa Downloader API. As chaves Groq e Tavily ficam somente nos Secrets do servidor, não no Termux.
 
-## Configuração
+## Configuração do bot
 
 | Variável | Uso |
 | --- | --- |
-| `GROQ_API_KEY` | Chave de acesso à API da Groq |
-| `TAVILY_API_KEY` | Pesquisa web usada pela IA quando necessário |
+| `MELISSA_API` | Chave de autenticação, igual à `API_KEY` configurada no servidor |
+| `GROQ_MODEL` | Modelo solicitado pelo bot; padrão: `openai/gpt-oss-120b` |
+| `GROQ_API_KEY` | Opcional, usada localmente apenas para transcrição de áudio pelo Whisper |
 
-O modelo padrão é `openai/gpt-oss-120b`. Cada usuário pode selecionar outro modelo de conversa gratuito disponível usando `.list-ia`; a preferência fica salva individualmente em `src/data/ai-model-preferences.json`.
+No servidor configure `GROQ_API_1`, `GROQ_API_2`, `GROQ_API_3` e `PESQUISA_API`. O servidor alterna as chaves Groq por solicitação e tenta as demais quando uma chave falha. A pesquisa web usa Tavily.
 
-## Catálogo de modelos
+## Fluxo
 
-O comando consulta `groq.models.list()` e cruza os modelos ativos com a lista de modelos de conversa do plano gratuito. O catálogo fica em cache na memória do processo por cinco minutos. A lista não inclui modelos de transcrição, voz ou classificação que não sejam modelos de conversa.
+- Conversas normais, respostas detalhadas e personagens usam `POST /ai/chat`.
+- A ferramenta `search_web` usa `POST /ai/search`.
+- O bot mantém o histórico/memória e decide quando a pesquisa é necessária.
+- A API mantém as credenciais dos provedores. O bot conhece somente a chave de autenticação da própria API.
 
-Modelos reconhecidos:
-- `openai/gpt-oss-120b`
-- `openai/gpt-oss-20b`
-- `qwen/qwen3.8-27b`
-- `openai/gpt-oss-safeguard-20b`
+## Provedor de fallback
 
-A disponibilidade e os limites exatos podem variar por organização. Consulte a [documentação oficial de modelos](https://console.groq.com/docs/models) e os [limites da Groq](https://console.groq.com/docs/rate-limits).
+O gerenciador ainda aceita provedores OpenAI-compatíveis configurados separadamente. Por padrão, `AI_PROVIDER_ORDER=groq`, que aponta para a Melissa API. Não configure chaves de provedores no bot se a intenção for manter as credenciais centralizadas no servidor.
 
 ## Ajustes opcionais
 
@@ -30,11 +30,7 @@ A disponibilidade e os limites exatos podem variar por organização. Consulte a
     AI_TIMEOUT_MS=30000
     AI_RETRIES=2
 
-## Comandos
-
-    .list-ia
-    .list-ia 2
-
 ## Testes
 
     npm run test:ai
+    npm run check:syntax
