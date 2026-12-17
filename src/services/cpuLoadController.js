@@ -14,7 +14,7 @@ export function createCpuLoadController({
     onChange = () => {}
 } = {}) {
     const minimum = Math.max(1, Math.floor(Number(minConcurrency) || 1));
-    const maximum = Math.max(minimum, Math.floor(Number(maxConcurrency) || minimum));
+    let maximum = Math.max(minimum, Math.floor(Number(maxConcurrency) || minimum));
     const target = Math.max(1, Number(targetCpuPercent) || 70);
     const interval = Math.max(250, Number(sampleIntervalMs) || 1000);
 
@@ -88,6 +88,14 @@ export function createCpuLoadController({
         start,
         stop,
         sample,
-        getConcurrencyLimit: () => concurrency
+        setMaxConcurrency: nextMaximum => {
+            const requested = Math.floor(Number(nextMaximum));
+            if (!Number.isFinite(requested)) return maximum;
+            maximum = Math.max(minimum, requested);
+            if (concurrency > maximum) concurrency = maximum;
+            return maximum;
+        },
+        getConcurrencyLimit: () => concurrency,
+        getMaxConcurrency: () => maximum
     };
 }
