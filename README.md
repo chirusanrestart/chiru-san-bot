@@ -72,6 +72,7 @@ Os comandos usam o prefixo `.`. Alguns exemplos:
 ```text
 .menu
 .ia
+.list-ia
 .personagens
 .personagem Furina
 .falar Oi!
