@@ -1,10 +1,9 @@
 import { findCharacter } from "../../ai/characters.js";
 import { setSelectedCharacter } from "../../ai/characterStore.js";
-import { resolveCharacterImage } from "../../ai/characterImage.js";
 
 export default {
     name: "personagem",
-    description: "Seleciona um personagem e mostra sua imagem de referência, quando disponível",
+    description: "Seleciona um personagem",
     async execute(sock, msg, args) {
         const chatId = msg.key.remoteJid;
         const userId = msg.key.participant || msg.key.remoteJid;
@@ -26,19 +25,6 @@ export default {
         try {
             await setSelectedCharacter(userId, chatId, character.id);
             const caption = `✨ Você escolheu *${character.name}*!\n${character.description}\n\nAgora pode mandar *.falar mensagem* para conversar comigo.`;
-
-            const imageUrl = await resolveCharacterImage(character);
-            if (imageUrl) {
-                try {
-                    await sock.sendMessage(chatId, {
-                        image: { url: imageUrl },
-                        caption
-                    }, { quoted: msg });
-                    return;
-                } catch (imageError) {
-                    console.warn("Não consegui enviar a imagem de referência de", character.name, imageError?.message || imageError);
-                }
-            }
 
             await sock.sendMessage(chatId, { text: caption }, { quoted: msg });
         } catch (error) {
