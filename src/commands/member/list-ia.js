@@ -1,6 +1,5 @@
 import { listAvailableFreeGroqModels } from "../../ai/groq.js";
 import {
-    FREE_GROQ_MODELS,
     getUserAIModel,
     setUserAIModel,
 } from "../../ai/modelPreferences.js";
@@ -41,8 +40,7 @@ export default {
 
                 await setUserAIModel(userId, selected.id);
                 await sock.sendMessage(jid, {
-                    text: `✅ Seu modelo de IA agora é *${selected.name}*.
-\n🧠 ID: ${selected.id}`
+                    text: `✅ Seu modelo de IA agora é *${selected.name}*.\n\n🧠 ID: ${selected.id}`
                 }, { quoted: msg });
                 return;
             }
