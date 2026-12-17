@@ -76,3 +76,8 @@ export async function searchOnAIServer(query, options = {}) {
     max_results: Math.max(1, Math.min(10, Number(options.maxResults) || 5))
   }, { timeoutMs: 30_000 });
 }
+
+
+export async function listGroqModelsOnAIServer() {
+  return post("/ai/models", {}, { timeoutMs: 30_000 });
+}
