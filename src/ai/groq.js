@@ -1,6 +1,6 @@
 import Groq from "groq-sdk";
 import { transcribeAudioFile } from "./audioTranscription.js";
-import axios from "axios";
+import { completeOnAIServer, isAIServerConfigured, searchOnAIServer } from "./aiServer.js";
 import { aiProviderManager } from "./providerManager.js";
 import { FREE_GROQ_MODELS, filterAvailableFreeGroqModels, getUserAIModel } from "./modelPreferences.js";
 
@@ -53,78 +53,31 @@ let groq = null;
 const apiKey =
     process.env.GROQ_API_KEY;
 
-const tavilyApiKey =
-    process.env.TAVILY_API_KEY;
-
-if (
-    apiKey &&
-    apiKey.trim().length > 0
-) {
-
-    groq = new Groq({
-        apiKey
-    });
-
-    console.log(
-        "🟢 IA Groq ativada!"
-    );
-
+if (apiKey && apiKey.trim().length > 0) {
+    // GROQ_API_KEY remains local only for Whisper audio transcription.
+    groq = new Groq({ apiKey });
+    console.log("🟢 Transcrição de áudio Groq ativada!");
 } else {
-
-    console.log(
-        "⚠️ IA desativada: GROQ_API_KEY não configurada."
-    );
-
+    console.log("⚠️ Transcrição de áudio desativada: GROQ_API_KEY não configurada.");
 }
 
-if (groq) {
+if (isAIServerConfigured()) {
     aiProviderManager.registerProvider("groq", (request, { signal } = {}) =>
-        groq.chat.completions.create(request, { signal })
+        completeOnAIServer(request, { signal })
     );
-}
-
-export async function listAvailableFreeGroqModels() {
-    if (!groq) {
-        const error = new Error("GROQ_API_KEY não configurada.");
-        error.code = "AI_NOT_CONFIGURED";
-        throw error;
-    }
-
-    if (modelCatalogCache && Date.now() < modelCatalogExpiresAt) {
-        return modelCatalogCache;
-    }
-
-    try {
-        const response = await groq.models.list();
-        modelCatalogCache = filterAvailableFreeGroqModels(response);
-    } catch (error) {
-        console.warn("⚠️ Não foi possível atualizar o catálogo de modelos Groq:", error?.message || error);
-        modelCatalogCache = FREE_GROQ_MODELS;
-    }
-
-    modelCatalogExpiresAt = Date.now() + MODEL_CATALOG_TTL_MS;
-    return modelCatalogCache;
-}
-
-
-if (
-    tavilyApiKey &&
-    tavilyApiKey.trim().length > 0
-) {
-
-    console.log(
-        "🔎 Busca Tavily ativada!"
-    );
-
+    console.log("🟢 IA Groq via Melissa API ativada!");
 } else {
-
-    console.log(
-        "⚠️ Busca web desativada: TAVILY_API_KEY não configurada."
-    );
-
+    console.log("⚠️ IA via servidor desativada: MELISSA_API não configurada.");
 }
 
-const tools = tavilyApiKey
+if (isAIServerConfigured()) {
+    console.log("🔎 Pesquisa web via Melissa API ativada!");
+} else {
+    console.log("⚠️ Pesquisa web desativada: MELISSA_API não configurada.");
+}
+
+const tools = isAIServerConfigured()
+    ? [
     ? [
         {
             type: "function",
@@ -170,189 +123,41 @@ const tools = tavilyApiKey
     : [];
 
 async function searchWeb(query, researchLevel = 1) {
-
     const profile = getSearchProfile(researchLevel);
-
-    if (!tavilyApiKey) {
-
-        return {
-
-            success: false,
-
-            error:
-                "Busca web não configurada."
-
-        };
-
+    if (!isAIServerConfigured()) {
+        return { success: false, error: "Busca web não configurada no servidor." };
     }
 
     try {
-
-        console.log(
-            `🔎 Pesquisando: ${query}`
-        );
-
-        const response =
-            await axios.post(
-
-                "https://api.tavily.com/search",
-
-                {
-
-                    query,
-
-                    search_depth:
-                        profile.searchDepth,
-
-                    topic:
-                        "general",
-
-                    max_results:
-                        profile.maxResults,
-
-                    include_answer:
-                        true,
-
-                    include_raw_content:
-                        false
-
-                },
-
-                {
-
-                    headers: {
-
-                        Authorization:
-                            `Bearer ${tavilyApiKey}`,
-
-                        "Content-Type":
-                            "application/json"
-
-                    },
-
-                    timeout:
-                        15000
-
-                }
-
-            );
-
-        const data =
-            response.data;
+        console.log(`🔎 Pesquisando via Melissa API: ${query}`);
+        const data = await searchOnAIServer(query, {
+            searchDepth: profile.searchDepth,
+            maxResults: profile.maxResults
+        });
 
         let totalChars = 0;
-
         const results = [];
-
-        for (
-            const result
-            of data.results || []
-        ) {
-
-            if (
-                results.length >=
-                profile.maxResults
-            ) {
-                break;
-            }
-
-            if (
-                totalChars >=
-                profile.maxTotalChars
-            ) {
-                break;
-            }
-
-            const title =
-                result.title || "";
-
-            const url =
-                result.url || "";
-
-            let content =
-                result.content || "";
-
-            content =
-                content.slice(
-                    0,
-                    profile.maxResultContent
-                );
-
-            const remaining =
-                profile.maxTotalChars -
-                totalChars;
-
-            if (
-                content.length >
-                remaining
-            ) {
-
-                content =
-                    content.slice(
-                        0,
-                        remaining
-                    );
-
-            }
-
-            totalChars +=
-                content.length;
-
-            results.push({
-
-                title,
-
-                url,
-
-                content,
-
-                score:
-                    result.score ?? null
-
-            });
-
+        for (const result of data.results || []) {
+            if (results.length >= profile.maxResults || totalChars >= profile.maxTotalChars) break;
+            const title = result.title || "";
+            const url = result.url || "";
+            let content = String(result.content || "").slice(0, profile.maxResultContent);
+            const remaining = profile.maxTotalChars - totalChars;
+            if (content.length > remaining) content = content.slice(0, remaining);
+            totalChars += content.length;
+            results.push({ title, url, content, score: result.score ?? null });
         }
 
         return {
-
             success: true,
-
-            query:
-                data.query || query,
-
-            answer:
-                data.answer
-                    ? data.answer.slice(
-                        0,
-                        1000
-                    )
-                    : null,
-
+            query: data.query || query,
+            answer: data.answer ? String(data.answer).slice(0, 1000) : null,
             results
-
         };
-
     } catch (error) {
-
-        console.error(
-            "❌ Erro na busca Tavily:",
-            error.response?.data ||
-            error.message
-        );
-
-        return {
-
-            success: false,
-
-            error:
-                error.response?.data?.message ||
-                error.message ||
-                "Erro desconhecido na busca."
-
-        };
-
+        console.error("❌ Erro na busca web via Melissa API:", error.message);
+        return { success: false, error: error.message || "Erro desconhecido na busca." };
     }
-
 }
 
 async function executeTool(
@@ -837,15 +642,15 @@ export async function askAI(
 }
 
 export async function generateChatCompletion(messages, userId) {
-    if (!groq) {
-        const error = new Error("GROQ_API_KEY não configurada.");
+    if (!aiProviderManager.hasAvailableProvider()) {
+        const error = new Error("Melissa API não configurada para IA.");
         error.code = "AI_NOT_CONFIGURED";
         throw error;
     }
     if (!Array.isArray(messages) || messages.length === 0) {
         throw new TypeError("A lista de mensagens para a IA está vazia.");
     }
-    const response = await groq.chat.completions.create({
+    const response = await aiProviderManager.complete({
         model: await getUserAIModel(userId),
         messages,
         temperature: 0.8,
@@ -856,7 +661,6 @@ export async function generateChatCompletion(messages, userId) {
     if (!answer) throw new Error("A IA retornou uma resposta vazia.");
     return answer;
 }
-
 
 export async function transcribeAudio(filePath) {
     return transcribeAudioFile(groq, filePath);
