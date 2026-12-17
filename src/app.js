@@ -12,13 +12,6 @@ try {
     }
 }
 
-const portkeyConfigured = Boolean(process.env.PORTKEY_API_KEY?.trim());
-console.log(
-    portkeyConfigured
-        ? "🟢 Portkey: chave da API configurada."
-        : "⚠️ Portkey: chave da API não configurada (PORTKEY_API_KEY)."
-);
-
 import makeWASocket, {
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
