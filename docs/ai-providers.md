@@ -1,20 +1,27 @@
-# Integrações de IA
+# Integração de IA
 
-O bot mantém apenas três integrações externas: Groq diretamente, Portkey como router de IA e Tavily para pesquisa web. As chaves ficam somente no arquivo .env local do Termux. Nunca publique nem compartilhe esse arquivo.
+O Chiru-san Bot utiliza exclusivamente a API da Groq para geração de respostas. A chave fica somente no arquivo `.env` local; nunca publique nem compartilhe esse arquivo.
 
 ## Configuração
 
-| Serviço | Variável | Uso |
-| --- | --- | --- |
-| Groq direto | GROQ_API_KEY | Acesso direto à API da Groq |
-| Modelo Groq | GROQ_MODEL | Padrão: openai/gpt-oss-120b |
-| Portkey router | PORTKEY_API_KEY | Chave da API do Portkey |
-| Modelo Portkey | PORTKEY_MODEL | Modelo/rota disponível na sua configuração do Portkey |
-| Endpoint Portkey | PORTKEY_BASE_URL | Padrão: https://api.portkey.ai/v1 |
-| Provedor Portkey | PORTKEY_PROVIDER | Padrão: groq; ajuste ao identificador da integração configurada no Portkey |
-| Pesquisa Tavily | TAVILY_API_KEY | Pesquisa web usada pela IA quando necessário |
+| Variável | Uso |
+| --- | --- |
+| `GROQ_API_KEY` | Chave de acesso à API da Groq |
+| `TAVILY_API_KEY` | Pesquisa web usada pela IA quando necessário |
 
-A ordem padrão é AI_PROVIDER_ORDER=groq,portkey. Para tentar primeiro o router, use AI_PROVIDER_ORDER=portkey,groq. Cada rota precisa estar corretamente configurada na sua conta. O fallback não contorna limites nem permissões.
+O modelo padrão é `openai/gpt-oss-120b`. Cada usuário pode selecionar outro modelo de conversa gratuito disponível usando `.list-ia`; a preferência fica salva individualmente em `src/data/ai-model-preferences.json`.
+
+## Catálogo de modelos
+
+O comando consulta `groq.models.list()` e cruza os modelos ativos com a lista de modelos de conversa do plano gratuito. O catálogo fica em cache na memória do processo por cinco minutos. A lista não inclui modelos de transcrição, voz ou classificação que não sejam modelos de conversa.
+
+Modelos reconhecidos:
+- `openai/gpt-oss-120b`
+- `openai/gpt-oss-20b`
+- `qwen/qwen3.8-27b`
+- `openai/gpt-oss-safeguard-20b`
+
+A disponibilidade e os limites exatos podem variar por organização. Consulte a [documentação oficial de modelos](https://console.groq.com/docs/models) e os [limites da Groq](https://console.groq.com/docs/rate-limits).
 
 ## Ajustes opcionais
 
@@ -23,7 +30,11 @@ A ordem padrão é AI_PROVIDER_ORDER=groq,portkey. Para tentar primeiro o router
     AI_TIMEOUT_MS=30000
     AI_RETRIES=2
 
+## Comandos
+
+    .list-ia
+    .list-ia 2
+
 ## Testes
 
     npm run test:ai
-    node --test tests/openAICompatibleProvider.test.js
