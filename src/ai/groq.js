@@ -2,6 +2,7 @@ import Groq from "groq-sdk";
 import { transcribeAudioFile } from "./audioTranscription.js";
 import axios from "axios";
 import { aiProviderManager } from "./providerManager.js";
+import { DEFAULT_GROQ_MODEL, FREE_GROQ_MODELS, filterAvailableFreeGroqModels, getUserAIModel } from "./modelPreferences.js";
 
 import personality from "./personality.js";
 
@@ -10,7 +11,9 @@ import {
     saveUserMessage
 } from "./memory.js";
 
-const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+let modelCatalogCache = null;
+let modelCatalogExpiresAt = 0;
+const MODEL_CATALOG_TTL_MS = 5 * 60 * 1000;
 
 const MAX_HISTORY_MESSAGES = 6;
 
@@ -78,6 +81,29 @@ if (groq) {
     aiProviderManager.registerProvider("groq", (request, { signal } = {}) =>
         groq.chat.completions.create(request, { signal })
     );
+}
+
+export async function listAvailableFreeGroqModels() {
+    if (!groq) {
+        const error = new Error("GROQ_API_KEY não configurada.");
+        error.code = "AI_NOT_CONFIGURED";
+        throw error;
+    }
+
+    if (modelCatalogCache && Date.now() < modelCatalogExpiresAt) {
+        return modelCatalogCache;
+    }
+
+    try {
+        const response = await groq.models.list();
+        modelCatalogCache = filterAvailableFreeGroqModels(response);
+    } catch (error) {
+        console.warn("⚠️ Não foi possível atualizar o catálogo de modelos Groq:", error?.message || error);
+        modelCatalogCache = FREE_GROQ_MODELS;
+    }
+
+    modelCatalogExpiresAt = Date.now() + MODEL_CATALOG_TTL_MS;
+    return modelCatalogCache;
 }
 
 
@@ -573,6 +599,7 @@ export async function askAI(
     const detailed = options?.detailed === true;
     const researchLevel = Math.max(1, Math.min(3, Number(options?.researchLevel) || (detailed ? 2 : 1)));
     const searchProfile = getSearchProfile(researchLevel);
+    const selectedModel = await getUserAIModel(options?.modelUserId || userId);
 
     if (!aiProviderManager.hasAvailableProvider()) {
         return "🌸 A IA está desativada no momento.";
@@ -621,7 +648,7 @@ export async function askAI(
             const request = {
 
                 model:
-                    MODEL,
+                    selectedModel,
 
                 messages,
 
@@ -809,7 +836,7 @@ export async function askAI(
 
 }
 
-export async function generateChatCompletion(messages) {
+export async function generateChatCompletion(messages, userId) {
     if (!groq) {
         const error = new Error("GROQ_API_KEY não configurada.");
         error.code = "AI_NOT_CONFIGURED";
@@ -819,7 +846,7 @@ export async function generateChatCompletion(messages) {
         throw new TypeError("A lista de mensagens para a IA está vazia.");
     }
     const response = await groq.chat.completions.create({
-        model: MODEL,
+        model: await getUserAIModel(userId),
         messages,
         temperature: 0.8,
         max_tokens: 700,
