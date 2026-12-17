@@ -46,7 +46,8 @@ export default {
                     : `O usuário enviou este áudio. Responda ao conteúdo dele:\n\n${transcricao}`;
             }
 
-            const resposta = await askAI(jid, mensagemParaIA);
+            const modelUserId = msg.key?.participant || jid;
+            const resposta = await askAI(jid, mensagemParaIA, { modelUserId });
 
             await sock.sendMessage(jid, {
                 text: resposta
