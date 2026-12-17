@@ -15,7 +15,7 @@ Se você procura um **bot de WhatsApp para criar figurinha com som**, converter 
 - 📦 Criação e envio de pacotes de figurinhas.
 - 🎬 Processamento de mídia com FFmpeg.
 - 🔎 Recursos de pesquisa e obtenção de mídia.
-- 🔌 Integração direta com a Groq e seleção individual de modelos gratuitos pelo comando `.list-ia`.
+- 🔌 IA via Melissa API com rotação das chaves Groq no servidor e seleção individual de modelos gratuitos pelo comando `.list-ia`.
 - 🌐 Pesquisa na web por meio do Tavily.
 - 🏆 Ranking automático de participação independente por grupo.
 
@@ -100,7 +100,7 @@ O `.togif` responde a um vídeo ou pode ser enviado na legenda do próprio víde
 - `.falar MENSAGEM`: conversa com o personagem selecionado.
 - `.novaconversa`: inicia uma nova sessão para o personagem atual.
 
-Os personagens são definidos em `src/ai/characters.js`. O comando `.list-ia` mostra os modelos de conversa gratuitos disponíveis na Groq e permite escolher um modelo por usuário. O padrão é `openai/gpt-oss-120b`. A configuração está documentada em `docs/ai-providers.md`.
+Os personagens são definidos em `src/ai/characters.js`. O comando `.list-ia` consulta a Melissa API, mostra os modelos de conversa gratuitos disponíveis na Groq e permite escolher um modelo por usuário. O padrão é `openai/gpt-oss-120b`. As chaves Groq e Tavily ficam somente nos Secrets do servidor. A configuração está documentada em `docs/ai-providers.md`.
 
 ## 🧪 Testes
 
