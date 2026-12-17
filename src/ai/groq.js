@@ -1,6 +1,6 @@
 import Groq from "groq-sdk";
 import { transcribeAudioFile } from "./audioTranscription.js";
-import { completeOnAIServer, isAIServerConfigured, searchOnAIServer } from "./aiServer.js";
+import { completeOnAIServer, isAIServerConfigured, listGroqModelsOnAIServer, searchOnAIServer } from "./aiServer.js";
 import { aiProviderManager } from "./providerManager.js";
 import { FREE_GROQ_MODELS, filterAvailableFreeGroqModels, getUserAIModel } from "./modelPreferences.js";
 
@@ -14,6 +14,24 @@ import {
 let modelCatalogCache = null;
 let modelCatalogExpiresAt = 0;
 const MODEL_CATALOG_TTL_MS = 5 * 60 * 1000;
+
+export async function listAvailableFreeGroqModels() {
+    if (!isAIServerConfigured()) {
+        const error = new Error("MELISSA_API não configurada para consultar os modelos Groq.");
+        error.code = "AI_SERVER_NOT_CONFIGURED";
+        throw error;
+    }
+
+    if (modelCatalogCache && Date.now() < modelCatalogExpiresAt) {
+        return modelCatalogCache;
+    }
+
+    const response = await listGroqModelsOnAIServer();
+    modelCatalogCache = filterAvailableFreeGroqModels(response);
+    modelCatalogExpiresAt = Date.now() + MODEL_CATALOG_TTL_MS;
+    return modelCatalogCache;
+}
+
 
 const MAX_HISTORY_MESSAGES = 6;
 
