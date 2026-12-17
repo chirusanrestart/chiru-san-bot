@@ -9,3 +9,12 @@ export const CPU_CONTROL = Object.freeze({
     targetCpuPercent: 70,
     sampleIntervalMs: 1000
 });
+
+// Ajusta a concorrência quando a memória do processo se aproxima do limite do host.
+export const RESOURCE_CONTROL = Object.freeze({
+    enabled: true,
+    sampleIntervalMs: 10_000,
+    softMemoryPercent: 0.78,
+    hardMemoryPercent: 0.88,
+    recoveryMemoryPercent: 0.68
+});
