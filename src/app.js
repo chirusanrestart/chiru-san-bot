@@ -52,8 +52,9 @@ import {
 
 import { sendStickerPack } from "./services/stickerPack.js";
 
-import { CPU_CONTROL } from "../config/performance.js";
+import { CPU_CONTROL, RESOURCE_CONTROL } from "../config/performance.js";
 import { createCpuLoadController } from "./services/cpuLoadController.js";
+import { createResourceController } from "./services/resourceController.js";
 import { createPerformanceMonitor } from "./services/performanceMonitor.js";
 
 let rl = null;
@@ -305,6 +306,18 @@ const cpuController = createCpuLoadController({
     }
 });
 
+const resourceController = createResourceController({
+    cpuController,
+    baseMaxConcurrency: CPU_CONTROL.maxConcurrency,
+    minConcurrency: CPU_CONTROL.minConcurrency,
+    ...RESOURCE_CONTROL,
+    onChange: ({ mode, memoryPercent, maxConcurrency }) => {
+        console.warn(`🛡️ Proteção de RAM: ${mode} (${memoryPercent.toFixed(1)}%) | máximo de tarefas: ${maxConcurrency}.`);
+        drainIncomingMessages();
+        drainAutoStickerJobs();
+    }
+});
+
 function hasCpuCapacity() {
     return (
         activeMessageTasks + activeAutoStickerJobs <
@@ -322,7 +335,18 @@ if (CPU_CONTROL.enabled !== false) {
     );
 }
 
+if (RESOURCE_CONTROL.enabled !== false) {
+    resourceController.start().catch(error => {
+        console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
+    });
+}
+
 async function scheduleAutoSticker(sock, msg) {
+    if (resourceController.getMode() === "critical") {
+        console.warn("⚠️ Auto-sticker pausado temporariamente por pressão de RAM.");
+        return;
+    }
+
     const message = msg.message;
     const jid = msg.key?.remoteJid;
     if (!jid || (!jid.endsWith("@g.us") && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid"))) return;
