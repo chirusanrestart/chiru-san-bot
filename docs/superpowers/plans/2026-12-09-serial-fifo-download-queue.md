@@ -81,5 +81,5 @@
 ### Final verification
 - Inspect both branch diffs for unintended files or behavior changes.
 - Confirm the API verification workflow and bot download-queue workflow pass.
-- The full bot `node --test` run was attempted; an unrelated existing Portkey routing test currently fails with `PORTKEY_ROUTING_NOT_CONFIGURED` in CI. Keep that provider issue out of this queue change and report it.
+- The full bot `node --test` run was attempted; an unrelated legacy provider-routing test failed in CI. Keep that provider issue out of this queue change and report it.
 - Do not merge either PR automatically.
