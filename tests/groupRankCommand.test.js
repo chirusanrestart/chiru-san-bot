@@ -106,6 +106,17 @@ test("allows the configured owner to use Rank without consuming quota", async ()
     delete process.env.OWNER_NUMBER;
 });
 
+test("does not treat a group alternate JID as the Rank requester", async () => {
+    const sock = createSocket();
+    const msg = createMessage();
+    delete msg.key.participant;
+    msg.key.remoteJidAlt = "559900000000@s.whatsapp.net";
+
+    await rankCommand.execute(sock, msg, []);
+
+    assert.match(sock.sent[0].content.text, /não consegui identificar/i);
+});
+
 test("does not allow rank in private conversations", async () => {
     assert.equal(typeof rankCommand?.execute, "function");
     const sock = createSocket();
