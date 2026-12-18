@@ -210,7 +210,8 @@ export default class CommandHandler {
         // O identificador permanece disponível para recuperar o JID mesmo com o bot desligado.
         if (
             jid.endsWith("@g.us") &&
-            !ALWAYS_ALLOWED_WHEN_OFF.has(command.name) &&
+            command.name !== "identificador" &&
+            command.name !== "painel" &&
             !(await isCommandEnabled(jid, command.name))
         ) {
             await this.sock.sendMessage(jid, {
