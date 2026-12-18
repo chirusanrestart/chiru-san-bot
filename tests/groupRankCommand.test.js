@@ -8,6 +8,7 @@ const temporaryDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "chiru-group-rank-command-")
 );
 process.env.GROUP_RANKINGS_FILE = path.join(temporaryDirectory, "group-rankings.json");
+process.env.RANK_COMMAND_LIMITS_FILE = path.join(temporaryDirectory, "rank-command-limits.json");
 
 const [{ default: rankCommand }, ranking] = await Promise.all([
     import("../src/commands/member/rank.js").catch(() => ({ default: null })),
@@ -81,6 +82,28 @@ test("accepts a requested top 30 and clamps larger values", async () => {
 
     await rankCommand.execute(sock, createMessage(), ["99"]);
     assert.match(sock.sent[0].content.text, /TOP 30/i);
+});
+
+
+test("blocks a fourth Rank request inside one rolling hour", async () => {
+    const sock = createSocket();
+
+    await rankCommand.execute(sock, createMessage(), []);
+
+    assert.equal(sock.sent.length, 1);
+    assert.match(sock.sent[0].content.text, /limite de 3 consultas/i);
+    assert.match(sock.sent[0].content.text, /60 minutos|hora/i);
+});
+
+test("allows the configured owner to use Rank without consuming quota", async () => {
+    process.env.OWNER_NUMBER = "559911223344";
+    const sock = createSocket();
+
+    await rankCommand.execute(sock, createMessage(), []);
+
+    assert.equal(sock.sent.length, 1);
+    assert.match(sock.sent[0].content.text, /TOP 10/i);
+    delete process.env.OWNER_NUMBER;
 });
 
 test("does not allow rank in private conversations", async () => {
