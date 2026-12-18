@@ -7,7 +7,7 @@ import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
 import { GroupInactivityManager } from "../services/groupInactivity.js";
 
-const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador"]);
+const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador", "painel"]);
 
 const MEDIA_COMMANDS = new Set(["mp3", "mp4"]);
 
@@ -210,7 +210,7 @@ export default class CommandHandler {
         // O identificador permanece disponível para recuperar o JID mesmo com o bot desligado.
         if (
             jid.endsWith("@g.us") &&
-            command.name !== "identificador" &&
+            !ALWAYS_ALLOWED_WHEN_OFF.has(command.name) &&
             !(await isCommandEnabled(jid, command.name))
         ) {
             await this.sock.sendMessage(jid, {
