@@ -25,6 +25,12 @@ jobs:
       - name: Run command limiter tests
         run: npm run test:limiter
 
+      - name: Run Rank quota tests
+        run: npm run test:rank
+
+      - name: Run owner panel tests
+        run: npm run test:owner-panel
+
       - name: Check JavaScript syntax
         run: |
           npm run check:syntax
