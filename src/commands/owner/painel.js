@@ -59,6 +59,10 @@ function resolveCommand(handler, requestedName) {
     const name = normalizeCommandName(requestedName);
     if (!name) return null;
 
+    if (/^pack(?:[2-9]|10)$/.test(name)) {
+        return handler?.commands?.get("pack") || null;
+    }
+
     if (MEDIA_COMMANDS.has(name)) {
         return { name };
     }
