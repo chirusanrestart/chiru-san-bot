@@ -2,6 +2,8 @@ import {
     flushGroupRankings,
     getGroupRanking
 } from "../../services/groupRanking.js";
+import { isOwnerMessage } from "../../services/ownerAuth.js";
+import { consumeRankUsage } from "../../services/rankCommandLimiter.js";
 
 const MAX_RANK_LIMIT = 30;
 
@@ -13,6 +15,38 @@ function cleanName(value) {
         .slice(0, 80) || "Usuário";
 }
 
+function getUserJid(msg) {
+    const key = msg?.key || {};
+    const candidates = [
+        key.participantAlt,
+        key.participant,
+        msg?.participant,
+        key.remoteJidAlt
+    ].filter(value => typeof value === "string");
+
+    for (const domain of ["s.whatsapp.net", "lid"]) {
+        for (const candidate of candidates) {
+            const match = /^(\d+)(?::\d+)?@([a-z.]+)$/i.exec(candidate.trim());
+            if (match && match[2].toLowerCase() === domain) {
+                return match[1] + "@" + domain;
+            }
+        }
+    }
+
+    return "";
+}
+
+function formatRetryTime(resetAt) {
+    const remainingMs = Math.max(1000, Number(resetAt) - Date.now());
+    const totalMinutes = Math.ceil(remainingMs / 60000);
+    if (totalMinutes >= 60) {
+        const hours = Math.floor(totalMinutes / 60);
+        const minutes = totalMinutes % 60;
+        return minutes ? hours + "h " + minutes + "min" : hours + "h";
+    }
+
+    return totalMinutes + " min";
+}
 function getLimit(args) {
     if (!args.length) return 10;
 
@@ -76,6 +110,24 @@ export default {
         }
 
         try {
+            const userJid = getUserJid(msg);
+            if (!userJid) {
+                await sock.sendMessage(jid, {
+                    text: "❌ Não consegui identificar quem solicitou o ranking."
+                }, { quoted: msg });
+                return;
+            }
+
+            const owner = await isOwnerMessage(msg, sock);
+            const quota = await consumeRankUsage(jid, userJid, owner);
+            if (!quota.allowed) {
+                await sock.sendMessage(jid, {
+                    text: "⏳ Você atingiu o limite de " + quota.limit + " consultas em uma janela de 60 minutos.\n" +
+                        "Tente novamente em aproximadamente " + formatRetryTime(quota.resetAt) + "."
+                }, { quoted: msg });
+                return;
+            }
+
             await flushGroupRankings();
             const ranking = await getGroupRanking(jid, limit);
 
