@@ -1,0 +1,39 @@
+name: Chiru Gacha tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/services/gacha*.js"
+      - "src/commands/member/gacha*.js"
+      - "src/commands/member/batalha.js"
+      - "src/commands/member/invocar*.js"
+      - "src/commands/member/colecao.js"
+      - "src/commands/member/ficha.js"
+      - "src/commands/member/equipar.js"
+      - "src/commands/member/inventario.js"
+      - "src/commands/member/diario.js"
+      - "src/commands/member/treinar.js"
+      - "src/commands/member/rankgacha.js"
+      - "src/commands/member/gachainfo.js"
+      - "tests/gacha*.test.js"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/gacha.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Gacha unit and command tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run Gacha tests
+        run: npm run test:gacha
