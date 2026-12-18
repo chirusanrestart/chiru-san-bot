@@ -20,8 +20,7 @@ function getUserJid(msg) {
     const candidates = [
         key.participantAlt,
         key.participant,
-        msg?.participant,
-        key.remoteJidAlt
+        msg?.participant
     ].filter(value => typeof value === "string");
 
     for (const domain of ["s.whatsapp.net", "lid"]) {
