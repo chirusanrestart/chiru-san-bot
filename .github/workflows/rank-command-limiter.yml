@@ -19,8 +19,14 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install dependencies without lockfile
+        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+
       - name: Run Rank tests
-        run: node --test tests/groupRanking.test.js tests/groupRankCommand.test.js tests/rankCommandLimiter.test.js
+        run: npm run test:rank
+
+      - name: Run owner panel tests
+        run: npm run test:owner-panel
 
       - name: Run JavaScript syntax check
         run: node scripts/check-syntax.mjs
