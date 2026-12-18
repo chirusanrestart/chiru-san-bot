@@ -146,7 +146,7 @@ test("rejects invalid quotas, unknown commands, and protected controls", async (
 
 test("only operates inside groups", async () => {
     const { sock } = await executePanel(".painel", "559900000000@s.whatsapp.net");
-    assert.match(sock.sent[0].content.text, /somente em grupos/i);
+    assert.match(sock.sent[0].content.text, /dentro de um grupo/i);
 });
 
 test("allows the owner to use the panel while the group bot is OFF", async () => {
