@@ -1,0 +1,279 @@
+import {
+    GACHA_COST_SINGLE, GACHA_COST_TEN, GACHA_DAILY_REWARD,
+    claimGachaDaily, equipGachaCharacter, findGachaCharacter, getGachaCharacter,
+    getGachaCollection, getGachaLeaderboard, getGachaProfile, normalizeUserJid,
+    summonGacha, trainGachaCharacter
+} from "../../services/gachaService.js";
+import { GACHA_CHARACTERS, GACHA_RARITIES } from "../../services/gachaCatalog.js";
+import {
+    createGachaChallenge, getGachaBattle, performGachaBattleAction, respondGachaChallenge
+} from "../../services/gachaBattle.js";
+
+const rarityEmoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
+const coins = value => Math.max(0, Number(value) || 0).toLocaleString("pt-BR");
+const rarity = name => `${rarityEmoji[name] || "▫️"} ${GACHA_RARITIES.find(item => item.name === name)?.label || name}`;
+const reasonText = {
+    insufficient_coins: "Você não tem moedas suficientes.",
+    unknown_character: "Não encontrei esse personagem no catálogo.",
+    not_owned: "Esse personagem ainda não está na sua coleção.",
+    insufficient_shards: "Você precisa de mais fragmentos para treinar.",
+    max_level: "Esse personagem já chegou ao nível 50.",
+    cooldown: "Seu diário ainda está recarregando.",
+    challenger_not_equipped: "Equipe um personagem antes de desafiar alguém: .equipar NOME.",
+    target_not_equipped: "A pessoa desafiada precisa possuir e equipar um personagem antes de aceitar.",
+    battle_exists: "Já existe um desafio ou batalha ativa neste grupo.",
+    self_challenge: "Você não pode desafiar a si mesmo.",
+    not_target: "Somente a pessoa marcada pode responder ao desafio.",
+    expired: "O desafio ou turno expirou.",
+    no_pending_challenge: "Não há desafio aguardando resposta.",
+    no_active_battle: "Não há batalha ativa neste grupo.",
+    not_participant: "Você não participa dessa batalha.",
+    not_your_turn: "Ainda não é seu turno.",
+    skill_used: "Sua habilidade especial já foi usada nesta batalha.",
+    character_missing: "Um personagem não está mais disponível; a batalha foi interrompida."
+};
+
+async function actorJid(msg, sock) {
+    const key = msg?.key || {};
+    const candidates = [key.participantAlt, msg?.participantAlt, key.participant, msg?.participant];
+    if (!String(key.remoteJid || "").endsWith("@g.us")) candidates.push(key.remoteJidAlt, key.remoteJid);
+    const normalized = candidates.map(normalizeUserJid).filter(Boolean);
+    const phone = normalized.find(value => value.endsWith("@s.whatsapp.net"));
+    if (phone) return phone;
+    for (const lid of normalized.filter(value => value.endsWith("@lid"))) {
+        try {
+            const mapped = normalizeUserJid(await sock?.signalRepository?.lidMapping?.getPNForLID?.(lid));
+            if (mapped?.endsWith("@s.whatsapp.net")) return mapped;
+        } catch {}
+        return lid;
+    }
+    return "";
+}
+
+async function mentionedJids(msg, sock) {
+    const ids = msg?.message?.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!Array.isArray(ids)) return [];
+    const resolved = [];
+    for (const id of ids) {
+        const normalized = normalizeUserJid(id);
+        if (!normalized) continue;
+        if (normalized.endsWith("@s.whatsapp.net")) {
+            resolved.push(normalized);
+            continue;
+        }
+        try {
+            const mapped = normalizeUserJid(await sock?.signalRepository?.lidMapping?.getPNForLID?.(normalized));
+            resolved.push(mapped?.endsWith("@s.whatsapp.net") ? mapped : normalized);
+        } catch { resolved.push(normalized); }
+    }
+    return [...new Set(resolved)];
+}
+
+async function send(sock, jid, msg, text, mentions = []) {
+    await sock.sendMessage(jid, { text, ...(mentions.length ? { mentions } : {}) }, { quoted: msg });
+}
+const failed = result => `❌ ${reasonText[result?.reason] || "Não consegui concluir essa ação. Tente novamente."}`;
+
+async function menu(sock, jid, msg, user) {
+    const p = await getGachaProfile(user);
+    const c = await getGachaCollection(user, 1);
+    const equipped = p.equippedId ? findGachaCharacter(p.equippedId)?.name : "Nenhum";
+    await send(sock, jid, msg, [
+        "🎮 *CHIRU GACHA*", "Colecione personagens, treine e lute em batalhas por turnos!", "",
+        `🪙 Moedas: *${coins(p.coins)}* · 🧩 Fragmentos: *${coins(p.shards)}*`,
+        `📚 Personagens: *${c.totalOwned}* · ⚔️ Equipado: *${equipped}*`, "",
+        `🎰 .invocar (${GACHA_COST_SINGLE}) · .invocar10 (${GACHA_COST_TEN})`,
+        "📖 .colecao [página] · .ficha NOME · .equipar NOME",
+        "🎒 .inventario · .diario · .treinar [NOME] · .rankgacha",
+        "⚔️ .batalha @pessoa · aceitar · recusar · atacar · habilidade · defender · status · fugir",
+        "ℹ️ .gachainfo"
+    ].join("\n"));
+}
+
+async function info(sock, jid, msg) {
+    const lines = [
+        "📜 *REGRAS DO CHIRU GACHA*", "",
+        "🎰 *Chances por invocação*",
+        ...GACHA_RARITIES.map(item => `${rarity(item.name)}: ${item.weight}%`), "",
+        `🪙 Uma invocação custa ${GACHA_COST_SINGLE}; dez custam ${GACHA_COST_TEN}.`,
+        `🎁 Conta nova recebe 300 moedas; .diario entrega ${GACHA_DAILY_REWARD} a cada 24h.`,
+        "🧩 Duplicatas viram fragmentos. Treinar custa 50 moedas + 10 fragmentos por 100 XP.",
+        "📈 Cada nível dá +3 HP, +2 ATK e +1 DEF. Limite: nível 50.",
+        "⚔️ Batalhas são gratuitas.", "", "*PERSONAGENS DISPONÍVEIS*",
+        ...GACHA_RARITIES.map(r => `${rarity(r.name)}: ${GACHA_CHARACTERS.filter(c => c.rarity === r.name).map(c => c.name).join(", ")}`)
+    ];
+    await send(sock, jid, msg, lines.join("\n"));
+}
+
+async function summon(sock, jid, msg, user, count) {
+    const result = await summonGacha(user, count);
+    if (!result.ok) return send(sock, jid, msg, `${failed(result)}\n🪙 Saldo: ${coins(result.profile?.coins ?? 0)} moedas.`);
+    const lines = result.pulls.map((c, i) =>
+        `${i + 1}. ${rarity(c.rarity)} *${c.name}*${c.duplicate ? `\n   ♻️ Duplicata: +${c.shardsAwarded} fragmentos (x${c.count})` : "\n   ✨ Novo personagem!"}`
+    );
+    await send(sock, jid, msg, [
+        count === 10 ? "🎰 *INVOCAÇÃO x10*" : "🎰 *NOVA INVOCAÇÃO*", "",
+        ...lines, "",
+        `🪙 Gasto: ${result.spentCoins} · Saldo: *${coins(result.profile.coins)}*`,
+        `🧩 Fragmentos: *${coins(result.profile.shards)}*`
+    ].join("\n"));
+}
+
+async function collection(sock, jid, msg, user, args) {
+    const c = await getGachaCollection(user, args[0] || 1);
+    if (!c.totalOwned) return send(sock, jid, msg, "📚 Sua coleção está vazia. Comece com .invocar!");
+    const p = await getGachaProfile(user);
+    const lines = c.entries.map((item, i) =>
+        `${(c.page - 1) * 10 + i + 1}. ${rarity(item.rarity)} *${item.name}* · Nv.${item.level} · x${item.count}`
+    );
+    await send(sock, jid, msg, [
+        `📚 *SUA COLEÇÃO* · ${c.totalOwned} personagem(ns)`,
+        `🪙 ${coins(p.coins)} moedas · 🧩 ${coins(p.shards)} fragmentos`, "",
+        ...lines, "", `Página ${c.page}/${c.totalPages} · .colecao ${Math.min(c.totalPages, c.page + 1)} para avançar.`
+    ].join("\n"));
+}
+
+async function sheet(sock, jid, msg, user, args) {
+    const query = args.join(" ").trim();
+    const c = await getGachaCharacter(user, query);
+    if (!query || !c) return send(sock, jid, msg, "📖 Use .ficha NOME. Veja os personagens em .gachainfo.");
+    const p = await getGachaProfile(user);
+    const owned = c.owned === false ? "🔒 Ainda não está na sua coleção." :
+        `📚 Na coleção: x${c.count} · Nv.${c.level} · XP ${c.xp}/100${c.id === p.equippedId ? " · ⚔️ EQUIPADO" : ""}`;
+    await send(sock, jid, msg, [
+        `${rarity(c.rarity)} *${c.name}*`, "",
+        `❤️ HP: ${c.hp} · ⚔️ ATK: ${c.atk} · 🛡️ DEF: ${c.def}`,
+        `✨ Habilidade: *${c.skill}*`, c.skillDescription, "", owned
+    ].join("\n"));
+}
+
+async function inventory(sock, jid, msg, user) {
+    const p = await getGachaProfile(user);
+    const char = p.equippedId ? findGachaCharacter(p.equippedId)?.name : "Nenhum";
+    await send(sock, jid, msg, [
+        "🎒 *INVENTÁRIO*", `🪙 Moedas: *${coins(p.coins)}*`,
+        `🧩 Fragmentos: *${coins(p.shards)}*`, `🎰 Invocações: *${coins(p.pulls)}*`,
+        `⚔️ Equipado: *${char}*`, `🏆 Vitórias: *${p.wins}* · Derrotas: *${p.losses}*`
+    ].join("\n"));
+}
+
+async function daily(sock, jid, msg, user) {
+    const result = await claimGachaDaily(user);
+    if (!result.ok) {
+        const left = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 60000));
+        return send(sock, jid, msg, `⏳ Diário recarregando. Volte em ${Math.floor(left / 60)}h ${left % 60}min.`);
+    }
+    await send(sock, jid, msg, `🎁 Diário resgatado: *+${result.reward} moedas*!\n🪙 Saldo: ${coins(result.profile.coins)}.`);
+}
+
+async function train(sock, jid, msg, user, args) {
+    const p = await getGachaProfile(user);
+    const result = await trainGachaCharacter(user, args.join(" ").trim() || p.equippedId || "");
+    if (!result.ok) return send(sock, jid, msg, `${failed(result)}\n🪙 ${coins(result.profile?.coins ?? p.coins)} · 🧩 ${coins(result.profile?.shards ?? p.shards)}.`);
+    await send(sock, jid, msg, [
+        `📈 *${result.character.name} treinou!*`,
+        `⭐ Nível ${result.character.level} · XP ${result.character.xp}/100`,
+        `❤️ HP ${result.character.hp} · ⚔️ ATK ${result.character.atk} · 🛡️ DEF ${result.character.def}`,
+        `🪙 -${result.spentCoins} moedas · 🧩 -${result.spentShards} fragmentos`
+    ].join("\n"));
+}
+
+async function leaderboard(sock, jid, msg) {
+    const list = await getGachaLeaderboard(10);
+    if (!list.length) return send(sock, jid, msg, "🏆 O ranking ainda está vazio. Faça sua primeira invocação!");
+    await send(sock, jid, msg,
+        "🏆 *RANKING GACHA*\n\n" + list.map((p, i) =>
+            `${i + 1}. @${p.id.split("@")[0]} · ${p.wins} vitórias · ${p.collection} personagens · Nv. total ${p.levels}`
+        ).join("\n"), list.map(p => p.id));
+}
+
+function battleStatus(battle) {
+    const name = id => findGachaCharacter(id)?.name || "Personagem";
+    return [
+        "⚔️ *BATALHA CHIRU GACHA*", "",
+        `Desafiante · ${name(battle.challengerCharacterId)}: *${battle.challengerHp}/${battle.challengerMaxHp} HP*`,
+        `Desafiado · ${name(battle.targetCharacterId)}: *${battle.targetHp}/${battle.targetMaxHp} HP*`, "",
+        `🎯 Turno: @${battle.turn.split("@")[0]}`,
+        "Ações: .batalha atacar · habilidade · defender · status · fugir"
+    ].join("\n");
+}
+
+async function battleCommand(sock, jid, msg, user, args) {
+    if (!jid.endsWith("@g.us")) return send(sock, jid, msg, "⚔️ As batalhas acontecem em grupos.");
+    const action = String(args[0] || "").toLowerCase();
+    if (["aceitar", "recusar"].includes(action)) {
+        const result = await respondGachaChallenge(jid, user, action === "aceitar");
+        if (!result.ok) return send(sock, jid, msg, failed(result));
+        if (result.rejected) return send(sock, jid, msg, "💬 Desafio recusado.");
+        return send(sock, jid, msg, `${battleStatus(result.battle)}\n\n⚔️ O desafiante joga primeiro.`, [result.battle.challenger, result.battle.target]);
+    }
+    if (action === "status") {
+        const b = await getGachaBattle(jid);
+        if (!b) return send(sock, jid, msg, "⚔️ Não há desafio ou batalha ativa.");
+        if (b.status === "pending") return send(sock, jid, msg,
+            `⏳ @${b.challenger.split("@")[0]} desafiou @${b.target.split("@")[0]}. Use .batalha aceitar ou .batalha recusar.`,
+            [b.challenger, b.target]);
+        return send(sock, jid, msg, battleStatus(b), [b.challenger, b.target]);
+    }
+    if (["atacar", "habilidade", "defender", "fugir"].includes(action)) {
+        const result = await performGachaBattleAction(jid, user, action);
+        if (!result.ok) return send(sock, jid, msg, failed(result));
+        if (result.finished) return send(sock, jid, msg, [
+            "🏁 *BATALHA FINALIZADA!*", `🏆 Vencedor: @${result.winner.split("@")[0]}`,
+            `🎖️ +${result.winnerReward.coins} moedas e +${result.winnerReward.xp} XP`,
+            `💗 Participação: @${result.loser.split("@")[0]} recebe +${result.loserReward.coins} moedas e +${result.loserReward.xp} XP`
+        ].join("\n"), [result.winner, result.loser]);
+        const text = action === "defender" ? "🛡️ Guarda preparada." :
+            `💥 ${action === "habilidade" ? "Habilidade" : "Ataque"} causou *${result.damage} de dano*!`;
+        return send(sock, jid, msg, `${text}\n\n${battleStatus(result.battle)}`, [result.battle.challenger, result.battle.target]);
+    }
+    const mentions = await mentionedJids(msg, sock);
+    if (mentions.length !== 1) {
+        return send(sock, jid, msg, "⚔️ Use .batalha @pessoa para desafiar ou .batalha status para ver a partida.");
+    }
+    const target = mentions[0];
+    const result = await createGachaChallenge(jid, user, target);
+    if (!result.ok) return send(sock, jid, msg, failed(result));
+    return send(sock, jid, msg,
+        `⚔️ @${user.split("@")[0]} desafiou @${target.split("@")[0]}!\n@ ${target.split("@")[0]}, use .batalha aceitar ou .batalha recusar. Expira em 5 minutos.`,
+        [user, target]);
+}
+
+export function createGachaCommand(name, action, description) {
+    return {
+        name, description,
+        async execute(sock, msg, args = []) {
+            const jid = msg?.key?.remoteJid;
+            if (!jid) return;
+            const user = await actorJid(msg, sock);
+            if (!user) return send(sock, jid, msg, "❌ Não consegui identificar sua conta do WhatsApp.");
+            try {
+                switch (action) {
+                    case "menu": return await menu(sock, jid, msg, user);
+                    case "info": return await info(sock, jid, msg);
+                    case "summon": return await summon(sock, jid, msg, user, 1);
+                    case "summon10": return await summon(sock, jid, msg, user, 10);
+                    case "collection": return await collection(sock, jid, msg, user, args);
+                    case "sheet": return await sheet(sock, jid, msg, user, args);
+                    case "equip": {
+                        const result = await equipGachaCharacter(user, args.join(" ").trim());
+                        return send(sock, jid, msg, result.ok
+                            ? `⚔️ *${result.character.name}* equipado! HP ${result.character.hp} · ATK ${result.character.atk} · DEF ${result.character.def}`
+                            : failed(result));
+                    }
+                    case "inventory": return await inventory(sock, jid, msg, user);
+                    case "daily": return await daily(sock, jid, msg, user);
+                    case "train": return await train(sock, jid, msg, user, args);
+                    case "leaderboard": return await leaderboard(sock, jid, msg);
+                    case "battle": return await battleCommand(sock, jid, msg, user, args);
+                    default: return send(sock, jid, msg, "❌ Ação Gacha desconhecida.");
+                }
+            } catch (error) {
+                console.error(`[Gacha/${name}] Erro:`, error?.message || error);
+                return send(sock, jid, msg, "❌ O Gacha encontrou um probleminha. Tente novamente.");
+            }
+        }
+    };
+}
+
+export default createGachaCommand("gacha", "menu", "Abre o menu do Gacha");
