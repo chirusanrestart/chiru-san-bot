@@ -18,6 +18,7 @@ Se você procura um **bot de WhatsApp para criar figurinha com som**, converter 
 - 🔌 IA via Melissa API com rotação das chaves Groq no servidor e seleção individual de modelos gratuitos pelo comando `.list-ia`.
 - 🌐 Pesquisa na web por meio do Tavily.
 - 🏆 Ranking automático de participação independente por grupo.
+- 🎮 Gacha de personagens com coleção, progressão e batalhas PvP por turnos.
 
 > Os recursos disponíveis podem variar conforme a configuração local, as dependências e as chaves de API configuradas.
 
@@ -83,6 +84,13 @@ Os comandos usam o prefixo `.`. Alguns exemplos:
 .togif
 .togif 4
 .figsom
+.gacha
+.invocar
+.invocar10
+.colecao
+.ficha Sans
+.equipar Sans
+.batalha @pessoa
 ```
 
 Use `.menu` no próprio bot para consultar os comandos disponíveis na versão instalada.
@@ -92,6 +100,23 @@ Em grupos, `.casar @pessoa` celebra um casamento virtual imediatamente e cria um
 O `.rank` mostra os dez membros mais ativos do grupo; `.rank 30` amplia a lista para até trinta. A contagem automática começa com as mensagens novas após a atualização, sem reprocessar o histórico. Os totais são salvos localmente em `data/group-rankings.json`, sem armazenar o conteúdo das mensagens.
 
 O `.togif` responde a um vídeo ou pode ser enviado na legenda do próprio vídeo. Ele converte os primeiros seis segundos por padrão; use `.togif 4` para escolher de um a seis segundos. O resultado é enviado no modo GIF do WhatsApp, sem áudio. O limite de entrada é 64 MiB.
+
+## 🎮 Gacha e batalhas
+
+O Chiru Gacha é um minijogo gratuito de coleção inspirado em RPGs por turnos. Cada jogador começa com 300 moedas. Uma invocação custa 100 moedas e dez custam 900. O comando `.diario` entrega 250 moedas a cada 24 horas. Duplicatas viram fragmentos, usados junto com moedas para treinar personagens até o nível 50.
+
+- `.gacha` abre o menu e mostra seu saldo.
+- `.invocar` e `.invocar10` fazem uma ou dez invocações.
+- `.colecao [página]`, `.ficha NOME` e `.equipar NOME` gerenciam sua coleção.
+- `.inventario`, `.diario`, `.treinar [NOME]` e `.rankgacha` mostram sua progressão.
+- `.gachainfo` mostra chances, custos e personagens disponíveis.
+- `.batalha @pessoa` envia um desafio no grupo. A pessoa marcada usa `.batalha aceitar` ou `.batalha recusar`. Durante a partida, use `.batalha atacar`, `.batalha habilidade`, `.batalha defender`, `.batalha status` ou `.batalha fugir`.
+
+As chances por invocação são: Comum 55%, Raro 25%, Épico 13%, Lendário 6% e Mítico 1%. Desafios pendentes expiram em cinco minutos e turnos sem ação expiram em quinze minutos. O recurso não usa compras reais, e batalhas não exigem moedas para entrar.
+
+O estado é salvo em `data/gacha.json`, arquivo local ignorado pelo Git. O serviço mantém uma cópia em RAM e grava alterações de forma agrupada e atômica. Em hosts sem permissão de escrita, continua funcionando em RAM durante o processo, mas os dados novos não sobrevivem ao reinício.
+
+O comando `.personagem` continua reservado à seleção do personagem de IA. Para personagens do Gacha, use `.ficha`.
 
 ## 🎭 Conversas com personagens
 
@@ -114,6 +139,7 @@ npm run test:characters
 npm run test:rank
 npm run test:gif
 npm run test:marriage
+npm run test:gacha
 ```
 
 ## 🔐 Privacidade e segurança

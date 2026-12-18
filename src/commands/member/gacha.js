@@ -235,7 +235,7 @@ async function battleCommand(sock, jid, msg, user, args) {
     const result = await createGachaChallenge(jid, user, target);
     if (!result.ok) return send(sock, jid, msg, failed(result));
     return send(sock, jid, msg,
-        `⚔️ @${user.split("@")[0]} desafiou @${target.split("@")[0]}!\n@ ${target.split("@")[0]}, use .batalha aceitar ou .batalha recusar. Expira em 5 minutos.`,
+        `⚔️ @${user.split("@")[0]} desafiou @${target.split("@")[0]}!\n@${target.split("@")[0]}, use .batalha aceitar ou .batalha recusar. Expira em 5 minutos.`,
         [user, target]);
 }
 

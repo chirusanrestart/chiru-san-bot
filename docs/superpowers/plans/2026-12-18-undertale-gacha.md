@@ -32,6 +32,7 @@
 
 **Files:**
 - Create: `src/services/gachaCatalog.js`
+- Create: `src/services/gachaStore.js`
 - Create: `src/services/gachaService.js`
 - Create: `tests/gachaService.test.js`
 
@@ -43,11 +44,11 @@
 - `trainGachaCharacter(userJid, query)`, `getGachaLeaderboard(limit)`
 - `getGachaCharacterStats(userJid, characterId)`, `flushGachaState()`
 
-- [ ] **Step 1: Write failing service tests** for exact rarity boundaries, starting balance, single/x10 prices, insufficient balance, duplicate shards, daily rolling window, collection pagination, equip validation, training costs/level cap, and persistence round-trip.
-- [ ] **Step 2: Run** `node --test tests/gachaService.test.js`; expected: FAIL because the service does not exist.
-- [ ] **Step 3: Implement** the catalog and single JSON-backed service with serialized mutations and atomic writes.
-- [ ] **Step 4: Run** `node --test tests/gachaService.test.js`; expected: PASS.
-- [ ] **Step 5: Commit** the catalog, service, and service tests.
+- [x] **Step 1: Write failing service tests** for exact rarity boundaries, starting balance, single/x10 prices, insufficient balance, duplicate shards, daily rolling window, collection pagination, equip validation, training costs/level cap, and persistence round-trip.
+- [x] **Step 2: Run** `node --test tests/gachaService.test.js`; expected: FAIL because the service does not exist.
+- [x] **Step 3: Implement** the catalog and single JSON-backed service with serialized mutations and atomic writes.
+- [x] **Step 4: Run** `node --test tests/gachaService.test.js`; expected: PASS.
+- [x] **Step 5: Commit** the catalog, service, and service tests.
 
 ### Task 2: WhatsApp command interface and account identity
 
@@ -62,11 +63,11 @@
 - Resolve the actor from Baileys participant/alternate JIDs; strip device suffixes and resolve LIDs to phone JIDs when the mapping is available.
 - Render bounded WhatsApp text responses and mention IDs without exposing or storing message contents.
 
-- [ ] **Step 1: Write failing command tests** for each public command, private chat identity, group identity, and device-suffixed/LID normalization.
-- [ ] **Step 2: Run** `node --test tests/gachaCommands.test.js`; expected: FAIL because the command module is absent.
-- [ ] **Step 3: Implement** one shared command factory plus thin auto-discovered wrappers; add `data/gacha.json` and temp files to `.gitignore`.
-- [ ] **Step 4: Add** `test:gacha` to `package.json`.
-- [ ] **Step 5: Run** `node --test tests/gachaCommands.test.js` and `npm run check:syntax`; expected: PASS.
+- [x] **Step 1: Write failing command tests** for each public command, private chat identity, group identity, and device-suffixed/LID normalization.
+- [x] **Step 2: Run** `node --test tests/gachaCommands.test.js`; expected: FAIL because the command module is absent.
+- [x] **Step 3: Implement** one shared command factory plus thin auto-discovered wrappers; add `data/gacha.json` and temp files to `.gitignore`.
+- [x] **Step 4: Add** `test:gacha` to `package.json`.
+- [x] **Step 5: Run** `node --test tests/gachaCommands.test.js` and `npm run check:syntax`; expected: PASS.
 
 ### Task 3: Turn-based group PvP
 
@@ -82,10 +83,10 @@
 - `getGachaBattle(groupJid, now)`
 - Battle operations use the existing profile/equipment/XP/economy APIs from Task 1.
 
-- [ ] **Step 1: Write failing battle tests** for challenge, accept/reject, equipped-character requirement, turn alternation, damage formula, one-use skill, defense reduction, win/forfeit rewards, pending expiry, turn timeout, and invalid/out-of-turn action immutability.
-- [ ] **Step 2: Run** `node --test tests/gachaBattle.test.js`; expected: FAIL because the battle module does not exist.
-- [ ] **Step 3: Implement** persisted one-duel-per-group lifecycle and the `.batalha` command.
-- [ ] **Step 4: Run** `node --test tests/gachaBattle.test.js`; expected: PASS.
+- [x] **Step 1: Write failing battle tests** for challenge, accept/reject, equipped-character requirement, turn alternation, damage formula, one-use skill, defense reduction, win/forfeit rewards, pending expiry, turn timeout, and invalid/out-of-turn action immutability.
+- [x] **Step 2: Run** `node --test tests/gachaBattle.test.js`; expected: FAIL because the battle module does not exist.
+- [x] **Step 3: Implement** persisted one-duel-per-group lifecycle and the `.batalha` command.
+- [x] **Step 4: Run** `node --test tests/gachaBattle.test.js`; expected: PASS.
 
 ### Task 4: Integration, documentation, and verification
 
@@ -93,7 +94,7 @@
 - Create: `.github/workflows/gacha.yml`
 - Modify: `README.md`, `package.json`
 
-- [ ] **Step 1: Add** a Node 24 CI workflow for the Gacha test command.
-- [ ] **Step 2: Document** the new commands and costs without changing unrelated README sections.
-- [ ] **Step 3: Run** `npm run test:gacha`, `npm run check:syntax`, and the existing project test scripts.
-- [ ] **Step 4: Inspect** the complete branch diff for unintended changes, then create a pull request to `main`.
+- [x] **Step 1: Add** a Node 24 CI workflow for the Gacha test command.
+- [x] **Step 2: Document** the new commands and costs without changing unrelated README sections.
+- [ ] **Step 3: Run** the complete repository test scripts. The focused Gacha suite (24 tests) and local JavaScript syntax checks passed on Node 22; Node 24 CI remains the project-environment verification.
+- [x] **Step 4: Inspect** the complete branch diff for unintended changes, then create a pull request to `main`.
