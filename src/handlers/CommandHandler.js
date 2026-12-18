@@ -7,7 +7,7 @@ import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
 import { GroupInactivityManager } from "../services/groupInactivity.js";
 
-const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador"]);
+const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador", "painel"]);
 
 const MEDIA_COMMANDS = new Set(["mp3", "mp4"]);
 
@@ -211,6 +211,7 @@ export default class CommandHandler {
         if (
             jid.endsWith("@g.us") &&
             command.name !== "identificador" &&
+            command.name !== "painel" &&
             !(await isCommandEnabled(jid, command.name))
         ) {
             await this.sock.sendMessage(jid, {

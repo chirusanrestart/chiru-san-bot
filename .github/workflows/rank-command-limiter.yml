@@ -1,0 +1,38 @@
+name: Rank command and owner panel tests
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  rank-and-panel:
+    name: Rank quota and owner panel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install dependencies without lockfile
+        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+
+      - name: Run Rank tests
+        run: npm run test:rank
+
+      - name: Run owner panel tests
+        run: npm run test:owner-panel
+
+      - name: Run existing command limiter tests
+        run: npm run test:limiter
+
+      - name: Run owner authentication tests
+        run: npm run test:owner
+
+      - name: Run JavaScript syntax check
+        run: node scripts/check-syntax.mjs
