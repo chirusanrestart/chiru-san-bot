@@ -59,6 +59,7 @@ function createHandler(sock) {
     handler.commands.set("rank", rank);
     handler.commands.set("ranking", rank);
     handler.commands.set("play", { name: "play", async execute() {} });
+    handler.commands.set("pack", { name: "pack", async execute() {} });
     handler.commands.set("off", { name: "off", async execute() {} });
     return handler;
 }
@@ -108,6 +109,13 @@ test("resolves aliases to the canonical command before disabling", async () => {
 
     assert.equal(await commandLimiter.isCommandEnabled(groupA, "rank"), false);
     assert.match(sock.sent[0].content.text, /\.rank.*desativado/i);
+});
+
+test("maps generated pack aliases to the canonical pack command", async () => {
+    const { sock } = await executePanel(".painel comando pack2 off");
+
+    assert.equal(await commandLimiter.isCommandEnabled(groupA, "pack"), false);
+    assert.match(sock.sent[0].content.text, /\.pack.*desativado/i);
 });
 
 test("supports the special media commands mp3 and mp4", async () => {
