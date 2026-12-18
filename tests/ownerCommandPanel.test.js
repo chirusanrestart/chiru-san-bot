@@ -59,6 +59,7 @@ function createHandler(sock) {
     handler.commands.set("rank", rank);
     handler.commands.set("ranking", rank);
     handler.commands.set("play", { name: "play", async execute() {} });
+    handler.commands.set("off", { name: "off", async execute() {} });
     return handler;
 }
 
