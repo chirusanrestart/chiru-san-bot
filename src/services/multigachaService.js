@@ -91,7 +91,7 @@ export async function train(world,user,query) {
 export async function inventory(world,user) { const p=await getProfile(world,user);return p.profile; }
 export async function createChallenge(world,group,from,to) {
  const a=normalize(from),b=normalize(to);if(!getWorld(world)||!group||!a||!b||a===b)return {ok:false,reason:"invalid"};
- return mutate(s=>{const key=world+":"+group;if(s.battles[key])return {ok:false,reason:"exists",changed:false};const pa=profileFor(s,world,a),ca=pa.equipped&&findCharacter(world,pa.equipped);if(!ca)return {ok:false,reason:"equip",changed:false};s.battles[key]={world,group,from:a,to:b,fromChar:ca.id,status:"pending",created:Date.now()};return {ok:true};});
+ return mutate(s=>{const key=world+":"+group;if(s.battles[key])return {ok:false,reason:"exists",changed:false};const pa=profileFor(s,world,a),ca=pa.equipped&&findCharacter(world,pa.equipped);if(!ca)return {ok:false,reason:"equip",changed:false};s.battles[key]={world,group,from:a,to:b,fromChar:ca.id,status:"pending",created:Date.now(),updatedAt:Date.now()};return {ok:true};});
 }
 export async function respondChallenge(world,group,user,accept) {
  const u=normalize(user),key=world+":"+group;if(!u)return {ok:false,reason:"invalid"};
@@ -115,7 +115,7 @@ export async function battleAction(world,group,user,action) {
  if(isA)b.hpB=Math.max(0,b.hpB-damage);else b.hpA=Math.max(0,b.hpA-damage);
  if(b.hpA===0||b.hpB===0){const winner=b.hpA===0?b.to:b.from,loser=winner===b.from?b.to:b.from;profileFor(s,world,winner).wins++;profileFor(s,world,loser).losses++;profileFor(s,world,winner).coins+=100;profileFor(s,world,loser).coins+=25;delete s.battles[key];return {ok:true,finished:true,winner,damage};}
  }
- b.turn=isA?b.to:b.from;return {ok:true,battle:b,damage:action==="defender"?0:undefined,defended:action==="defender"};});
+ b.turn=isA?b.to:b.from;b.updatedAt=Date.now();return {ok:true,battle:b,damage:action==="defender"?0:undefined,defended:action==="defender"};});
 }
 export function normalizeUserJid(jid){return normalize(jid);}
 

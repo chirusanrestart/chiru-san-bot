@@ -18,7 +18,8 @@ Se você procura um **bot de WhatsApp para criar figurinha com som**, converter 
 - 🔌 IA via Melissa API com rotação das chaves Groq no servidor e seleção individual de modelos gratuitos pelo comando `.list-ia`.
 - 🌐 Pesquisa na web por meio do Tavily.
 - 🏆 Ranking automático de participação independente por grupo.
-- 🎮 Gacha de Undertale com coleção, progressão e batalhas PvP por turnos.\n- 🌌 RPGs independentes de Zenless Zone Zero, Genshin Impact e Tower of Fantasy.
+- 🎮 Gacha de Undertale com coleção, progressão e batalhas PvP por turnos.
+- 🌌 RPGs independentes de Zenless Zone Zero, Genshin Impact e Tower of Fantasy.
 
 > Os recursos disponíveis podem variar conforme a configuração local, as dependências e as chaves de API configuradas.
 

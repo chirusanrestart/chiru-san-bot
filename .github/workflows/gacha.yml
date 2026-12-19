@@ -4,8 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/services/gacha*.js"\n      - "src/services/multigacha*.js"
-      - "src/commands/member/gacha*.js"\n      - "src/commands/member/multigacha.js"\n      - "src/commands/member/zzz.js"\n      - "src/commands/member/genshin.js"\n      - "src/commands/member/tof.js"
+      - "src/services/gacha*.js"
+      - "src/services/multigacha*.js"
+      - "src/commands/member/gacha*.js"
+      - "src/commands/member/multigacha.js"
+      - "src/commands/member/zzz.js"
+      - "src/commands/member/genshin.js"
+      - "src/commands/member/tof.js"
       - "src/commands/member/batalha.js"
       - "src/commands/member/invocar*.js"
       - "src/commands/member/colecao.js"
@@ -16,7 +21,8 @@ on:
       - "src/commands/member/treinar.js"
       - "src/commands/member/rankgacha.js"
       - "src/commands/member/gachainfo.js"
-      - "tests/gacha*.test.js"\n      - "tests/multigacha.test.js"
+      - "tests/gacha*.test.js"
+      - "tests/multigacha.test.js"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/gacha.yml"
