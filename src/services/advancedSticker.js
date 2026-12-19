@@ -1,22 +1,24 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { stat, unlink } from "node:fs/promises";
+import { stat, unlink, rename } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
 const MAX_BYTES = 500 * 1024;
 const MAX_DURATION = 10;
-const MAX_ATTEMPTS = 5;
+const MAX_FPS = 30;
+const MAX_ATTEMPTS = 4;
+const ESTIMATE_BYTES_PER_PIXEL_FRAME = 0.006;
+const ESTIMATE_HEADROOM = 0.88;
+
 const PROFILES = [
-    { size: 512, fps: 30, quality: 76 },
-    { size: 512, fps: 24, quality: 74 },
-    { size: 480, fps: 18, quality: 72 },
-    { size: 448, fps: 15, quality: 70 },
-    { size: 416, fps: 12, quality: 68 },
-    { size: 384, fps: 10, quality: 66 },
-    { size: 352, fps: 10, quality: 64 },
-    { size: 320, fps: 8, quality: 62 },
-    { size: 288, fps: 6, quality: 58 },
-    { size: 256, fps: 6, quality: 54 }
+    { size: 512, quality: 76 },
+    { size: 512, quality: 68 },
+    { size: 480, quality: 70 },
+    { size: 448, quality: 68 },
+    { size: 416, quality: 64 },
+    { size: 384, quality: 60 },
+    { size: 352, quality: 56 },
+    { size: 320, quality: 52 }
 ];
 
 let vulkanProbe;
@@ -46,16 +48,27 @@ async function getVideoInfo(input) {
         const fps = den ? num / den : num;
         const duration = Number(info.format?.duration);
         return {
-            duration: Number.isFinite(duration) && duration > 0
-                ? Math.min(duration, MAX_DURATION)
-                : MAX_DURATION,
-            fps: Number.isFinite(fps) && fps > 0
-                ? Math.min(fps, 30)
-                : 15
+            duration: Number.isFinite(duration) && duration > 0 ? Math.min(duration, MAX_DURATION) : MAX_DURATION,
+            fps: Number.isFinite(fps) && fps > 0 ? Math.min(fps, MAX_FPS) : 15
         };
     } catch {
         return { duration: MAX_DURATION, fps: 15 };
     }
+}
+
+function estimateSize(profile, duration, fps) {
+    const qualityFactor = Math.pow(profile.quality / 76, 1.2);
+    return Math.ceil(
+        duration * fps * profile.size * profile.size *
+        ESTIMATE_BYTES_PER_PIXEL_FRAME * qualityFactor
+    );
+}
+
+function chooseStartIndex(duration, fps) {
+    const index = PROFILES.findIndex(profile =>
+        estimateSize(profile, duration, fps) <= MAX_BYTES * ESTIMATE_HEADROOM
+    );
+    return index < 0 ? PROFILES.length - 1 : index;
 }
 
 async function detectCrop(input) {
@@ -123,9 +136,7 @@ function makeFilters(profile, crop, useVulkan) {
 }
 
 async function encode(input, output, profile, duration, crop, useVulkan) {
-    const args = [
-        "-hide_banner", "-nostdin", "-loglevel", "error", "-y"
-    ];
+    const args = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y"];
     if (useVulkan) {
         args.push("-init_hw_device", "vulkan=vk", "-filter_hw_device", "vk");
     }
@@ -150,6 +161,7 @@ export async function encodeAnimatedSticker(input, output) {
     const { duration, fps: sourceFps } = await getVideoInfo(input);
     const crop = await detectCrop(input);
     const candidate = `${output}.candidate`;
+    const startIndex = chooseStartIndex(duration, sourceFps);
     let bestSize = Number.POSITIVE_INFINITY;
     let lastError;
 
@@ -157,9 +169,8 @@ export async function encodeAnimatedSticker(input, output) {
     await unlink(output).catch(() => {});
 
     try {
-        for (let index = 0; index < Math.min(PROFILES.length, MAX_ATTEMPTS + 5); index++) {
-            const base = PROFILES[index];
-            const profile = { ...base, fps: Math.max(1, Math.min(base.fps, sourceFps)) };
+        for (const base of PROFILES.slice(startIndex, startIndex + MAX_ATTEMPTS)) {
+            const profile = { ...base, fps: sourceFps };
             const useVulkan = await canUseVulkan();
 
             try {
@@ -186,9 +197,10 @@ export async function encodeAnimatedSticker(input, output) {
 
             if (size > 0 && size <= MAX_BYTES - 4096) {
                 await unlink(output).catch(() => {});
-                const { rename } = await import("node:fs/promises");
                 await rename(candidate, output);
-                console.info(`Figurinha animada: ${profile.size}px, ${profile.fps} FPS, qualidade ${profile.quality}, ${size} bytes.`);
+                console.info(
+                    `Figurinha animada: estimativa ${estimateSize(profile, duration, sourceFps)} bytes, ${profile.size}px, ${profile.fps} FPS, qualidade ${profile.quality}, ${size} bytes reais.`
+                );
                 return output;
             }
 
@@ -197,7 +209,7 @@ export async function encodeAnimatedSticker(input, output) {
 
         throw new Error(
             bestSize < Number.POSITIVE_INFINITY
-                ? `A figurinha continuou acima de 1 MB após compressão (${bestSize} bytes; limite de 500 KB).`
+                ? `A figurinha continuou acima de 500 KiB após ${MAX_ATTEMPTS} tentativas adaptativas (${bestSize} bytes).`
                 : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`
         );
     } finally {
