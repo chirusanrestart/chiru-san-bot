@@ -7,7 +7,6 @@ on:
       - "src/services/multigacha*.js"
       - "src/services/characterSellEconomy.js"
       - "src/commands/member/multigacha.js"
-      - "src/commands/member/vender.js"
       - "src/commands/member/zzz.js"
       - "src/commands/member/genshin.js"
       - "src/commands/member/tof.js"
@@ -18,6 +17,7 @@ on:
     branches: [main]
     paths:
       - "src/services/multigacha*.js"
+      - "src/services/characterSellEconomy.js"
       - "src/commands/member/multigacha.js"
       - "src/commands/member/zzz.js"
       - "src/commands/member/genshin.js"
