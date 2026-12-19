@@ -64,10 +64,12 @@ ${emoji[r.character.rarity]} ${RARITIES.find(x => x.name === r.character.rarity)
 Saldo: ${money(r.profile.coins)}.`);
         }
         if (action === "colecao") {
-          const all = await collection(worldId, user), page = Math.max(1, Math.floor(Number(args[1]) || 1)), size = 25, start = (page - 1) * size;
+          const all = await collection(worldId, user), profile = (await getProfile(worldId, user)).profile;
+          const page = Math.max(1, Math.floor(Number(args[1]) || 1)), size = 25, start = (page - 1) * size;
+          if (start >= all.length && all.length) return send(sock, jid, msg, `Página inválida. Total: ${Math.ceil(all.length / size)}.`);
           return send(sock, jid, msg, all.length ? [
             `📚 *COLEÇÃO ${world.short}* (${all.length}/${getCharacters(worldId).length}) · página ${page}/${Math.max(1, Math.ceil(all.length / size))}`,
-            ...all.slice(start, start + size).map(c => `${emoji[c.rarity]} ${c.name} · Nv.${c.level}${c.id === (await getProfile(worldId, user)).profile.equipped ? " · ⚔️ equipado" : ""}`)
+            ...all.slice(start, start + size).map(c => `${emoji[c.rarity]} ${c.name} · Nv.${c.level}${c.id === profile.equipped ? " · ⚔️ equipado" : ""}`)
           ].join("\n") : "Sua coleção está vazia. Consulte o catálogo e desbloqueie um personagem.");
         }
         if (action === "ficha") {
