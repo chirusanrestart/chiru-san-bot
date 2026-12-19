@@ -24,3 +24,6 @@ data/group-rankings.json.*.tmp
 
 data/gacha.json
 data/gacha.json.*.tmp
+
+data/tower-of-fantasy.json
+data/tower-of-fantasy.json.*.tmp
