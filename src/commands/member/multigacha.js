@@ -1,5 +1,6 @@
-import { getWorld, getCharacters, RARITIES } from "../../services/multigachaCatalog.js";
-import { getProfile, unlockCharacter, daily, collection, character, equip, train, inventory, createChallenge, respondChallenge, battleAction, normalizeUserJid } from "../../services/multigachaService.js";
+import { getWorld, getCharacters, findCharacter, RARITIES } from "../../services/multigachaCatalog.js";
+import { parseSellArguments } from "../../services/characterSellEconomy.js";
+import { getProfile, unlockCharacter, daily, collection, character, equip, train, inventory, createChallenge, respondChallenge, battleAction, normalizeUserJid, sellCharacter } from "../../services/multigachaService.js";
 
 const emoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
 const money = n => Math.max(0, Number(n) || 0).toLocaleString("pt-BR");
@@ -37,7 +38,7 @@ export function createMultiGachaCommand(worldId) {
             "",
             `.${worldId} personagens [página] · desbloquear NOME`,
             `.${worldId} colecao [página] · ficha NOME · equipar NOME`,
-            `.${worldId} inventario · diario · treinar [NOME]`,
+            `.${worldId} inventario · diario · treinar [NOME] · vender NOME [quantidade]`,
             `.${worldId} batalha @pessoa · batalha aceitar/recusar/atacar/habilidade/defender/fugir`,
             "Desbloqueios garantidos por preço fixo em moedas virtuais."
           ].join("\n"));
@@ -62,6 +63,28 @@ export function createMultiGachaCommand(worldId) {
           return send(sock, jid, msg, `✨ *${r.character.name} desbloqueado!*
 ${emoji[r.character.rarity]} ${RARITIES.find(x => x.name === r.character.rarity)?.label} · custo ${money(r.price)} moedas
 Saldo: ${money(r.profile.coins)}.`);
+        }
+        if (action === "vender") {
+          const parsed = parseSellArguments(args.slice(1), query => findCharacter(worldId, query));
+          if (!parsed.query || !findCharacter(worldId, parsed.query)) {
+            return send(sock, jid, msg, `💰 Use .${worldId} vender NOME [quantidade].`);
+          }
+          const r = await sellCharacter(worldId, user, parsed.query, parsed.quantity);
+          if (!r.ok) {
+            if (r.reason === "equipped") return send(sock, jid, msg, "Esse é seu personagem equipado. Equipe outro antes de vender a última cópia.");
+            if (r.reason === "insufficient_count") return send(sock, jid, msg, `Você possui apenas ${r.available} cópia(s) desse personagem.`);
+            if (r.reason === "invalid_quantity") return send(sock, jid, msg, "A quantidade precisa ser um número inteiro positivo.");
+            if (r.reason === "not_owned") return send(sock, jid, msg, "Você ainda não possui esse personagem.");
+            return send(sock, jid, msg, "Personagem não encontrado ou venda inválida.");
+          }
+          return send(sock, jid, msg, [
+            `💰 *${r.character.name} vendido!*`,
+            `⭐ Nível: ${r.character.level} · Quantidade: ${r.quantity}`,
+            `🪙 Valor por cópia: ${money(r.pricePerUnit)} moedas`,
+            `💵 Total recebido: *+${money(r.totalPrice)} moedas*`,
+            `📚 Cópias restantes: ${r.remainingCount}`,
+            `💰 Saldo: *${money(r.profile.coins)} moedas*`
+          ].join("\\n"));
         }
         if (action === "colecao") {
           const all = await collection(worldId, user), profile = (await getProfile(worldId, user)).profile;
