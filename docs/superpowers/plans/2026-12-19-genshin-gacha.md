@@ -20,8 +20,8 @@
 
 ## Review Focus
 - Concurrent wishes must not spend the same Primogems twice.
-- A failed wish must not partially change pity, currency or collection.
-- C6 overflow, level 90, pity boundary, and invalid inputs must remain bounded.
+- A failed recruit must not partially change currency or collection.
+- Character selection, duplicate rejection, level 90, and invalid inputs must remain bounded.
 - Team changes must not permit duplicates, unowned characters or invalid slots.
 - Empty teams, defeat, and unknown elements must not crash PvE combat.
 
@@ -40,7 +40,7 @@
 
 **Files:** Create `src/services/genshinGachaService.js`; extend `tests/genshinGacha.test.js`.
 
-- [ ] Test starting balances, 160/1,600 costs, 6% roll, 50-wish guarantee, duplicate constellation and C6 overflow.
+- [ ] Test starting balances, 160/800 fixed recruit prices, exact selected characters, duplicate rejection and atomic batch selection.
 - [ ] Test daily cooldown, collection paging, four unique owned team members and training level cap.
 - [ ] Implement serialized economy and profile mutations.
 - [ ] Run `npm run test:genshin`.
