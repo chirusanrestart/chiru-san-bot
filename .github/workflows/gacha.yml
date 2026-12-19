@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - "src/services/gacha*.js"
+      - "src/services/characterSellEconomy.js"
       - "src/commands/member/gacha*.js"
+      - "src/commands/member/vender.js"
       - "src/commands/member/batalha.js"
       - "src/commands/member/invocar*.js"
       - "src/commands/member/colecao.js"
@@ -35,5 +37,11 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Check sale command syntax
+        run: |
+          node --check src/services/characterSellEconomy.js
+          node --check src/services/gachaService.js
+          node --check src/commands/member/gacha.js
+          node --check src/commands/member/vender.js
       - name: Run Gacha tests
         run: npm run test:gacha
