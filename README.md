@@ -18,7 +18,7 @@ Se você procura um **bot de WhatsApp para criar figurinha com som**, converter 
 - 🔌 IA via Melissa API com rotação das chaves Groq no servidor e seleção individual de modelos gratuitos pelo comando `.list-ia`.
 - 🌐 Pesquisa na web por meio do Tavily.
 - 🏆 Ranking automático de participação independente por grupo.
-- 🎮 Gacha de personagens com coleção, progressão e batalhas PvP por turnos.
+- 🎮 Gacha de Undertale com coleção, progressão e batalhas PvP por turnos.\n- 🌌 RPGs independentes de Zenless Zone Zero, Genshin Impact e Tower of Fantasy.
 
 > Os recursos disponíveis podem variar conforme a configuração local, as dependências e as chaves de API configuradas.
 
@@ -164,3 +164,42 @@ Projeto pessoal desenvolvido por **Chiru-san**. Consulte os arquivos do reposit�
 ---
 
 Se encontrar um problema, confira os logs do terminal e abra uma issue com os detalhes relevantes. **Não inclua tokens, chaves, números privados ou arquivos de sessão.**
+
+## 🌌 RPGs de universos
+
+Os minigames de ZZZ, Genshin Impact e Tower of Fantasy usam perfis, moedas, coleções e progresso independentes do Chiru Gacha de Undertale e entre si.
+
+Comandos:
+```text
+.zzz
+.zzz invocar
+.zzz invocar10
+.zzz colecao
+.zzz ficha Anby Demara
+.zzz equipar Anby Demara
+.zzz diario
+.zzz treinar
+.zzz batalha @pessoa
+
+.genshin
+.genshin invocar
+.genshin invocar10
+.genshin colecao
+.genshin ficha Furina
+.genshin equipar Furina
+.genshin diario
+.genshin treinar
+.genshin batalha @pessoa
+
+.tof
+.tof invocar
+.tof invocar10
+.tof colecao
+.tof ficha Nemesis
+.tof equipar Nemesis
+.tof diario
+.tof treinar
+.tof batalha @pessoa
+```
+
+As moedas são virtuais e obtidas dentro do bot. Não há compras com dinheiro real. O catálogo é mantido em código e pode ser ampliado com novos personagens e atualizações dos jogos.

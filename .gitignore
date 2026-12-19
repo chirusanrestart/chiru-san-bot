@@ -24,3 +24,4 @@ data/group-rankings.json.*.tmp
 
 data/gacha.json
 data/gacha.json.*.tmp
+\n# Multi-universe Gacha player data\ndata/multigacha.json\ndata/multigacha.json.*.tmp\n

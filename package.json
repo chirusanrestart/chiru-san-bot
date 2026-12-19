@@ -19,7 +19,8 @@
     "test:owner": "node --test tests/ownerAuth.test.js",
     "test:cpu": "node --test tests/cpuLoadController.test.js",
     "test:resources": "node --test tests/resourceController.test.js tests/cpuLoadController.test.js",
-    "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js"
+    "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js tests/multigacha.test.js",
+    "test:multigacha": "node --test tests/multigacha.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
@@ -35,4 +36,4 @@
     "yauzl": "^3.2.0",
     "jimp": "^1.6.1"
   }
-}
+}\n

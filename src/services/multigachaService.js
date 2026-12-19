@@ -118,3 +118,10 @@ export async function battleAction(world,group,user,action) {
  b.turn=isA?b.to:b.from;return {ok:true,battle:b,damage:action==="defender"?0:undefined,defended:action==="defender"};});
 }
 export function normalizeUserJid(jid){return normalize(jid);}
+
+export async function getBattle(world,group) {
+  if(!getWorld(world)||!group)return null;
+  await load(); await queue;
+  const b=state.battles[world+":"+group];
+  return b ? structuredClone(b) : null;
+}
