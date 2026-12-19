@@ -251,6 +251,7 @@ test("single and batch recruitment commands use the exact selected names", async
 
     const batchMsg = {
         ...msg,
+        key: { ...msg.key, participant: "30003:4@s.whatsapp.net" },
         message: {
             extendedTextMessage: {
                 text: ".genwish10 Valeriy;Alyosha;Prune;Illuga;Jahoda;Aino;Dahlia;Ifa;Iansan;Lan Yan",
