@@ -118,6 +118,20 @@ O estado é salvo em `data/gacha.json`, arquivo local ignorado pelo Git. O servi
 
 O comando `.personagem` continua reservado à seleção do personagem de IA. Para personagens do Gacha, use `.ficha`.
 
+
+## 🌌 Tower of Fantasy
+
+O modo Tower of Fantasy é uma coleção separada de Simulacra com progressão e batalhas por turnos. Ele mantém saldo, personagens e partidas em um arquivo próprio, sem misturar os dados do Chiru Gacha.
+
+- `.tof` abre o menu e mostra seu saldo de Créditos de Aida.
+- `.tofcatalogo [página]` lista os Simulacra SR e SSR; `.tofdetalhe NOME` mostra elemento, função, atributos e habilidade.
+- `.tofcontratar NOME` recruta diretamente o personagem escolhido. SR custa 300 créditos e SSR custa 1.000. Não há sorteios, caixas aleatórias ou compras com dinheiro real.
+- `.tofequipar NOME` seleciona um Simulacrum da sua coleção; `.tofinventario` mostra personagens, saldo e vitórias.
+- `.tofdiario` entrega 500 Créditos de Aida a cada 24 horas. Contas novas começam com 1.500 créditos.
+- `.tofbatalha @pessoa` cria um desafio no grupo. A pessoa marcada usa `.tofbatalha aceitar` ou `.tofbatalha recusar`. Durante a partida, use `.tofbatalha atacar`, `.tofbatalha habilidade`, `.tofbatalha defender`, `.tofbatalha status` ou `.tofbatalha fugir`.
+
+O nível máximo é 50. Os atributos de combate são valores de balanceamento do minijogo, não estatísticas oficiais do jogo original. O estado é salvo em `data/tower-of-fantasy.json`; em hosts sem permissão de escrita, o modo permanece funcional em RAM até o processo encerrar.
+
 ## 🎭 Conversas com personagens
 
 - `.personagens`: mostra os personagens configurados.
