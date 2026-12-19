@@ -15,29 +15,29 @@ test("each world has an independent wallet and collection",async()=>{
  const user="5555:4@s.whatsapp.net";
  assert.equal((await service.getProfile("zzz",user)).profile.coins,300);
  assert.equal((await service.getProfile("genshin",user)).profile.coins,300);
- const a=await service.summon("zzz",user,1,{random:()=>0});
+ const a=await service.unlockCharacter("zzz",user,1,{random:()=>0});
  assert.equal(a.ok,true);
  assert.equal((await service.getProfile("zzz",user)).profile.coins,200);
  assert.equal((await service.getProfile("genshin",user)).profile.coins,300);
  assert.equal((await service.collection("zzz",user)).length,1);
  assert.equal((await service.collection("genshin",user)).length,0);
 });
-test("daily reward, duplicate fragments, equipment and training work",async()=>{
+test("daily reward, guaranteed unlock, equipment and training work",async()=>{
  const user="6666@s.whatsapp.net";
- await service.summon("tof",user,1,{random:()=>0});
+ await service.unlockCharacter("tof",user,"Bai Ling");
  const dup=await service.summon("tof",user,1,{random:()=>0});
  assert.equal(dup.pulls[0].duplicate,true);
  assert.equal(dup.profile.shards,5);
  assert.equal((await service.equip("tof",user,"Bai Ling")).ok,true);
  const d=await service.daily("tof",user,1000);
- assert.equal(d.reward,250);
+ assert.equal(d.reward,250);assert.equal(d.shards,10);
  const tr=await service.train("tof",user,"Bai Ling");
  assert.equal(tr.ok,true);
  assert.equal(tr.character.level,2);
 });
 test("battle requires equipped agents and follows turn order",async()=>{
  const a="7777@s.whatsapp.net",b="8888@s.whatsapp.net",group="123@g.us";
- for(const u of [a,b]){await service.summon("genshin",u,1,{random:()=>0});await service.equip("genshin",u,"Aino");}
+ for(const u of [a,b]){await service.unlockCharacter("genshin",u,"Aino");await service.equip("genshin",u,"Aino");}
  assert.equal((await service.createChallenge("genshin",group,a,b)).ok,true);
  const started=await service.respondChallenge("genshin",group,b,true);
  assert.equal(started.ok,true);

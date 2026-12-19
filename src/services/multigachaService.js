@@ -41,35 +41,24 @@ function normalize(jid) {
 }
 function profileFor(s, world, user) {
   s.users[world] ||= {};
-  return s.users[world][user] ||= { coins:300, shards:0, pulls:0, wins:0, losses:0, dailyAt:null, characters:{}, equipped:null };
+  return s.users[world][user] ||= { coins:300, shards:0, unlocks:0, wins:0, losses:0, dailyAt:null, characters:{}, equipped:null };
 }
 function stats(c,o) { const lv=Math.max(1,Math.min(MAX_LEVEL,Math.floor(o.level||1))), b=lv-1; return {...c,count:o.count||1,level:lv,xp:o.xp||0,hp:c.hp+3*b,atk:c.atk+2*b,def:c.def+b}; }
-function roll(random) {
-  const n=Number(random()); if(!Number.isFinite(n)||n<0||n>=1) throw new RangeError("random deve retornar valor entre 0 e 1");
-  let sum=0; for(const r of RARITIES){sum+=r.weight/100;if(n<sum)return r.name;} return "Mythic";
-}
-function pick(world, rarity, random) {
-  const pool=getCharacters(world).filter(c=>c.rarity===rarity);
-  if(!pool.length) throw new Error("Catálogo sem personagem para raridade "+rarity);
-  const n=Number(random()); if(!Number.isFinite(n)||n<0||n>=1) throw new RangeError("random inválido");
-  return pool[Math.floor(n*pool.length)];
-}
-export async function getProfile(world,user) {
-  if(!getWorld(world)) throw new Error("Jogo inválido");
-  const u=normalize(user); if(!u) throw new Error("Jogador inválido");
-  return mutate(s=>({profile:structuredClone(profileFor(s,world,u))}));
-}
-export async function summon(world,user,count=1,opts={}) {
-  const u=normalize(user); if(!getWorld(world)||!u||![1,10].includes(count)) return {ok:false,reason:"invalid"};
-  const random=typeof opts.random==="function"?opts.random:Math.random, cost=count===10?900:100;
-  const pulls=Array.from({length:count},()=>pick(world,roll(random),random));
-  return mutate(s=>{const p=profileFor(s,world,u);if(p.coins<cost)return {ok:false,reason:"coins",profile:p,changed:false};
-    const results=pulls.map(c=>{const old=p.characters[c.id];if(old){old.count++;const shards=RARITIES.find(r=>r.name===c.rarity).shards;p.shards+=shards;return {...c,duplicate:true,shards};}p.characters[c.id]={count:1,level:1,xp:0};return {...c,duplicate:false,shards:0};});
-    p.coins-=cost;p.pulls+=count;return {ok:true,pulls:results,spent:cost,profile:p};});
+export async function unlockCharacter(world,user,query) {
+  const u=normalize(user), c=findCharacter(world,query);
+  if(!getWorld(world)||!u||!c)return {ok:false,reason:"unknown"};
+  const price=RARITIES.find(r=>r.name===c.rarity)?.price;
+  return mutate(s=>{
+    const p=profileFor(s,world,u);
+    if(p.characters[c.id])return {ok:false,reason:"owned",changed:false};
+    if(p.coins<price)return {ok:false,reason:"coins",price,profile:p,changed:false};
+    p.coins-=price;p.unlocks=(p.unlocks||0)+1;p.characters[c.id]={count:1,level:1,xp:0};
+    return {ok:true,character:stats(c,p.characters[c.id]),price,profile:p};
+  });
 }
 export async function daily(world,user,now=Date.now()) {
  const u=normalize(user);if(!getWorld(world)||!u)return {ok:false,reason:"invalid"};
- return mutate(s=>{const p=profileFor(s,world,u);if(p.dailyAt!==null&&now-p.dailyAt<DAY)return {ok:false,reason:"cooldown",resetAt:p.dailyAt+DAY,changed:false};p.dailyAt=now;p.coins+=250;return {ok:true,reward:250,profile:p};});
+ return mutate(s=>{const p=profileFor(s,world,u);if(p.dailyAt!==null&&now-p.dailyAt<DAY)return {ok:false,reason:"cooldown",resetAt:p.dailyAt+DAY,changed:false};p.dailyAt=now;p.coins+=250;p.shards+=10;return {ok:true,reward:250,shards:10,profile:p};});
 }
 export async function collection(world,user) {
  const u=normalize(user);if(!getWorld(world)||!u)return [];

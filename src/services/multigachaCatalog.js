@@ -23,11 +23,11 @@ export const WORLDS = Object.freeze({
   tof: { name:"Tower of Fantasy", short:"ToF", currency:"Núcleos de Ouro", characters:makeRoster(tofRows,"tof") }
 });
 export const RARITIES = Object.freeze([
-  { name:"Common", weight:55, label:"Comum", shards:5 },
-  { name:"Rare", weight:25, label:"Raro", shards:10 },
-  { name:"Epic", weight:13, label:"Épico", shards:20 },
-  { name:"Legendary", weight:6, label:"Lendário", shards:50 },
-  { name:"Mythic", weight:1, label:"Mítico", shards:100 }
+  { name:"Common", label:"Comum", price:100 },
+  { name:"Rare", label:"Raro", price:200 },
+  { name:"Epic", label:"Épico", price:350 },
+  { name:"Legendary", label:"Lendário", price:600 },
+  { name:"Mythic", label:"Mítico", price:900 }
 ]);
 export function getWorld(id) { return WORLDS[String(id || "").toLowerCase()] || null; }
 export function getCharacters(world) {
