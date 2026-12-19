@@ -133,7 +133,8 @@ O comando `.personagem` continua reservado à seleção do personagem de IA. Par
 O Chiru Genshin RPG é um minijogo independente de coleção e batalhas PvE. O catálogo inicial acompanha os 131 personagens jogáveis listados até a versão 7.3, com HP, ATK, DEF, raridade e elemento. Os atributos numéricos são valores de balanceamento do bot, não estatísticas oficiais do jogo.
 
 - `.genshin`: abre o menu e mostra os saldos.
-- `.genwish` e `.genwish10`: fazem um ou dez desejos com Primogemas do próprio jogo.
+- `.genwish NOME`: recruta o personagem escolhido. Personagens 4★ custam 160 Primogemas e 5★ custam 800.
+- `.genwish10 NOME1;NOME2;...;NOME10`: recruta até dez personagens diferentes escolhidos pelo jogador.
 - `.gencolecao [página]`, `.genficha NOME`: consultam a coleção e a ficha.
 - `.genequipar NOME [1-4]` e `.genteam`: montam a equipe com quatro personagens diferentes.
 - `.gendiario`: resgata 80 Primogemas e 1.000 Mora a cada 24 horas.
@@ -141,7 +142,7 @@ O Chiru Genshin RPG é um minijogo independente de coleção e batalhas PvE. O c
 - `.genbatalha`: enfrenta um Guardião Elemental com a equipe equipada.
 - `.genrank` e `.geninfo`: mostram o ranking e as regras.
 
-Uma invocação custa 160 Primogemas; dez custam 1.600. A chance base de 5★ é 6%, com garantia na 50ª invocação consecutiva sem um 5★. Duplicatas aumentam a constelação até C6; cópias adicionais concedem Brilho Estelar. Reações como Vaporizar, Fundir, Sobrecarga, Redemoinho e Cristalização multiplicam o dano na batalha.
+O recrutamento é direto, sem sorteios: o jogador escolhe os nomes que quer obter, e cada personagem pode entrar na coleção uma única vez. Personagens 4★ custam 160 Primogemas; personagens 5★ custam 800. Reações como Vaporizar, Fundir, Sobrecarga, Redemoinho e Cristalização multiplicam o dano na batalha. Vitórias e atividades diárias concedem mais Primogemas e Mora.
 
 O modo é separado do Chiru Gacha de Undertale/ZZZ: usa seus próprios serviços e salva os dados em `data/genshin-gacha.json`. Primogemas e Mora são moedas internas gratuitas, sem compras ou conversão em dinheiro. Os dois gachas não compartilham saldos nem coleções.
 
