@@ -5,12 +5,14 @@ import {
     sellGachaCharacter, summonGacha, trainGachaCharacter
 } from "../../services/gachaService.js";
 import { GACHA_CHARACTERS, GACHA_RARITIES } from "../../services/gachaCatalog.js";
-import { parseSellArguments } from "../../services/characterSellEconomy.js";
+import { calculateCharacterSellPrice, parseSellArguments } from "../../services/characterSellEconomy.js";
 import {
     createGachaChallenge, getGachaBattle, performGachaBattleAction, respondGachaChallenge
 } from "../../services/gachaBattle.js";
 
 const rarityEmoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
+const pendingSales = new Map();
+const SALE_CONFIRMATION_TTL_MS = 60_000;
 const coins = value => Math.max(0, Number(value) || 0).toLocaleString("pt-BR");
 const rarity = name => `${rarityEmoji[name] || "▫️"} ${GACHA_RARITIES.find(item => item.name === name)?.label || name}`;
 const reasonText = {
@@ -154,26 +156,74 @@ async function sheet(sock, jid, msg, user, args) {
 }
 
 async function sellCharacter(sock, jid, msg, user, args) {
-    const parsed = parseSellArguments(args, findGachaCharacter);
-    if (!parsed.query || !findGachaCharacter(parsed.query)) {
-        return send(sock, jid, msg, "💰 Use .vender NOME [quantidade]. Veja sua coleção com .colecao.");
+    const action = String(args[0] || "").trim().toLowerCase();
+    const pending = pendingSales.get(user);
+
+    if (action === "cancelar" || action === "cancel") {
+        pendingSales.delete(user);
+        return send(sock, jid, msg, pending
+            ? "🛑 Venda cancelada. Seu personagem continua na coleção."
+            : "Não há venda aguardando confirmação.");
     }
 
-    const result = await sellGachaCharacter(user, parsed.query, parsed.quantity);
-    if (!result.ok) {
-        if (result.reason === "insufficient_count") {
-            return send(sock, jid, msg, `❌ Você possui apenas ${result.available} cópia(s) desse personagem.`);
+    if (action === "confirmar" || action === "confirm") {
+        if (!pending || pending.expiresAt < Date.now()) {
+            pendingSales.delete(user);
+            return send(sock, jid, msg, "⏳ Não há venda pendente. Faça .vender NOME novamente.");
         }
-        return send(sock, jid, msg, failed(result));
+        pendingSales.delete(user);
+        const result = await sellGachaCharacter(user, pending.query, pending.quantity);
+        if (!result.ok) {
+            if (result.reason === "insufficient_count") {
+                return send(sock, jid, msg, `❌ Você possui apenas ${result.available} cópia(s) desse personagem.`);
+            }
+            return send(sock, jid, msg, failed(result));
+        }
+        return send(sock, jid, msg, [
+            `💰 *${result.character.name} vendido!*`,
+            `⭐ Nível: ${result.character.level} · Quantidade: ${result.quantity}`,
+            `🪙 Valor por cópia: ${coins(result.pricePerUnit)} moedas`,
+            `💵 Total recebido: *+${coins(result.totalPrice)} moedas*`,
+            `📚 Cópias restantes: ${result.remainingCount}`,
+            `💰 Saldo: *${coins(result.profile.coins)} moedas*`
+        ].join("\n"));
     }
+
+    const parsed = parseSellArguments(args, findGachaCharacter);
+    const character = findGachaCharacter(parsed.query);
+    if (!parsed.query || !character) {
+        return send(sock, jid, msg, "💰 Use .vender NOME [quantidade]. Exemplo: .vender Froggit 2.");
+    }
+
+    const owned = await getGachaCharacter(user, parsed.query);
+    if (!owned || owned.owned === false) return send(sock, jid, msg, failed({ reason: "not_owned" }));
+    if (parsed.quantity > owned.count) {
+        return send(sock, jid, msg, `❌ Você possui apenas ${owned.count} cópia(s) desse personagem.`);
+    }
+    const profile = await getGachaProfile(user);
+    if (profile.equippedId === character.id && parsed.quantity >= owned.count) {
+        return send(sock, jid, msg, failed({ reason: "equipped" }));
+    }
+
+    const pricePerUnit = calculateCharacterSellPrice(character, owned);
+    const totalPrice = pricePerUnit * parsed.quantity;
+    if (!Number.isSafeInteger(totalPrice)) return send(sock, jid, msg, failed({ reason: "invalid_value" }));
+
+    pendingSales.set(user, {
+        query: parsed.query,
+        quantity: parsed.quantity,
+        expiresAt: Date.now() + SALE_CONFIRMATION_TTL_MS
+    });
 
     return send(sock, jid, msg, [
-        `💰 *${result.character.name} vendido!*`,
-        `⭐ Nível: ${result.character.level} · Quantidade: ${result.quantity}`,
-        `🪙 Valor por cópia: ${coins(result.pricePerUnit)} moedas`,
-        `💵 Total recebido: *+${coins(result.totalPrice)} moedas*`,
-        `📚 Cópias restantes: ${result.remainingCount}`,
-        `💰 Saldo: *${coins(result.profile.coins)} moedas*`
+        "🧾 *CONFIRMAR VENDA*",
+        `Personagem: *${character.name}* · Nv.${owned.level}`,
+        `Quantidade: ${parsed.quantity} · Restarão: ${owned.count - parsed.quantity}`,
+        `🪙 Valor por cópia: ${coins(pricePerUnit)} moedas`,
+        `💵 Total a receber: *${coins(totalPrice)} moedas*`,
+        "",
+        "Confirme com *.vender confirmar* ou desista com *.vender cancelar*.",
+        "⏳ Esta proposta expira em 1 minuto."
     ].join("\n"));
 }
 
