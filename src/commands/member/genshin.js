@@ -80,7 +80,7 @@ async function menu(sock, jid, msg, user) {
         "Monte sua equipe, combine elementos e enfrente inimigos de Teyvat!",
         "",
         `💎 Primogemas: *${amount(profile.primogems)}* · Mora: *${amount(profile.mora)}*`,
-        `📚 Personagens: *${collection.totalOwned}/${GENSHIN_CHARACTERS.length}* · Invocações: *${amount(profile.wishes)}*`,
+        `📚 Personagens: *${collection.totalOwned}/${GENSHIN_CHARACTERS.length}* · Recrutamentos: *${amount(profile.wishes)}*`,
         `⚔️ Equipe: ${teamNames}`,
         "",
         "✨ .genwish NOME · .genwish10 NOME1;NOME2;...;NOME10",
