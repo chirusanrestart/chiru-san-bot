@@ -1,3 +1,5 @@
+import { createMarriage } from "../../services/relationshipStore.js";
+
 import {
     buildWeddingCardSvg,
     cleanWeddingName,
@@ -186,6 +188,26 @@ export default {
         }
 
         const { first, second } = participants;
+
+        let marriageResult;
+        try {
+            marriageResult = await createMarriage(groupJid, first, second);
+        } catch (error) {
+            console.error("❌ Erro salvando o casamento:", error?.message || error);
+            await sock.sendMessage(groupJid, {
+                text: "⚠️ Não consegui salvar o casamento agora. Nenhum vínculo foi criado; tente novamente daqui a pouquinho."
+            }, { quoted: msg });
+            return;
+        }
+
+        if (!marriageResult.ok) {
+            await sock.sendMessage(groupJid, {
+                text: marriageResult.reason === "already-married"
+                    ? "💍 Uma das pessoas já está casada neste grupo! Primeiro resolvam o relacionamento atual."
+                    : "❌ Não consegui registrar esse casamento."
+            }, { quoted: msg });
+            return;
+        }
 
         try {
             const firstFallback = cleanWeddingName(msg.pushName, getDisplayNameFromJid(first, "Pessoa 1"));
