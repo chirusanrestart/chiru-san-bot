@@ -19,6 +19,7 @@ Se você procura um **bot de WhatsApp para criar figurinha com som**, converter 
 - 🌐 Pesquisa na web por meio do Tavily.
 - 🏆 Ranking automático de participação independente por grupo.
 - 🎮 Gacha de personagens com coleção, progressão e batalhas PvP por turnos.
+- 🌌 RPG de Genshin Impact com 131 personagens, equipe de quatro e reações elementais.
 
 > Os recursos disponíveis podem variar conforme a configuração local, as dependências e as chaves de API configuradas.
 
@@ -91,6 +92,14 @@ Os comandos usam o prefixo `.`. Alguns exemplos:
 .ficha Sans
 .equipar Sans
 .batalha @pessoa
+.genshin
+.genwish
+.genwish10
+.gencolecao
+.genficha Furina
+.genequipar Furina 1
+.genteam
+.genbatalha
 ```
 
 Use `.menu` no próprio bot para consultar os comandos disponíveis na versão instalada.
@@ -117,6 +126,25 @@ As chances por invocação são: Comum 55%, Raro 25%, Épico 13%, Lendário 6% e
 O estado é salvo em `data/gacha.json`, arquivo local ignorado pelo Git. O serviço mantém uma cópia em RAM e grava alterações de forma agrupada e atômica. Em hosts sem permissão de escrita, continua funcionando em RAM durante o processo, mas os dados novos não sobrevivem ao reinício.
 
 O comando `.personagem` continua reservado à seleção do personagem de IA. Para personagens do Gacha, use `.ficha`.
+
+
+## 🌌 Genshin RPG
+
+O Chiru Genshin RPG é um minijogo independente de coleção e batalhas PvE. O catálogo inicial acompanha os 131 personagens jogáveis listados até a versão 7.3, com HP, ATK, DEF, raridade e elemento. Os atributos numéricos são valores de balanceamento do bot, não estatísticas oficiais do jogo.
+
+- `.genshin`: abre o menu e mostra os saldos.
+- `.genwish` e `.genwish10`: fazem um ou dez desejos com Primogemas do próprio jogo.
+- `.gencolecao [página]`, `.genficha NOME`: consultam a coleção e a ficha.
+- `.genequipar NOME [1-4]` e `.genteam`: montam a equipe com quatro personagens diferentes.
+- `.gendiario`: resgata 80 Primogemas e 1.000 Mora a cada 24 horas.
+- `.gentreinar NOME`: usa Mora para evoluir um personagem até o nível 90.
+- `.genbatalha`: enfrenta um Guardião Elemental com a equipe equipada.
+- `.genrank` e `.geninfo`: mostram o ranking e as regras.
+
+Uma invocação custa 160 Primogemas; dez custam 1.600. A chance base de 5★ é 6%, com garantia na 50ª invocação consecutiva sem um 5★. Duplicatas aumentam a constelação até C6; cópias adicionais concedem Brilho Estelar. Reações como Vaporizar, Fundir, Sobrecarga, Redemoinho e Cristalização multiplicam o dano na batalha.
+
+O modo é separado do Chiru Gacha de Undertale/ZZZ: usa seus próprios serviços e salva os dados em `data/genshin-gacha.json`. Primogemas e Mora são moedas internas gratuitas, sem compras ou conversão em dinheiro. Os dois gachas não compartilham saldos nem coleções.
+
 
 ## 🎭 Conversas com personagens
 
