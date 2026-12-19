@@ -48,7 +48,8 @@ export async function getProfile(world,user) {
   if(!getWorld(world)) throw new Error("Jogo inválido");
   const u=normalize(user); if(!u) throw new Error("Jogador inválido");
   return mutate(s=>({profile:structuredClone(profileFor(s,world,u))}));
-}\nexport async function unlockCharacter(world,user,query) {
+}
+export async function unlockCharacter(world,user,query) {
   const u=normalize(user), c=findCharacter(world,query);
   if(!getWorld(world)||!u||!c)return {ok:false,reason:"unknown"};
   const price=RARITIES.find(r=>r.name===c.rarity)?.price;
