@@ -1,11 +1,9 @@
 import {
-    GENSHIN_WISH_COST,
-    GENSHIN_WISH10_COST,
+    GENSHIN_FOUR_STAR_COST,
+    GENSHIN_FIVE_STAR_COST,
     GENSHIN_DAILY_PRIMOGEMS,
     GENSHIN_DAILY_MORA,
     claimGenshinDaily,
-    findGenshinCharacter,
-    flushGenshinState,
     getGenshinCharacter,
     getGenshinCollection,
     getGenshinLeaderboard,
@@ -22,7 +20,9 @@ import { runGenshinBattle } from "../../services/genshinGachaBattle.js";
 const amount = value => Math.max(0, Number(value) || 0).toLocaleString("pt-BR");
 const failureText = {
     insufficient_primogems: "Você não tem Primogemas suficientes.",
-    invalid_count: "Use uma invocação ou um pacote de dez.",
+    already_owned: "Esse personagem já está na sua coleção.",
+    duplicate_selection: "Escolha personagens diferentes no mesmo recrutamento.",
+    invalid_count: "Escolha de um a dez personagens diferentes.",
     invalid_slot: "O espaço da equipe precisa ser de 1 a 4.",
     unknown_character: "Não encontrei esse personagem no catálogo.",
     not_owned: "Esse personagem ainda não está na sua coleção.",
@@ -83,7 +83,7 @@ async function menu(sock, jid, msg, user) {
         `📚 Personagens: *${collection.totalOwned}/${GENSHIN_CHARACTERS.length}* · Invocações: *${amount(profile.wishes)}*`,
         `⚔️ Equipe: ${teamNames}`,
         "",
-        `✨ .genwish (${GENSHIN_WISH_COST}) · .genwish10 (${GENSHIN_WISH10_COST})`,
+        "✨ .genwish NOME · .genwish10 NOME1;NOME2;...;NOME10",
         "📖 .gencolecao [página] · .genficha NOME",
         "🧩 .genequipar NOME [1-4] · .genteam",
         "🎁 .gendiario · .gentreinar NOME · .genrank",
@@ -111,7 +111,7 @@ async function info(sock, jid, msg) {
         "🎁 *Progressão*",
         "• Perfil inicial: 1.600 Primogemas e 10.000 Mora.",
         `• Diário: +${GENSHIN_DAILY_PRIMOGEMS} Primogemas e +${GENSHIN_DAILY_MORA} Mora a cada 24 horas.`,
-        "• Duplicatas aumentam constelações até C6; depois dão Brilho Estelar.",
+        "• Personagens escolhidos entram diretamente na coleção, sem sorteios ou duplicatas.",
         "• Treino custa 500 Mora e concede 100 XP. Nível máximo: 90.",
         "• Cada nível concede +35 HP, +4 ATK e +3 DEF.",
         "",
@@ -124,28 +124,31 @@ async function info(sock, jid, msg) {
     ].join("\n"));
 }
 
-async function wish(sock, jid, msg, user, count) {
-    const result = await wishGenshin(user, count);
+async function wish(sock, jid, msg, user, args, count) {
+    const raw = args.join(" ").trim();
+    const names = count === 1
+        ? [raw]
+        : raw.split(/[;,|]/).map(name => name.trim()).filter(Boolean);
+    if (names.some(name => !name) || names.length !== (count === 1 ? 1 : 10)) {
+        return send(sock, jid, msg, count === 1
+            ? "✨ Use .genwish NOME DO PERSONAGEM. Você escolhe quem recrutar."
+            : "✨ Use .genwish10 NOME1;NOME2;...;NOME10 com dez personagens diferentes.");
+    }
+    const result = await wishGenshin(user, names);
     if (!result.ok) {
         const profile = result.profile || await getGenshinProfile(user);
         return send(sock, jid, msg, `${failure(result)}\n💎 Saldo: ${amount(profile.primogems)} Primogemas.`);
     }
-    const lines = result.pulls.map((character, index) => {
-        const extra = character.duplicate
-            ? character.starglitterAwarded
-                ? ` · C${character.constellation} · +${character.starglitterAwarded} Brilho Estelar`
-                : ` · C${character.constellation}`
-            : " · Novo personagem!";
-        return `${index + 1}. ${rarityLabel(character)} *${character.name}* · ${character.element}${extra}`;
-    });
+    const lines = result.pulls.map((character, index) =>
+        `${index + 1}. ${rarityLabel(character)} *${character.name}* · ${character.element} · recrutado!`
+    );
     await send(sock, jid, msg, [
-        count === 10 ? "✨ *DEZ DESEJOS!*" : "✨ *NOVO DESEJO!*",
+        count === 10 ? "🌠 *RECRUTAMENTO DE DEZ PERSONAGENS!*" : "✨ *PERSONAGEM RECRUTADO!*",
         "",
         ...lines,
         "",
         `💎 Gasto: ${amount(result.spentPrimogems)} · Saldo: *${amount(result.profile.primogems)}*`,
-        `🌟 Brilho Estelar: ${amount(result.profile.starglitter)}`,
-        `🧭 Garantia 5★: ${result.profile.pity5}/50`
+        "📚 Não há sorteios: cada personagem listado foi escolhido por você."
     ].join("\n"));
 }
 
@@ -156,7 +159,7 @@ async function collection(sock, jid, msg, user, args) {
         return send(sock, jid, msg, "📚 Sua coleção está vazia. Use .genwish para começar!");
     }
     const rows = result.entries.map((character, index) =>
-        `${(result.page - 1) * 10 + index + 1}. ${rarityLabel(character)} *${character.name}* · ${character.element} · Nv.${character.level} · C${character.constellation}`
+        `${(result.page - 1) * 10 + index + 1}. ${rarityLabel(character)} *${character.name}* · ${character.element} · Nv.${character.level}`
     );
     await send(sock, jid, msg, [
         `📚 *SUA COLEÇÃO* · ${result.totalOwned}/${GENSHIN_CHARACTERS.length}`,
@@ -175,7 +178,7 @@ async function sheet(sock, jid, msg, user, args) {
     if (!character) return send(sock, jid, msg, failure({ reason: "unknown_character" }));
     const owned = character.owned === false
         ? "🔒 Ainda não está na sua coleção."
-        : `📚 Cópias: x${character.copies} · Constelação: C${character.constellation} · Nível: ${character.level}/90 · XP: ${character.xp}/100`;
+        : `📚 Nível: ${character.level}/90 · XP: ${character.xp}/100`;
     await send(sock, jid, msg, [
         `${rarityLabel(character)} *${character.name}*`,
         `🌈 Elemento: ${character.element}`,
@@ -287,8 +290,8 @@ export function createGenshinCommand(name, action, description) {
                 switch (action) {
                     case "menu": return await menu(sock, jid, msg, user);
                     case "info": return await info(sock, jid, msg);
-                    case "wish": return await wish(sock, jid, msg, user, 1);
-                    case "wish10": return await wish(sock, jid, msg, user, 10);
+                    case "wish": return await wish(sock, jid, msg, user, args, 1);
+                    case "wish10": return await wish(sock, jid, msg, user, args, 10);
                     case "collection": return await collection(sock, jid, msg, user, args);
                     case "sheet": return await sheet(sock, jid, msg, user, args);
                     case "equip": return await equip(sock, jid, msg, user, args);
