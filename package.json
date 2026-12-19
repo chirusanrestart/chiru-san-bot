@@ -20,7 +20,7 @@
     "test:cpu": "node --test tests/cpuLoadController.test.js",
     "test:resources": "node --test tests/resourceController.test.js tests/cpuLoadController.test.js",
     "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js",
-    "test:tof": "node --test tests/towerOfFantasyService.test.js tests/towerOfFantasyBattle.test.js"
+    "test:tof": "node --test tests/towerOfFantasyService.test.js tests/towerOfFantasyBattle.test.js tests/towerOfFantasyCommands.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
