@@ -20,12 +20,14 @@ export default {
 
         const spouse = result.spouse;
         await sock.sendMessage(groupJid, {
-            text: "💔 *DIVÓRCIO VIRTUAL!*
-
-📜 @"+userJid.split("@")[0]+" encerrou o casamento com @"+spouse.split("@")[0]+".
-🧹 O vínculo de amante dos dois também foi removido.
-
-🌧️ Fim de um capítulo da novela.",
+            text: [
+                "💔 *DIVÓRCIO VIRTUAL!*",
+                "",
+                "📜 @" + userJid.split("@")[0] + " encerrou o casamento com @" + spouse.split("@")[0] + ".",
+                "🧹 O vínculo de amante dos dois também foi removido.",
+                "",
+                "🌧️ Fim de um capítulo da novela."
+            ].join("\n"),
             mentions: [userJid, spouse]
         }, { quoted: msg });
     }
