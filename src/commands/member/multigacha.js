@@ -103,6 +103,9 @@ Saldo: ${money(r.profile.coins)}.`);
 
           const parsed = parseSellArguments(args.slice(1), query => findCharacter(worldId, query));
           const baseCharacter = findCharacter(worldId, parsed.query);
+          if (!Number.isSafeInteger(parsed.quantity) || parsed.quantity < 1) {
+            return send(sock, jid, msg, "A quantidade precisa ser um número inteiro positivo.");
+          }
           if (!parsed.query || !baseCharacter) {
             return send(sock, jid, msg, `💰 Use .${worldId} vender NOME [quantidade].`);
           }
