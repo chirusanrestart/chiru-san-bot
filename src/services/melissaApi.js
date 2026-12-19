@@ -399,7 +399,7 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
               offset += take;
               if (prefixBytes === 4) {
                 stickerSize = prefix.readUInt32BE(0);
-                if (stickerSize < 1 || stickerSize > 1_000_000) {
+                if (stickerSize < 1 || stickerSize > 500 * 1024) {
                   throw new Error("Tamanho da figurinha inválido no retorno da API.");
                 }
               }
