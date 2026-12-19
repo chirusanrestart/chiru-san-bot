@@ -8,7 +8,7 @@ process.env.MULTIGACHA_DATA_FILE=path.join(tmp,"multi.json");
 const catalog=await import("../src/services/multigachaCatalog.js");
 const service=await import("../src/services/multigachaService.js");
 test("three game catalogs are independent and have playable characters",()=>{
- for(const id of ["zzz","genshin","tof"]){assert.ok(catalog.getWorld(id));assert.ok(catalog.getCharacters(id).length>=10);}
+ assert.equal(catalog.getCharacters("zzz").length,64);assert.equal(catalog.getCharacters("genshin").length,130);assert.equal(catalog.getCharacters("tof").length,29);\n for(const id of ["zzz","genshin","tof"]){assert.ok(catalog.getWorld(id));const ids=catalog.getCharacters(id).map(c=>c.id);assert.equal(new Set(ids).size,ids.length,"IDs duplicados em "+id);}
  assert.notEqual(catalog.getCharacters("zzz")[0].id,catalog.getCharacters("genshin")[0].id);
 });
 test("each world has an independent wallet and collection",async()=>{
