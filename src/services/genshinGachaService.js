@@ -8,8 +8,8 @@ import {
     flushGenshinState as flushStore
 } from "./genshinGachaStore.js";
 
-export const GENSHIN_WISH_COST = 160;
-export const GENSHIN_WISH10_COST = 1600;
+export const GENSHIN_FOUR_STAR_COST = 160;
+export const GENSHIN_FIVE_STAR_COST = 800;
 export const GENSHIN_DAILY_PRIMOGEMS = 80;
 export const GENSHIN_DAILY_MORA = 1000;
 export const GENSHIN_DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -17,8 +17,6 @@ export const GENSHIN_MAX_LEVEL = 90;
 export const GENSHIN_COLLECTION_PAGE_SIZE = 10;
 export const GENSHIN_TRAINING_COST_MORA = 500;
 export const GENSHIN_TRAINING_XP = 100;
-export const GENSHIN_FIVE_STAR_CHANCE = 0.06;
-export const GENSHIN_FIVE_STAR_GUARANTEE = 50;
 
 export function normalizeGenshinUserJid(userJid) {
     if (typeof userJid !== "string") return "";
@@ -40,8 +38,6 @@ export function ensureGenshinProfile(state, userJid) {
             primogems: 1600,
             mora: 10000,
             wishes: 0,
-            pity5: 0,
-            starglitter: 0,
             wins: 0,
             losses: 0,
             dailyClaimAt: null,
@@ -53,6 +49,8 @@ export function ensureGenshinProfile(state, userJid) {
     if (!Array.isArray(profile.team)) profile.team = [null, null, null, null];
     while (profile.team.length < 4) profile.team.push(null);
     profile.team = profile.team.slice(0, 4);
+    delete profile.pity5;
+    delete profile.starglitter;
     return profile;
 }
 
@@ -67,27 +65,12 @@ export function calculateGenshinCharacterStats(character, owned) {
     return {
         ...character,
         copies: Math.max(1, Math.floor(Number(owned.copies) || 1)),
-        constellation: Math.min(6, Math.max(0, Math.floor(Number(owned.constellation) || 0))),
         level,
         xp: Math.max(0, Math.floor(Number(owned.xp) || 0)),
         hp: character.hp + bonusLevels * 35,
         atk: character.atk + bonusLevels * 4,
         def: character.def + bonusLevels * 3
     };
-}
-
-function validRandom(random) {
-    const value = Number(random());
-    if (!Number.isFinite(value) || value < 0 || value >= 1) {
-        throw new RangeError("A função aleatória deve retornar um número entre 0 e 1, sem incluir 1.");
-    }
-    return value;
-}
-
-function chooseCharacter(rarity, random) {
-    const options = GENSHIN_CHARACTERS.filter(character => character.rarity === rarity);
-    if (!options.length) throw new Error(`Não há personagens cadastrados para ${rarity}.`);
-    return options[Math.floor(validRandom(random) * options.length)];
 }
 
 export async function getGenshinProfile(userJid) {
@@ -98,16 +81,44 @@ export async function getGenshinProfile(userJid) {
     return mutateGenshinState(state => cloneProfile(ensureGenshinProfile(state, normalized)));
 }
 
-export async function wishGenshin(userJid, count = 1, options = {}) {
+/**
+ * Recruits the exact characters selected by the player.
+ * Four-star recruits cost 160 Primogems and five-star recruits cost 800.
+ * A batch can contain up to ten unique, not-yet-owned characters.
+ */
+export async function wishGenshin(userJid, requestedNames) {
     const normalized = normalizeGenshinUserJid(userJid);
     if (!normalized) return { ok: false, reason: "invalid_user" };
-    if (![1, 10].includes(count)) return { ok: false, reason: "invalid_count" };
-    const random = typeof options.random === "function" ? options.random : Math.random;
-    const cost = count === 10 ? GENSHIN_WISH10_COST : GENSHIN_WISH_COST;
+    const names = typeof requestedNames === "string"
+        ? [requestedNames]
+        : Array.isArray(requestedNames)
+            ? requestedNames
+            : [];
+    if (names.length < 1 || names.length > 10 || names.some(name => typeof name !== "string" || !name.trim())) {
+        return { ok: false, reason: "invalid_count" };
+    }
+
+    const selected = names.map(name => findGenshinCharacter(name));
+    if (selected.some(character => !character)) {
+        return { ok: false, reason: "unknown_character" };
+    }
+    const ids = selected.map(character => character.id);
+    if (new Set(ids).size !== ids.length) {
+        return { ok: false, reason: "duplicate_selection" };
+    }
+    const cost = selected.reduce((sum, character) =>
+        sum + (character.rarity === "5★" ? GENSHIN_FIVE_STAR_COST : GENSHIN_FOUR_STAR_COST), 0);
 
     return mutateGenshinState(state => {
         const current = ensureGenshinProfile(state, normalized);
         const profile = cloneProfile(current);
+        if (selected.some(character => profile.characters[character.id])) {
+            return {
+                ok: false,
+                reason: "already_owned",
+                profile: cloneProfile(profile)
+            };
+        }
         if (profile.primogems < cost) {
             return {
                 ok: false,
@@ -117,43 +128,20 @@ export async function wishGenshin(userJid, count = 1, options = {}) {
             };
         }
 
-        const pulls = [];
-        for (let index = 0; index < count; index++) {
-            const fiveStar = profile.pity5 + 1 >= GENSHIN_FIVE_STAR_GUARANTEE
-                || validRandom(random) < GENSHIN_FIVE_STAR_CHANCE;
-            const rarity = fiveStar ? "5★" : "4★";
-            const character = chooseCharacter(rarity, random);
-            const owned = profile.characters[character.id];
-            if (!owned) {
-                profile.characters[character.id] = {
-                    copies: 1,
-                    constellation: 0,
-                    level: 1,
-                    xp: 0
-                };
-                pulls.push({ ...character, duplicate: false, copies: 1, starglitterAwarded: 0 });
-            } else {
-                owned.copies = (Number(owned.copies) || 1) + 1;
-                let starglitterAwarded = 0;
-                if (owned.constellation < 6) {
-                    owned.constellation++;
-                } else {
-                    starglitterAwarded = 10;
-                    profile.starglitter += starglitterAwarded;
-                }
-                pulls.push({
-                    ...character,
-                    duplicate: true,
-                    copies: owned.copies,
-                    constellation: owned.constellation,
-                    starglitterAwarded
-                });
-            }
-            profile.pity5 = fiveStar ? 0 : profile.pity5 + 1;
+        const pulls = selected.map(character => ({
+            ...character,
+            duplicate: false,
+            copies: 1
+        }));
+        for (const character of selected) {
+            profile.characters[character.id] = {
+                copies: 1,
+                level: 1,
+                xp: 0
+            };
         }
-
         profile.primogems -= cost;
-        profile.wishes += count;
+        profile.wishes += selected.length;
         state.users[normalized] = profile;
         return {
             ok: true,
@@ -236,6 +224,10 @@ export async function getGenshinCharacter(userJid, query) {
     });
 }
 
+function findGenshinCharacterById(id) {
+    return GENSHIN_CHARACTERS.find(character => character.id === id) || null;
+}
+
 export async function setGenshinTeamMember(userJid, query, slot = 1) {
     const normalized = normalizeGenshinUserJid(userJid);
     if (!normalized) return { ok: false, reason: "invalid_user" };
@@ -259,10 +251,6 @@ export async function setGenshinTeamMember(userJid, query, slot = 1) {
             team: profile.team.map(id => id ? findGenshinCharacterById(id)?.name || null : null)
         };
     }, { shouldPersist: result => result?.ok === true });
-}
-
-function findGenshinCharacterById(id) {
-    return GENSHIN_CHARACTERS.find(character => character.id === id) || null;
 }
 
 export async function getGenshinTeam(userJid) {
@@ -314,7 +302,7 @@ export async function trainGenshinCharacter(userJid, query) {
             return { ok: false, reason: "insufficient_mora", profile: cloneProfile(profile) };
         }
         profile.mora -= GENSHIN_TRAINING_COST_MORA;
-        const updated = awardGenshinCharacterXp(profile, character.id, GENSHIN_TRAINING_XP);
+        awardGenshinCharacterXp(profile, character.id, GENSHIN_TRAINING_XP);
         return {
             ok: true,
             spentMora: GENSHIN_TRAINING_COST_MORA,
