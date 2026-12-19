@@ -262,8 +262,8 @@ test("single and batch recruitment commands use the exact selected names", async
         "Valeriy;Alyosha;Prune;Illuga;Jahoda;Aino;Dahlia;Ifa;Iansan;Lan", "Yan"
     ]);
     assert.match(sent.at(-1).message.text, /RECRUTAMENTO DE DEZ/);
-    assert.equal((await service.getGenshinProfile("30002@s.whatsapp.net")).wishes, 11);
-    assert.equal((await service.getGenshinProfile("30002@s.whatsapp.net")).primogems, 0);
+    assert.equal((await service.getGenshinProfile("30003@s.whatsapp.net")).wishes, 10);
+    assert.equal((await service.getGenshinProfile("30003@s.whatsapp.net")).primogems, 0);
 });
 
 test.after(async () => {
