@@ -1,28 +1,42 @@
+const slug = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const rows = (names, high = new Set(), mid = new Set()) => names.map((name, i) => {
+  const rarity = high.has(name) ? "Legendary" : mid.has(name) ? "Epic" : "Rare";
+  return { id: slug(name), name, rarity, hp: 110 + (i % 9) * 5, atk: 18 + (i % 11) * 2, def: 10 + (i % 7) * 2, skill: "Técnica especial: " + name };
+});
+
+const zzzNames = [
+  "Robin","Sunbringer","Severian Lowell","Phoenix Reffaella","Roxy Ifrita Pryce","Claret Flint","Sigrid de L'Azur","Remielle Dan","Norma Hollowell","Pyrois","Velina Airgid","Starlight - Billy Kid","Promeia","Cissia","Nangong Yu","Aria","Sunna","Ye Shunguang","Zhao","Banyue","Dialyn","Yidhari Murphy","Komano Manato","Lucia Elowen","Orphie Magnusson & Magus","Seed","Alice Thymefield","Ukinami Yuzuha","Ju Fufu","Pan Yinhu","Yixuan","Hugo Vlad","Vivian Banshee","Trigger","Pulchra Fellini","Soldier 0 - Anby","Evelyn Chevalier","Astra Yao","Asaba Harumasa","Hoshimi Miyabi","Lighter","Tsukishiro Yanagi","Burnice White","Caesar King","Jane Doe","Seth Lowell","Qingyi","Zhu Yuan","Alexandrina Sebastiane","Anby Demara","Anton Ivanov","Ben Bigger","Billy Kid","Corin Wickes","Ellen Joe","Grace Howard","Koleda Belobog","Luciana de Montefio","Nekomiya Mana","Nicole Demara","Piper Wheel","Soldier 11","Soukaku","Von Lycaon"
+];
+const zzzS = new Set(zzzNames.filter(n => !["Komano Manato","Pulchra Fellini","Seth Lowell","Anby Demara","Anton Ivanov","Ben Bigger","Billy Kid","Corin Wickes","Luciana de Montefio","Nicole Demara","Piper Wheel","Soukaku"].includes(n)));
+const genshinFive = [
+  "Albedo","Alhaitham","Aloy","Anemo Traveler","Arataki Itto","Arlecchino","Baizhu","Chasca","Childe","Chiori","Citlali","Clorinde","Columbina","Cyno","Dehya","Dendro Traveler","Diluc","Durin","Electro Traveler","Emilie","Escoffier","Eula","Flins","Furina","Ganyu","Geo Traveler","Hu Tao","Hydro Traveler","Ineffa","Jean","Kaedehara Kazuha","Kamisato Ayaka","Kamisato Ayato","Keqing","Kinich","Klee","Lauma","Linnea","Lohen","Lyney","Mavuika","Mizuki","Mona","Mualani","Nefer","Neuvillette","Nilou","Qiqi","Raiden Shogun","Sangonomiya Kokomi","Shenhe","Tartaglia","Tighnari","Varesa","Varka","Venti","Wanderer","Wriothesley","Xianyun","Xiao","Yae Miko","Yoimiya","Zhongli","Vesna","Vodyanitsa","Zibai","Mitya","Valeriy"
+];
+const genshinFour = [
+  "Aino","Aloy","Amber","Barbara","Beidou","Bennett","Candace","Charlotte","Chevreuse","Chongyun","Collei","Dahlia","Diona","Dori","Faruzan","Fischl","Freminet","Gaming","Gorou","Iansan","Ifa","Illuga","Jahoda","Kaeya","Kachina","Kaveh","Kirara","Kujou Sara","Kuki Shinobu","Lan Yan","Layla","Lisa","Lynette","Mika","Ningguang","Noelle","Ororon","Prune","Razor","Rosaria","Sayu","Sethos","Shikanoin Heizou","Sucrose","Thoma","Xiangling","Xingqiu","Xinyan","Yanfei","Yaoyao","Yun Jin","Alyosha","Valeriy"
+];
+const tofSSR = [
+  "Agleia","Alyss","Anka","Annabella","Antoria","Aster","Asuka","Asurada","Bai Yuekui","Berry","Brevey","Carrot","Claudia","Claudia: Eye of the Storm","Cobalt-B","Cocoritter","Crow","Fei Se","Fenrir","Fiona","Frigg","Gnonno","Helene","Hipper","Huang","Huma","Icarus","Ji Yu","KING","Lan","Lechesis","Lin","Ling Han","Liu Huo","Lyncis","Mark","Meryl","Meryl: Ironheart","Ming Jing","Molinia","Nan Yin","Nanto","Nemesis","Nola","Plotti","Grey Fox","Rei Ayanami","Voidbreaker Nemesis","Roslyn","Rubilia","Ruby","Saki Fuwa","Samir","Shiro","Tian Lang","Tsubasa","Umi","Yan Miao","Yanuo","Yu Lan","Zero","Meryl: Heart of Iron","Nêmesis: Rompevazio"
+];
+const tofSR = ["Bai Ling","Echo","Ene","Hilda","Pepper"];
+const zzz = rows(zzzNames, zzzS);
+const genshin = rows([...new Set([...genshinFive, ...genshinFour])], new Set(genshinFive));
+const tof = rows([...tofSSR, ...tofSR], new Set(tofSSR));
 export const WORLDS = Object.freeze({
-  zzz: { name: "Zenless Zone Zero", short: "ZZZ", currency: "Policromos", characters: [
-    ["anby","Anby Demara","Common",105,18,12,"Trovão Relâmpago"],["billy","Billy Kid","Common",100,21,9,"Rajada Estilosa"],["nicole","Nicole Demara","Common",110,16,15,"Bolsa Gravitacional"],["corin","Corin Wickes","Rare",125,24,13,"Cortadora Frenética"],["ben","Ben Bigger","Rare",155,17,25,"Muralha de Aço"],["anton","Anton Ivanov","Rare",130,26,12,"Broca Elétrica"],["koleda","Koleda Belobog","Epic",155,30,20,"Impacto Explosivo"],["grace","Grace Howard","Epic",135,34,15,"Sobrecarga"],["lycaon","Von Lycaon","Epic",150,31,22,"Chute Congelante"],["rina","Alexandrina Sebastiane","Epic",140,32,19,"Marionetes Etéreas"],["ellen","Ellen Joe","Legendary",175,43,25,"Tesoura Glacial"],["soldier11","Soldier 11","Legendary",180,42,26,"Fogo Supressor"],["zhuyuan","Zhu Yuan","Legendary",165,46,22,"Disparo Éter"],["miyabi","Hoshimi Miyabi","Mythic",195,54,29,"Lâmina da Geada"]],
-  },
-  genshin: { name: "Genshin Impact", short: "GI", currency: "Primogemas", characters: [
-    ["amber","Amber","Common",100,18,10,"Chuva de Flechas"],["kaeya","Kaeya","Common",110,19,11,"Valsa Gelada"],["lisa","Lisa","Common",100,21,9,"Rosa Elétrica"],["barbara","Barbara","Rare",135,15,22,"Milagre Brilhante"],["xiangling","Xiangling","Rare",125,25,14,"Pyronado"],["noelle","Noelle","Rare",150,19,24,"Grande Varredura"],["razor","Razor","Epic",145,32,17,"Dente Relâmpago"],["xingqiu","Xingqiu","Epic",140,30,20,"Espadas da Chuva"],["sucrose","Sucrose","Epic",130,33,17,"Criação Proibida"],["bennett","Bennett","Epic",145,29,21,"Viagem Fantástica"],["diluc","Diluc","Legendary",175,43,25,"Alvorecer"],["keqing","Keqing","Legendary",165,46,22,"Espada Estelar"],["zhongli","Zhongli","Legendary",205,34,38,"Planeta Befall"],["raiden","Raiden Shogun","Legendary",175,48,27,"Arte Secreta: Musou Shinsetsu"],["nahida","Nahida","Mythic",185,53,31,"Esquemas da Ilusão"],["furina","Furina","Mythic",180,51,32,"Deixe que o Povo se Regozije"]],
-  },
-  tof: { name: "Tower of Fantasy", short: "ToF", currency: "Núcleos de Ouro", characters: [
-    ["echo","Echo","Common",105,19,10,"Lança Trovejante"],["ene","Ene","Common",120,17,14,"Martelo Furioso"],["pepper","Pepper","Common",110,16,16,"Suporte Médico"],["bai ling","Bai Ling","Rare",125,25,13,"Chuva de Flechas"],["hilda","Hilda","Rare",130,24,14,"Metralhadora"],["shiro","Shiro","Epic",145,32,18,"Canhão de Conchas"],["king","King","Epic",150,34,18,"Foice Flamejante"],["zero","Zero","Epic",140,29,22,"Cubo Negador"],["cocoritter","Cocoritter","Epic",155,26,24,"Bênção da Neve"],["crow","Crow","Epic",135,37,15,"Lâminas Giratórias"],["nemesis","Nemesis","Legendary",175,44,25,"Raios da Redenção"],["samir","Samir","Legendary",165,48,21,"Dupla EM"],["frigg","Frigg","Legendary",180,45,27,"Domínio da Geada"],["ruby","Ruby","Legendary",170,47,23,"Chama Explosiva"],["fenrir","Fenrir","Mythic",190,54,29,"Grito do Lobo"]],
-  }
+  zzz: { name: "Zenless Zone Zero", short: "ZZZ", currency: "Moedas", characters: zzz },
+  genshin: { name: "Genshin Impact", short: "GI", currency: "Moedas", characters: genshin },
+  tof: { name: "Tower of Fantasy", short: "ToF", currency: "Moedas", characters: tof }
 });
 export const RARITIES = Object.freeze([
-  { name:"Common", weight:55, label:"Comum", shards:5 },
-  { name:"Rare", weight:25, label:"Raro", shards:10 },
-  { name:"Epic", weight:13, label:"Épico", shards:20 },
-  { name:"Legendary", weight:6, label:"Lendário", shards:50 },
-  { name:"Mythic", weight:1, label:"Mítico", shards:100 }
+  { name: "Common", label: "Comum", price: 100 },
+  { name: "Rare", label: "Raro", price: 200 },
+  { name: "Epic", label: "Épico", price: 350 },
+  { name: "Legendary", label: "Lendário", price: 600 },
+  { name: "Mythic", label: "Mítico", price: 900 }
 ]);
 export function getWorld(id) { return WORLDS[String(id || "").toLowerCase()] || null; }
-export function getCharacters(world) {
-  const w = getWorld(world);
-  return w ? w.characters.map(([id,name,rarity,hp,atk,def,skill]) => ({ id,name,rarity,hp,atk,def,skill,world })) : [];
-}
+export function getCharacters(world) { return getWorld(world)?.characters || []; }
 export function findCharacter(world, query) {
   if (typeof query !== "string" || !query.trim()) return null;
-  const n = query.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
-  return getCharacters(world).find(c => [c.id,c.name].some(v => v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase() === n)) || null;
+  const normalized = slug(query);
+  return getCharacters(world).find(c => c.id === normalized || slug(c.name) === normalized) || null;
 }
