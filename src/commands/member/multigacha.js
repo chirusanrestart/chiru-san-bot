@@ -4,7 +4,7 @@ import { getProfile, unlockCharacter, daily, collection, character, equip, train
 const emoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
 const money = n => Math.max(0, Number(n) || 0).toLocaleString("pt-BR");
 async function actor(msg, sock) {
-  const k = msg?.key || {}, list = [k.participantAlt, k.participant, msg?.participant].map(normalizeUserJid).filter(Boolean);
+  const k = msg?.key || {}, list = [k.participantAlt, k.participant, msg?.participant, k.remoteJid].map(normalizeUserJid).filter(Boolean);
   const phone = list.find(x => x.endsWith("@s.whatsapp.net"));
   if (phone) return phone;
   for (const lid of list.filter(x => x.endsWith("@lid"))) {
