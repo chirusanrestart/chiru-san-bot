@@ -5,7 +5,9 @@ on:
     branches: [main, feature/multiverse-gachas]
     paths:
       - "src/services/multigacha*.js"
+      - "src/services/characterSellEconomy.js"
       - "src/commands/member/multigacha.js"
+      - "src/commands/member/vender.js"
       - "src/commands/member/zzz.js"
       - "src/commands/member/genshin.js"
       - "src/commands/member/tof.js"
@@ -38,6 +40,7 @@ jobs:
           node-version: 24
       - name: Check RPG JavaScript syntax
         run: |
+          node --check src/services/characterSellEconomy.js
           node --check src/services/multigachaCatalog.js
           node --check src/services/multigachaService.js
           node --check src/commands/member/multigacha.js
