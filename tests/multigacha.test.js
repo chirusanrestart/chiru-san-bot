@@ -77,7 +77,7 @@ test("comando ZZZ vender remove o personagem e atualiza o saldo", async () => {
   const command = (await import("../src/commands/member/zzz.js")).default;
   const sent = [];
   const sock = { sendMessage: async (...args) => { sent.push(args); } };
-  const msg = { key: { remoteJid: "4444@s.whatsapp.net" }, message: {} };
+  const msg = { key: { remoteJid: user }, message: {} };
 
   await command.execute(sock, msg, ["vender", "Anby", "Demara"]);
 
