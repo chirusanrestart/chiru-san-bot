@@ -2,9 +2,10 @@ import {
     GACHA_COST_SINGLE, GACHA_COST_TEN, GACHA_DAILY_REWARD,
     claimGachaDaily, equipGachaCharacter, findGachaCharacter, getGachaCharacter,
     getGachaCollection, getGachaLeaderboard, getGachaProfile, normalizeUserJid,
-    summonGacha, trainGachaCharacter
+    sellGachaCharacter, summonGacha, trainGachaCharacter
 } from "../../services/gachaService.js";
 import { GACHA_CHARACTERS, GACHA_RARITIES } from "../../services/gachaCatalog.js";
+import { parseSellArguments } from "../../services/characterSellEconomy.js";
 import {
     createGachaChallenge, getGachaBattle, performGachaBattleAction, respondGachaChallenge
 } from "../../services/gachaBattle.js";
@@ -16,6 +17,10 @@ const reasonText = {
     insufficient_coins: "Você não tem moedas suficientes.",
     unknown_character: "Não encontrei esse personagem no catálogo.",
     not_owned: "Esse personagem ainda não está na sua coleção.",
+    equipped: "Esse é seu personagem equipado. Equipe outro antes de vender a última cópia.",
+    insufficient_count: "Você não possui tantas cópias desse personagem.",
+    invalid_quantity: "A quantidade precisa ser um número inteiro positivo.",
+    invalid_value: "Não consegui calcular um valor seguro para essa venda.",
     insufficient_shards: "Você precisa de mais fragmentos para treinar.",
     max_level: "Esse personagem já chegou ao nível 50.",
     cooldown: "Seu diário ainda está recarregando.",
@@ -85,6 +90,7 @@ async function menu(sock, jid, msg, user) {
         `🎰 .invocar (${GACHA_COST_SINGLE}) · .invocar10 (${GACHA_COST_TEN})`,
         "📖 .colecao [página] · .ficha NOME · .equipar NOME",
         "🎒 .inventario · .diario · .treinar [NOME] · .rankgacha",
+        "💰 .vender NOME [quantidade]",
         "⚔️ .batalha @pessoa · aceitar · recusar · atacar · habilidade · defender · status · fugir",
         "ℹ️ .gachainfo"
     ].join("\n"));
@@ -145,6 +151,30 @@ async function sheet(sock, jid, msg, user, args) {
         `❤️ HP: ${c.hp} · ⚔️ ATK: ${c.atk} · 🛡️ DEF: ${c.def}`,
         `✨ Habilidade: *${c.skill}*`, c.skillDescription, "", owned
     ].join("\n"));
+}
+
+async function sellCharacter(sock, jid, msg, user, args) {
+    const parsed = parseSellArguments(args, findGachaCharacter);
+    if (!parsed.query || !findGachaCharacter(parsed.query)) {
+        return send(sock, jid, msg, "💰 Use .vender NOME [quantidade]. Veja sua coleção com .colecao.");
+    }
+
+    const result = await sellGachaCharacter(user, parsed.query, parsed.quantity);
+    if (!result.ok) {
+        if (result.reason === "insufficient_count") {
+            return send(sock, jid, msg, `❌ Você possui apenas ${result.available} cópia(s) desse personagem.`);
+        }
+        return send(sock, jid, msg, failed(result));
+    }
+
+    return send(sock, jid, msg, [
+        `💰 *${result.character.name} vendido!*`,
+        `⭐ Nível: ${result.character.level} · Quantidade: ${result.quantity}`,
+        `🪙 Valor por cópia: ${coins(result.pricePerUnit)} moedas`,
+        `💵 Total recebido: *+${coins(result.totalPrice)} moedas*`,
+        `📚 Cópias restantes: ${result.remainingCount}`,
+        `💰 Saldo: *${coins(result.profile.coins)} moedas*`
+    ].join("\\n"));
 }
 
 async function inventory(sock, jid, msg, user) {
@@ -261,6 +291,7 @@ export function createGachaCommand(name, action, description) {
                             ? `⚔️ *${result.character.name}* equipado! HP ${result.character.hp} · ATK ${result.character.atk} · DEF ${result.character.def}`
                             : failed(result));
                     }
+                    case "sell": return await sellCharacter(sock, jid, msg, user, args);
                     case "inventory": return await inventory(sock, jid, msg, user);
                     case "daily": return await daily(sock, jid, msg, user);
                     case "train": return await train(sock, jid, msg, user, args);
