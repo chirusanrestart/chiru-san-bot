@@ -1,0 +1,29 @@
+name: Genshin RPG tests
+
+on:
+  push:
+    branches: [main, feat/genshin-gacha-7-3]
+    paths:
+      - "src/services/genshinGacha*.js"
+      - "src/commands/member/gen*.js"
+      - "tests/genshinGacha.test.js"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/genshin-gacha.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Genshin RPG unit and command tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run Genshin RPG tests
+        run: npm run test:genshin
