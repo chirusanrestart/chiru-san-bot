@@ -2,37 +2,38 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const roots = ["src", "tests", "scripts"];
+const ignoredDirectories = new Set([".git", "node_modules"]);
+const supportedExtensions = new Set([".js", ".mjs", ".cjs"]);
 const files = [];
 
 async function collect(directory) {
-    let entries;
-    try {
-        entries = await fs.readdir(directory, { withFileTypes: true });
-    } catch (error) {
-        if (error.code === "ENOENT") return;
-        throw error;
-    }
+    const entries = await fs.readdir(directory, { withFileTypes: true });
 
     for (const entry of entries) {
         const fullPath = path.join(directory, entry.name);
+
         if (entry.isDirectory()) {
-            if (entry.name === "node_modules") continue;
-            await collect(fullPath);
-        } else if (entry.isFile() && entry.name.endsWith(".js")) {
+            if (!ignoredDirectories.has(entry.name)) {
+                await collect(fullPath);
+            }
+            continue;
+        }
+
+        if (entry.isFile() && supportedExtensions.has(path.extname(entry.name))) {
             files.push(fullPath);
         }
     }
 }
 
-for (const root of roots) {
-    await collect(root);
-}
+await collect(".");
 
+const sortedFiles = files.sort();
 let failures = 0;
-for (const file of files.sort()) {
+
+for (const file of sortedFiles) {
     const result = spawnSync(process.execPath, ["--check", file], {
-        encoding: "utf8"
+        encoding: "utf8",
+        maxBuffer: 1024 * 1024
     });
 
     if (result.error || result.status !== 0) {
@@ -45,8 +46,8 @@ for (const file of files.sort()) {
 }
 
 if (failures > 0) {
-    console.error(`\n❌ ${failures} arquivo(s) com erro de sintaxe.`);
+    console.error(`\n❌ ${failures} de ${sortedFiles.length} arquivo(s) com erro de sintaxe.`);
     process.exitCode = 1;
 } else {
-    console.log(`✅ Sintaxe válida em ${files.length} arquivo(s) JavaScript.`);
+    console.log(`✅ Sintaxe válida em todos os ${sortedFiles.length} arquivo(s) JavaScript/ESM/CommonJS encontrados.`);
 }
