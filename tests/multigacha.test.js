@@ -49,6 +49,42 @@ test("desbloqueio é garantido, custa valor fixo e impede duplicatas", async () 
   assert.equal((await service.getProfile("genshin", user)).profile.coins, 100);
 });
 
+test("venda paga pelo personagem e impede vender a última cópia equipada", async () => {
+  const user = "1212@s.whatsapp.net";
+  await service.unlockCharacter("genshin", user, "Amber");
+  const before = (await service.getProfile("genshin", user)).profile;
+  const sold = await service.sellCharacter("genshin", user, "Amber");
+
+  assert.equal(sold.ok, true);
+  assert.equal(sold.quantity, 1);
+  assert.ok(sold.pricePerUnit > 0);
+  assert.equal(sold.remainingCount, 0);
+  assert.ok(sold.profile.coins > before.coins);
+  assert.equal((await service.collection("genshin", user)).length, 0);
+
+  const equippedUser = "1313@s.whatsapp.net";
+  await service.unlockCharacter("tof", equippedUser, "Echo");
+  await service.equip("tof", equippedUser, "Echo");
+  const blocked = await service.sellCharacter("tof", equippedUser, "Echo");
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "equipped");
+  assert.equal((await service.collection("tof", equippedUser)).length, 1);
+});
+
+test("comando ZZZ vender remove o personagem e atualiza o saldo", async () => {
+  const user = "1414@s.whatsapp.net";
+  await service.unlockCharacter("zzz", user, "Anby Demara");
+  const command = (await import("../src/commands/member/zzz.js")).default;
+  const sent = [];
+  const sock = { sendMessage: async (...args) => { sent.push(args); } };
+  const msg = { key: { remoteJid: "4444@s.whatsapp.net" }, message: {} };
+
+  await command.execute(sock, msg, ["vender", "Anby", "Demara"]);
+
+  assert.match(sent.at(-1)[1].text, /Anby Demara vendido/);
+  assert.equal((await service.collection("zzz", user)).length, 0);
+});
+
 test("diário, fragmentos, equipamento e treinamento funcionam", async () => {
   const user = "7777@s.whatsapp.net";
   await service.unlockCharacter("tof", user, "Echo");
