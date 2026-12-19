@@ -134,9 +134,11 @@ export async function runGenshinBattle(userJid, options = {}) {
 
         const won = enemy.hp <= 0;
         const rewards = {
+            primogems: won ? 40 : 10,
             mora: won ? 1200 : 300,
             xp: won ? 100 : 25
         };
+        snapshot.primogems += rewards.primogems;
         snapshot.mora += rewards.mora;
         if (won) snapshot.wins++;
         else snapshot.losses++;
@@ -145,8 +147,8 @@ export async function runGenshinBattle(userJid, options = {}) {
         }
         state.users[normalized] = snapshot;
         log.push(won
-            ? `🏆 Vitória! +${rewards.mora} Mora e +${rewards.xp} XP para cada personagem da equipe.`
-            : `💫 A equipe recuou. +${rewards.mora} Mora e +${rewards.xp} XP para cada personagem.`);
+            ? `🏆 Vitória! +${rewards.primogems} Primogemas, +${rewards.mora} Mora e +${rewards.xp} XP para cada personagem da equipe.`
+            : `💫 A equipe recuou. +${rewards.primogems} Primogemas, +${rewards.mora} Mora e +${rewards.xp} XP para cada personagem.`);
 
         return {
             ok: true,
