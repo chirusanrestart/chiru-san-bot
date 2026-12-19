@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-multirpg-"));
+process.env.MULTIGACHA_DATA_FILE = path.join(tmp, "multi.json");
+const catalog = await import("../src/services/multigachaCatalog.js");
+const service = await import("../src/services/multigachaService.js");
+
+test("catálogos têm IDs únicos e personagens em cada universo", () => {
+  for (const id of ["zzz", "genshin", "tof"]) {
+    const all = catalog.getCharacters(id);
+    assert.ok(catalog.getWorld(id));
+    assert.ok(all.length >= 40);
+    assert.equal(new Set(all.map(c => c.id)).size, all.length);
+  }
+  assert.ok(catalog.getCharacters("zzz").length >= 60);
+  assert.ok(catalog.getCharacters("genshin").length >= 90);
+  assert.equal(catalog.getCharacters("zzz").length, 64);
+  assert.equal(catalog.getCharacters("genshin").length, 133);
+  assert.equal(catalog.getCharacters("tof").length, 79);
+  for (const [world, names] of Object.entries({ genshin: ["Yelan", "Nahida", "Sigewinne", "Navia", "Xilonen", "Odette", "Sandrone", "Nicole", "Skirk", "Wonderland Manekin", "Tsaritsa", "Danica"], tof: ["Gefion", "Harly Painter", "Harmopheus", "Lana", "Lyra", "Mimi", "Salidy", "Skull", "Veronika", "Wrenna", "Zoey"] })) {
+    for (const name of names) assert.ok(catalog.findCharacter(world, name), `${world}: ${name}`);
+  }
+});
+
+test("perfis, moedas e coleções são independentes por universo", async () => {
+  const user = "5555:4@s.whatsapp.net";
+  assert.equal((await service.getProfile("zzz", user)).profile.coins, 300);
+  assert.equal((await service.getProfile("genshin", user)).profile.coins, 300);
+  const unlocked = await service.unlockCharacter("zzz", user, "Anby Demara");
+  assert.equal(unlocked.ok, true);
+  assert.equal((await service.getProfile("zzz", user)).profile.coins, 100);
+  assert.equal((await service.getProfile("genshin", user)).profile.coins, 300);
+  assert.equal((await service.collection("zzz", user)).length, 1);
+  assert.equal((await service.collection("genshin", user)).length, 0);
+});
+
+test("desbloqueio é garantido, custa valor fixo e impede duplicatas", async () => {
+  const user = "6666@s.whatsapp.net";
+  const first = await service.unlockCharacter("genshin", user, "Amber");
+  assert.equal(first.ok, true);
+  assert.equal(first.price, 200);
+  const duplicate = await service.unlockCharacter("genshin", user, "Amber");
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.reason, "owned");
+  assert.equal((await service.getProfile("genshin", user)).profile.coins, 100);
+});
+
+test("diário, fragmentos, equipamento e treinamento funcionam", async () => {
+  const user = "7777@s.whatsapp.net";
+  await service.unlockCharacter("tof", user, "Echo");
+  const daily = await service.daily("tof", user, 1000);
+  assert.equal(daily.reward, 250);
+  assert.equal(daily.shards, 10);
+  assert.equal((await service.equip("tof", user, "Echo")).ok, true);
+  const trained = await service.train("tof", user, "Echo");
+  assert.equal(trained.ok, true);
+  assert.equal(trained.character.level, 2);
+});
+
+test("batalha exige personagens equipados e respeita turno", async () => {
+  const a = "8888@s.whatsapp.net", b = "9999@s.whatsapp.net", group = "123@g.us";
+  for (const user of [a, b]) {
+    await service.unlockCharacter("genshin", user, "Amber");
+    await service.equip("genshin", user, "Amber");
+  }
+  assert.equal((await service.createChallenge("genshin", group, a, b)).ok, true);
+  const started = await service.respondChallenge("genshin", group, b, true);
+  assert.equal(started.ok, true);
+  assert.equal((await service.battleAction("genshin", group, b, "atacar")).reason, "turn");
+  const hit = await service.battleAction("genshin", group, a, "atacar");
+  assert.equal(hit.ok, true);
+  assert.equal(hit.battle.turn, b);
+});
+
+test("comandos resolvem o remetente em conversa privada", async () => {
+  const command = (await import("../src/commands/member/zzz.js")).default;
+  const sent = [];
+  const sock = { sendMessage: async (...args) => { sent.push(args); } };
+  const msg = { key: { remoteJid: "4444@s.whatsapp.net" }, message: {} };
+  await command.execute(sock, msg, []);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /ZENLESS ZONE ZERO/);
+});
+
+test("comandos públicos são distintos e detectáveis", async () => {
+  const commands = await Promise.all(["zzz", "genshin", "tof"].map(x => import("../src/commands/member/" + x + ".js")));
+  assert.deepEqual(commands.map(x => x.default.name), ["zzz", "genshin", "tof"]);
+});
+
+test.after(async () => {
+  await service.flush();
+  await fs.rm(tmp, { recursive: true, force: true });
+});

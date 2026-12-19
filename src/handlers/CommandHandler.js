@@ -120,8 +120,8 @@ export default class CommandHandler {
             }
 
             for (const file of files) {
-                // playlist.js é o núcleo interno usado por .playlist3/.playlist4, não um comando público.
-                if (folder === "member" && file === "playlist.js") continue;
+                // Módulos internos usados por outros comandos, não comandos públicos.
+                if (folder === "member" && ["playlist.js", "multigacha.js"].includes(file)) continue;
 
                 const command = await import(
                     pathToFileURL(path.join(dir, file)).href
