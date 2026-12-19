@@ -78,6 +78,10 @@ test("vender command credits coins and sells the requested duplicate quantity", 
     const before = await service.getGachaProfile(user);
 
     await modules[12].default.execute(sock, message({ participant: user, text: ".vender Froggit 2" }), ["Froggit", "2"]);
+    assert.match(sock.sent.at(-1).content.text, /CONFIRMAR VENDA/);
+    assert.equal((await service.getGachaCollection(user)).totalOwned, 1);
+
+    await modules[12].default.execute(sock, message({ participant: user, text: ".vender confirmar" }), ["confirmar"]);
 
     const after = await service.getGachaProfile(user);
     const collection = await service.getGachaCollection(user);
