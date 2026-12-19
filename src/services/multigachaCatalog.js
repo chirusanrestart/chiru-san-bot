@@ -1,33 +1,20 @@
-const makeRoster = (rows, world) => rows.map(([name, rank], index) => {
-  const slug = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
-  const rarity = rank === "S" ? (index % 7 === 0 ? "Mythic" : "Legendary")
-    : rank === "A" ? (index % 4 === 0 ? "Common" : index % 4 === 1 ? "Rare" : index % 4 === 2 ? "Common" : "Epic")
-    : rank === "SSR" ? (index % 6 === 0 ? "Mythic" : "Legendary")
-    : (index % 3 === 0 ? "Common" : "Rare");
-  const base = { Common:[95,15,8], Rare:[112,20,12], Epic:[135,27,17], Legendary:[165,37,24], Mythic:[195,45,30] }[rarity];
-  return [stableIds[name] || slug, name, rarity, base[0]+(index%5)*3, base[1]+(index%4)*2, base[2]+(index%3)*2, "Técnica especial: "+name];
-});
-const zzzRows = [
-["Anby Demara","A"],["Billy Kid","A"],["Nicole Demara","A"],["Nekomiya Mana","S"],["Soldier 11","S"],["Koleda Belobog","S"],["Grace Howard","S"],["Von Lycaon","S"],["Alexandrina Sebastiane","S"],["Ellen Joe","S"],["Zhu Yuan","S"],["Qingyi","S"],["Jane Doe","S"],["Seth Lowell","A"],["Burnice White","S"],["Caesar King","S"],["Tsukishiro Yanagi","S"],["Lighter","S"],["Hoshimi Miyabi","S"],["Asaba Harumasa","S"],["Astra Yao","S"],["Evelyn Chevalier","S"],["Hugo Vlad","S"],["Vivian Banshee","S"],["Trigger","S"],["Pulchra Fellini","A"],["Alice Thymefield","S"],["Ukinami Yuzuha","S"],["Yixuan","S"],["Ju Fufu","S"],["Pan Yinhu","A"],["Ye Shunguang","S"],["Zhao","S"],["Banyue","S"],["Dialyn","S"],["Yidhari","S"],["Komano Manato","A"],["Orphie & Magus","S"],["Seed","S"],["Aria","S"],["Sunna","S"],["Nangong Yu","S"],["Cissia","S"],["Promeia","S"],["Starlight - Billy","S"],["Pyrois","S"],["Velina","S"],["Norma","S"],["Remielle","S"],["Sigrid","S"],["Claret","S"],["Roxy Ifrita Pryce","S"],["Phoenix Reffaella","S"],["Severian Lowell","S"],["Sunbringer","S"],["Robin","S"],["Lucia","S"],["Lucy","A"],["Piper Wheel","A"],["Corin Wickes","A"],["Ben Bigger","A"],["Anton Ivanov","A"],["Soukaku","A"],["Soldier 0 - Anby","S"]
-];
-const genshinRows = [
-["Aino","A"],["Albedo","S"],["Alhaitham","S"],["Aloy","S"],["Alyosha","A"],["Amber","A"],["Anastasya","S"],["Arataki Itto","S"],["Arlecchino","S"],["Baizhu","S"],["Barbara","A"],["Beidou","A"],["Bennett","A"],["Candace","A"],["Charlotte","A"],["Chasca","S"],["Chevreuse","A"],["Chiori","S"],["Chongyun","A"],["Citlali","S"],["Clorinde","S"],["Collei","A"],["Columbina","S"],["Cyno","S"],["Dahlia","A"],["Danica","S"],["Dehya","S"],["Diluc","S"],["Diona","A"],["Dori","A"],["Durin","S"],["Emilie","S"],["Escoffier","S"],["Faruzan","A"],["Fischl","A"],["Flins","S"],["Freminet","A"],["Furina","S"],["Gaming","A"],["Ganyu","S"],["Gorou","A"],["Hu Tao","S"],["Iansan","A"],["Ifa","A"],["Illuga","A"],["Ineffa","S"],["Jahoda","A"],["Jean","S"],["Kaedehara Kazuha","S"],["Kaeya","A"],["Kamisato Ayaka","S"],["Kamisato Ayato","S"],["Kaveh","A"],["Kachina","A"],["Keqing","S"],["Kinich","S"],["Kirara","A"],["Klee","S"],["Kujou Sara","A"],["Kuki Shinobu","A"],["Layla","A"],["Lan Yan","A"],["Lauma","S"],["Lisa","A"],["Lohen","S"],["Lyney","S"],["Lynette","A"],["Mavuika","S"],["Mika","A"],["Mona","S"],["Mualani","S"],["Mitya","S"],["Nahida","S"],["Navia","S"],["Nefer","S"],["Neuvillette","S"],["Nilou","S"],["Nicole","S"],["Ningguang","A"],["Noelle","A"],["Odette","S"],["Ororon","A"],["Prune","A"],["Qiqi","S"],["Raiden Shogun","S"],["Razor","A"],["Rosaria","A"],["Sandrone","S"],["Sangonomiya Kokomi","S"],["Sayu","A"],["Sethos","A"],["Shenhe","S"],["Shikanoin Heizou","A"],["Sigewinne","S"],["Skirk","S"],["Sucrose","A"],["Tartaglia","S"],["Thoma","A"],["Tighnari","S"],["Varesa","S"],["Valeriy","A"],["Varka","S"],["Venti","S"],["Vesna","S"],["Vodyanitsa","S"],["Wanderer","S"],["Wriothesley","S"],["Xiangling","A"],["Xianyun","S"],["Xiao","S"],["Xilonen","S"],["Xingqiu","A"],["Xinyan","A"],["Yae Miko","S"],["Yanfei","A"],["Yaoyao","A"],["Yelan","S"],["Yoimiya","S"],["Yumemizuki Mizuki","S"],["Yun Jin","A"],["Zhongli","S"],["Zibai","S"],["Traveler (Anemo)","S"],["Traveler (Geo)","S"],["Traveler (Electro)","S"],["Traveler (Dendro)","S"],["Traveler (Hydro)","S"],["Traveler (Pyro)","S"],["Traveler (Cryo)","S"]
-];
-const tofRows = [
-["Bai Ling","SR"],["Echo","SR"],["Ene","SR"],["Hilda","SR"],["Pepper","SR"],["Claudia","SSR"],["Cobalt-B","SSR"],["Coco Ritter","SSR"],["Crow","SSR"],["Frigg","SSR"],["Huma","SSR"],["KING","SSR"],["Meryl","SSR"],["Nemesis","SSR"],["Samir","SSR"],["Shiro","SSR"],["Tsubasa","SSR"],["Zero","SSR"],["Ruby","SSR"],["Saki Fuwa","SSR"],["Lin","SSR"],["Fenrir","SSR"],["Umi","SSR"],["Alyss","SSR"],["Annabella","SSR"],["Tian Lang","SSR"],["Lyra","SSR"],["Marc","SSR"],["Baiyuekui","SSR"]
-];
-const stableIds = { "Anby Demara":"anby", "Billy Kid":"billy", "Nicole Demara":"nicole", "Corin Wickes":"corin", "Ben Bigger":"ben", "Anton Ivanov":"anton", "Koleda Belobog":"koleda", "Grace Howard":"grace", "Von Lycaon":"lycaon", "Alexandrina Sebastiane":"rina", "Ellen Joe":"ellen", "Soldier 11":"soldier11", "Zhu Yuan":"zhuyuan", "Hoshimi Miyabi":"miyabi", "Amber":"amber", "Kaeya":"kaeya", "Lisa":"lisa", "Barbara":"barbara", "Xiangling":"xiangling", "Noelle":"noelle", "Razor":"razor", "Xingqiu":"xingqiu", "Sucrose":"sucrose", "Bennett":"bennett", "Diluc":"diluc", "Keqing":"keqing", "Zhongli":"zhongli", "Raiden Shogun":"raiden", "Nahida":"nahida", "Furina":"furina", "Bai Ling":"bai ling", "Coco Ritter":"cocoritter" };
 export const WORLDS = Object.freeze({
-  zzz: { name:"Zenless Zone Zero", short:"ZZZ", currency:"Policromos", characters:makeRoster(zzzRows,"zzz") },
-  genshin: { name:"Genshin Impact", short:"GI", currency:"Primogemas", characters:makeRoster(genshinRows,"genshin") },
-  tof: { name:"Tower of Fantasy", short:"ToF", currency:"Núcleos de Ouro", characters:makeRoster(tofRows,"tof") }
+  zzz: { name: "Zenless Zone Zero", short: "ZZZ", currency: "Policromos", characters: [
+    ["anby","Anby Demara","Common",105,18,12,"Trovão Relâmpago"],["billy","Billy Kid","Common",100,21,9,"Rajada Estilosa"],["nicole","Nicole Demara","Common",110,16,15,"Bolsa Gravitacional"],["corin","Corin Wickes","Rare",125,24,13,"Cortadora Frenética"],["ben","Ben Bigger","Rare",155,17,25,"Muralha de Aço"],["anton","Anton Ivanov","Rare",130,26,12,"Broca Elétrica"],["koleda","Koleda Belobog","Epic",155,30,20,"Impacto Explosivo"],["grace","Grace Howard","Epic",135,34,15,"Sobrecarga"],["lycaon","Von Lycaon","Epic",150,31,22,"Chute Congelante"],["rina","Alexandrina Sebastiane","Epic",140,32,19,"Marionetes Etéreas"],["ellen","Ellen Joe","Legendary",175,43,25,"Tesoura Glacial"],["soldier11","Soldier 11","Legendary",180,42,26,"Fogo Supressor"],["zhuyuan","Zhu Yuan","Legendary",165,46,22,"Disparo Éter"],["miyabi","Hoshimi Miyabi","Mythic",195,54,29,"Lâmina da Geada"]],
+  },
+  genshin: { name: "Genshin Impact", short: "GI", currency: "Primogemas", characters: [
+    ["amber","Amber","Common",100,18,10,"Chuva de Flechas"],["kaeya","Kaeya","Common",110,19,11,"Valsa Gelada"],["lisa","Lisa","Common",100,21,9,"Rosa Elétrica"],["barbara","Barbara","Rare",135,15,22,"Milagre Brilhante"],["xiangling","Xiangling","Rare",125,25,14,"Pyronado"],["noelle","Noelle","Rare",150,19,24,"Grande Varredura"],["razor","Razor","Epic",145,32,17,"Dente Relâmpago"],["xingqiu","Xingqiu","Epic",140,30,20,"Espadas da Chuva"],["sucrose","Sucrose","Epic",130,33,17,"Criação Proibida"],["bennett","Bennett","Epic",145,29,21,"Viagem Fantástica"],["diluc","Diluc","Legendary",175,43,25,"Alvorecer"],["keqing","Keqing","Legendary",165,46,22,"Espada Estelar"],["zhongli","Zhongli","Legendary",205,34,38,"Planeta Befall"],["raiden","Raiden Shogun","Legendary",175,48,27,"Arte Secreta: Musou Shinsetsu"],["nahida","Nahida","Mythic",185,53,31,"Esquemas da Ilusão"],["furina","Furina","Mythic",180,51,32,"Deixe que o Povo se Regozije"]],
+  },
+  tof: { name: "Tower of Fantasy", short: "ToF", currency: "Núcleos de Ouro", characters: [
+    ["echo","Echo","Common",105,19,10,"Lança Trovejante"],["ene","Ene","Common",120,17,14,"Martelo Furioso"],["pepper","Pepper","Common",110,16,16,"Suporte Médico"],["bai ling","Bai Ling","Rare",125,25,13,"Chuva de Flechas"],["hilda","Hilda","Rare",130,24,14,"Metralhadora"],["shiro","Shiro","Epic",145,32,18,"Canhão de Conchas"],["king","King","Epic",150,34,18,"Foice Flamejante"],["zero","Zero","Epic",140,29,22,"Cubo Negador"],["cocoritter","Cocoritter","Epic",155,26,24,"Bênção da Neve"],["crow","Crow","Epic",135,37,15,"Lâminas Giratórias"],["nemesis","Nemesis","Legendary",175,44,25,"Raios da Redenção"],["samir","Samir","Legendary",165,48,21,"Dupla EM"],["frigg","Frigg","Legendary",180,45,27,"Domínio da Geada"],["ruby","Ruby","Legendary",170,47,23,"Chama Explosiva"],["fenrir","Fenrir","Mythic",190,54,29,"Grito do Lobo"]],
+  }
 });
 export const RARITIES = Object.freeze([
-  { name:"Common", label:"Comum", price:100 },
-  { name:"Rare", label:"Raro", price:200 },
-  { name:"Epic", label:"Épico", price:350 },
-  { name:"Legendary", label:"Lendário", price:600 },
-  { name:"Mythic", label:"Mítico", price:900 }
+  { name:"Common", weight:55, label:"Comum", shards:5 },
+  { name:"Rare", weight:25, label:"Raro", shards:10 },
+  { name:"Epic", weight:13, label:"Épico", shards:20 },
+  { name:"Legendary", weight:6, label:"Lendário", shards:50 },
+  { name:"Mythic", weight:1, label:"Mítico", shards:100 }
 ]);
 export function getWorld(id) { return WORLDS[String(id || "").toLowerCase()] || null; }
 export function getCharacters(world) {
