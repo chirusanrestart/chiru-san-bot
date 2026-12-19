@@ -2,7 +2,7 @@ name: Multiverse RPG tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/multiverse-gachas]
     paths:
       - "src/services/multigacha*.js"
       - "src/commands/member/multigacha.js"
