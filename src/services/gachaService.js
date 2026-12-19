@@ -9,6 +9,7 @@ import {
     mutateGachaState,
     readGachaState
 } from "./gachaStore.js";
+import { calculateCharacterSellPrice, normalizeSellQuantity } from "./characterSellEconomy.js";
 
 export const GACHA_COST_SINGLE = 100;
 export const GACHA_COST_TEN = 900;
@@ -183,6 +184,48 @@ export async function getGachaCharacter(userJid, query) {
         const owned = state.users[normalized]?.characters?.[character.id];
         return owned ? calculateCharacterStats(character, owned) : { ...character, owned: false };
     });
+}
+
+export async function sellGachaCharacter(userJid, query, quantity = 1) {
+    const normalized = normalizeUserJid(userJid);
+    if (!normalized) return { ok: false, reason: "invalid_user" };
+    const character = findGachaCharacter(query);
+    if (!character) return { ok: false, reason: "unknown_character" };
+    const amount = normalizeSellQuantity(quantity);
+    if (!amount) return { ok: false, reason: "invalid_quantity" };
+
+    return mutateGachaState(state => {
+        const profile = ensureGachaProfile(state, normalized);
+        const owned = profile.characters[character.id];
+        if (!owned) return { ok: false, reason: "not_owned" };
+
+        const ownedCount = Math.max(1, Math.floor(Number(owned.count) || 1));
+        if (amount > ownedCount) {
+            return { ok: false, reason: "insufficient_count", available: ownedCount };
+        }
+        if (profile.equippedId === character.id && amount >= ownedCount) {
+            return { ok: false, reason: "equipped", available: ownedCount };
+        }
+
+        const soldCharacter = calculateCharacterStats(character, owned);
+        const pricePerUnit = calculateCharacterSellPrice(character, owned);
+        const totalPrice = pricePerUnit * amount;
+        if (!Number.isSafeInteger(totalPrice)) return { ok: false, reason: "invalid_value" };
+
+        if (amount === ownedCount) delete profile.characters[character.id];
+        else profile.characters[character.id].count = ownedCount - amount;
+        profile.coins = (Number(profile.coins) || 0) + totalPrice;
+
+        return {
+            ok: true,
+            character: soldCharacter,
+            quantity: amount,
+            pricePerUnit,
+            totalPrice,
+            remainingCount: ownedCount - amount,
+            profile: cloneProfile(profile)
+        };
+    }, { shouldPersist: result => result?.ok === true });
 }
 
 export async function equipGachaCharacter(userJid, query) {
