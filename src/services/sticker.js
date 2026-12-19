@@ -68,7 +68,6 @@ function createExif(packname, author) {
         0x41, 0x57,
         0x07, 0x00,
         0x00, 0x00,
-        0x00, 0x00,
         0x16, 0x00,
         0x00, 0x00
     ]);
@@ -97,8 +96,9 @@ export async function createSticker(input, output, metadata, type = "image") {
 
         if (type === "video") {
             const info = await stat(output);
-            if (info.size > 1_000_000) {
-                throw new Error(`A figurinha animada excedeu 1 MB após adicionar os metadados (${info.size} bytes).`);
+            const maxBytes = 500 * 1024;
+            if (info.size > maxBytes) {
+                throw new Error(`A figurinha animada excedeu 500 KiB após adicionar os metadados (${info.size} bytes).`);
             }
         }
         return output;
