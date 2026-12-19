@@ -174,7 +174,7 @@ async function sellCharacter(sock, jid, msg, user, args) {
         `💵 Total recebido: *+${coins(result.totalPrice)} moedas*`,
         `📚 Cópias restantes: ${result.remainingCount}`,
         `💰 Saldo: *${coins(result.profile.coins)} moedas*`
-    ].join("\\n"));
+    ].join("\n"));
 }
 
 async function inventory(sock, jid, msg, user) {
