@@ -60,5 +60,5 @@
 - [ ] Test distinct exported command names, device-suffixed JID and LID resolution, menu, wishes, team, and battle messages.
 - [ ] Implement command formatting and argument validation.
 - [ ] Add Node 24 CI and isolated data-file ignore rules.
-- [ ] Run the existing Gacha suite and the new Genshin suite.
+- [ ] Run the JavaScript syntax check and the new Genshin suite.
 - [ ] Inspect the branch diff; do not merge to main without the user's choice.
