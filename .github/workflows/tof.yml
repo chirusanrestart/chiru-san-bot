@@ -1,0 +1,30 @@
+name: Tower of Fantasy tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/tower-of-fantasy-mode
+    paths:
+      - "src/services/towerOfFantasy*.js"
+      - "src/commands/member/tof*.js"
+      - "tests/towerOfFantasy*.test.js"
+      - "package.json"
+      - ".github/workflows/tof.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Tower of Fantasy unit and command tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run Tower of Fantasy tests
+        run: npm run test:tof
