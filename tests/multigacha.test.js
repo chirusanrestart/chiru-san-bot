@@ -80,6 +80,10 @@ test("comando ZZZ vender remove o personagem e atualiza o saldo", async () => {
   const msg = { key: { remoteJid: user }, message: {} };
 
   await command.execute(sock, msg, ["vender", "Anby", "Demara"]);
+  assert.match(sent.at(-1)[1].text, /CONFIRMAR VENDA/);
+  assert.equal((await service.collection("zzz", user)).length, 1);
+
+  await command.execute(sock, msg, ["vender", "confirmar"]);
 
   assert.match(sent.at(-1)[1].text, /Anby Demara vendido/);
   assert.equal((await service.collection("zzz", user)).length, 0);
