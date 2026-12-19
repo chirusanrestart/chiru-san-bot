@@ -26,4 +26,4 @@ jobs:
         with:
           node-version: 24
       - name: Run Genshin RPG tests
-        run: npm run test:genshin
+        run: npm run check:syntax && npm run test:gacha && npm run test:genshin
