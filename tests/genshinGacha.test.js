@@ -232,6 +232,40 @@ test("Genshin menu works with a device-suffixed WhatsApp participant", async () 
     assert.equal((await service.getGenshinProfile("30001@s.whatsapp.net")).primogems, 1600);
 });
 
+test("single and batch recruitment commands use the exact selected names", async () => {
+    const sent = [];
+    const sock = {
+        signalRepository: { lidMapping: { async getPNForLID() { return null; } } },
+        async sendMessage(jid, message, options) {
+            sent.push({ jid, message, options });
+            return { key: { id: String(sent.length) } };
+        }
+    };
+    const msg = {
+        key: { remoteJid: "120363000000000001@g.us", participant: "30002:4@s.whatsapp.net" },
+        message: { extendedTextMessage: { text: ".genwish Furina", contextInfo: { mentionedJid: [] } } }
+    };
+    await commandModules[1].default.execute(sock, msg, ["Furina"]);
+    assert.match(sent.at(-1).message.text, /Furina/);
+    assert.equal((await service.getGenshinProfile("30002@s.whatsapp.net")).primogems, 800);
+
+    const batchMsg = {
+        ...msg,
+        message: {
+            extendedTextMessage: {
+                text: ".genwish10 Valeriy;Alyosha;Prune;Illuga;Jahoda;Aino;Dahlia;Ifa;Iansan;Lan Yan",
+                contextInfo: { mentionedJid: [] }
+            }
+        }
+    };
+    await commandModules[2].default.execute(sock, batchMsg, [
+        "Valeriy;Alyosha;Prune;Illuga;Jahoda;Aino;Dahlia;Ifa;Iansan;Lan", "Yan"
+    ]);
+    assert.match(sent.at(-1).message.text, /RECRUTAMENTO DE DEZ/);
+    assert.equal((await service.getGenshinProfile("30002@s.whatsapp.net")).wishes, 11);
+    assert.equal((await service.getGenshinProfile("30002@s.whatsapp.net")).primogems, 0);
+});
+
 test.after(async () => {
     await service.flushGenshinState();
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
