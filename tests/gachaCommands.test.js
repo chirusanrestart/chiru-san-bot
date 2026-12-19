@@ -19,7 +19,8 @@ const modules = await Promise.all([
     import("../src/commands/member/treinar.js"),
     import("../src/commands/member/rankgacha.js"),
     import("../src/commands/member/gachainfo.js"),
-    import("../src/commands/member/batalha.js")
+    import("../src/commands/member/batalha.js"),
+    import("../src/commands/member/vender.js")
 ]);
 
 function socket() {
@@ -43,7 +44,7 @@ function message({ participant = "5555:17@s.whatsapp.net", text = ".gacha", ment
 
 test("all Gacha commands export distinct auto-discovered names", () => {
     const names = modules.map(item => item.default?.name);
-    assert.deepEqual(names, ["gacha", "invocar", "invocar10", "colecao", "ficha", "equipar", "inventario", "diario", "treinar", "rankgacha", "gachainfo", "batalha"]);
+    assert.deepEqual(names, ["gacha", "invocar", "invocar10", "colecao", "ficha", "equipar", "inventario", "diario", "treinar", "rankgacha", "gachainfo", "batalha", "vender"]);
     assert.equal(new Set(names).size, names.length);
 });
 
@@ -69,6 +70,22 @@ test("collection, sheet and equipment use the owned roster", async () => {
     await modules[5].default.execute(sock, msg, ["Froggit"]);
     assert.equal((await service.getGachaProfile(user)).equippedId, "froggit");
 });
+
+test("vender command credits coins and sells the requested duplicate quantity", async () => {
+    const sock = socket(), user = "1010@s.whatsapp.net";
+    await service.summonGacha(user, 1, { random: () => 0 });
+    await service.summonGacha(user, 1, { random: () => 0 });
+    const before = await service.getGachaProfile(user);
+
+    await modules[12].default.execute(sock, message({ participant: user, text: ".vender Froggit 2" }), ["Froggit", "2"]);
+
+    const after = await service.getGachaProfile(user);
+    const collection = await service.getGachaCollection(user);
+    assert.match(sock.sent.at(-1).content.text, /Froggit vendido/);
+    assert.match(sock.sent.at(-1).content.text, /Quantidade: 2/);
+    assert.equal(collection.totalOwned, 0);
+    assert.ok(after.coins > before.coins);
+  });
 
 test("battle command resolves a mentioned LID to a phone JID and accepts challenge", async () => {
     const sock = socket(), challenger = "7777@s.whatsapp.net", target = "8888@s.whatsapp.net";
