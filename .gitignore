@@ -24,3 +24,6 @@ data/group-rankings.json.*.tmp
 
 data/gacha.json
 data/gacha.json.*.tmp
+
+data/genshin-gacha.json
+data/genshin-gacha.json.*.tmp
