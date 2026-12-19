@@ -102,23 +102,24 @@ async function info(sock, jid, msg) {
         `📚 Catálogo: ${GENSHIN_CHARACTERS.length} personagens (${fiveStars} de 5★ e ${fourStars} de 4★).`,
         `🌈 Elementos: ${GENSHIN_ELEMENTS.join(", ")}.`,
         "",
-        "🎰 *Invocações*",
-        "• 4★: 94% de chance base.",
-        "• 5★: 6% de chance base.",
-        "• Garantia de 5★ na 50ª invocação consecutiva sem um.",
-        `• Uma invocação: ${GENSHIN_WISH_COST} Primogemas; dez: ${GENSHIN_WISH10_COST}.`,
+        "🧭 *Recrutamento escolhido por você*",
+        `• Personagem 4★: ${GENSHIN_FOUR_STAR_COST} Primogemas.`,
+        `• Personagem 5★: ${GENSHIN_FIVE_STAR_COST} Primogemas.`,
+        "• .genwish NOME recruta um personagem escolhido.",
+        "• .genwish10 NOME1;NOME2;...;NOME10 recruta dez diferentes.",
+        "• Cada personagem pode ser recrutado uma única vez; não há sorteio.",
         "",
         "🎁 *Progressão*",
         "• Perfil inicial: 1.600 Primogemas e 10.000 Mora.",
         `• Diário: +${GENSHIN_DAILY_PRIMOGEMS} Primogemas e +${GENSHIN_DAILY_MORA} Mora a cada 24 horas.`,
-        "• Personagens escolhidos entram diretamente na coleção, sem sorteios ou duplicatas.",
+        "• Vitórias em batalha também concedem Primogemas e Mora.",
         "• Treino custa 500 Mora e concede 100 XP. Nível máximo: 90.",
         "• Cada nível concede +35 HP, +4 ATK e +3 DEF.",
         "",
         "⚔️ *Batalha*",
         "• Use quatro personagens únicos na equipe.",
         "• Combine elementos para ativar reações.",
-        "• .genbatalha simula um combate PvE e entrega Mora/XP.",
+        "• .genbatalha simula um combate PvE e entrega recompensas.",
         "",
         "Atributos e dano foram balanceados para este minijogo, não são valores oficiais do Genshin."
     ].join("\n"));
@@ -271,7 +272,7 @@ async function battle(sock, jid, msg, user) {
         ...result.log.slice(0, 12),
         ...(result.log.length > 12 ? ["…"] : []),
         "",
-        `🎁 Recompensa: +${amount(result.rewards.mora)} Mora e +${result.rewards.xp} XP por personagem.`
+        `🎁 Recompensa: +${result.rewards.primogems} Primogemas, +${amount(result.rewards.mora)} Mora e +${result.rewards.xp} XP por personagem.`
     ].join("\n"));
 }
 
