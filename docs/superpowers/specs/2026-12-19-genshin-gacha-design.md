@@ -9,9 +9,9 @@ Players use `.genshin` for a menu, `.genwish` and `.genwish10` to recruit charac
 ## Rules
 - Include the playable character roster available by version 7.3, including the seven Traveler elemental forms as separate collection entries.
 - Character rarity is 4-star or 5-star. A new profile receives 1,600 Primogems and 10,000 Mora.
-- One wish costs 160 Primogems; ten wishes cost 1,600. Daily claim gives 80 Primogems and 1,000 Mora once every 24 hours. No real-money purchase, cash-out, paid currency or external economy.
-- A 5-star has a 6% base chance and is guaranteed on the 50th consecutive wish without one. A 4-star is otherwise awarded. The pool is character-only.
-- Duplicate copies increase constellation up to C6. Duplicates beyond C6 award Starglitter.
+- A four-star recruit costs 160 Primogems and a five-star recruit costs 800. The player chooses the exact character by name; a batch may contain up to ten different unowned characters. Daily claim gives 80 Primogems and 1,000 Mora once every 24 hours. There are no random character rolls, paid currency, real-money purchases, cash-out or external economy.
+- Recruitment is deterministic: the requested character is granted only after the full selection has been validated and the balance is sufficient. Duplicate recruitment is rejected without charging the player.
+- Characters cannot be recruited twice. Progression comes from training and PvE battles.
 - Characters begin at level 1 and cap at level 90. Each level adds 35 HP, 4 ATK, and 3 DEF. Training consumes Mora and grants XP.
 - Parties have four unique character slots. Only owned characters can be equipped.
 - PvE combat uses the party's HP/ATK/DEF and a simplified elemental reaction system. A battle is simulated in one command to keep chat interaction lightweight.
