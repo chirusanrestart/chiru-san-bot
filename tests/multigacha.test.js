@@ -71,6 +71,16 @@ test("batalha exige personagens equipados e respeita turno", async () => {
   assert.equal(hit.battle.turn, b);
 });
 
+test("comandos resolvem o remetente em conversa privada", async () => {
+  const command = (await import("../src/commands/member/zzz.js")).default;
+  const sent = [];
+  const sock = { sendMessage: async (...args) => { sent.push(args); } };
+  const msg = { key: { remoteJid: "4444@s.whatsapp.net" }, message: {} };
+  await command.execute(sock, msg, []);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /ZENLESS ZONE ZERO/);
+});
+
 test("comandos públicos são distintos e detectáveis", async () => {
   const commands = await Promise.all(["zzz", "genshin", "tof"].map(x => import("../src/commands/member/" + x + ".js")));
   assert.deepEqual(commands.map(x => x.default.name), ["zzz", "genshin", "tof"]);
