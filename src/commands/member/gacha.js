@@ -191,6 +191,9 @@ async function sellCharacter(sock, jid, msg, user, args) {
 
     const parsed = parseSellArguments(args, findGachaCharacter);
     const character = findGachaCharacter(parsed.query);
+    if (!Number.isSafeInteger(parsed.quantity) || parsed.quantity < 1) {
+        return send(sock, jid, msg, "❌ A quantidade precisa ser um número inteiro positivo.");
+    }
     if (!parsed.query || !character) {
         return send(sock, jid, msg, "💰 Use .vender NOME [quantidade]. Exemplo: .vender Froggit 2.");
     }
