@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getWorld, getCharacters, findCharacter, RARITIES } from "./multigachaCatalog.js";
+import { calculateCharacterSellPrice, normalizeSellQuantity } from "./characterSellEconomy.js";
 
 const file = path.resolve(process.env.MULTIGACHA_DATA_FILE?.trim() || "data/multigacha.json");
 const DAY = 86400000, MAX_LEVEL = 50;
@@ -128,6 +129,43 @@ export async function character(world, user, query) {
   const owned = state.users[world]?.[id]?.characters?.[c.id];
   return owned ? stats(c, owned) : { ...c, owned: false };
 }
+export async function sellCharacter(world, user, query, quantity = 1) {
+  const id = normalize(user), c = findCharacter(world, query);
+  const amount = normalizeSellQuantity(quantity);
+  if (!getWorld(world) || !id || !c) return { ok: false, reason: "unknown" };
+  if (!amount) return { ok: false, reason: "invalid_quantity" };
+
+  return mutate(s => {
+    const p = profileFor(s, world, id), owned = p.characters[c.id];
+    if (!owned) return { ok: false, reason: "not_owned", changed: false };
+
+    const ownedCount = Math.max(1, Math.floor(Number(owned.count) || 1));
+    if (amount > ownedCount) return { ok: false, reason: "insufficient_count", available: ownedCount, changed: false };
+    if (p.equipped === c.id && amount >= ownedCount) {
+      return { ok: false, reason: "equipped", available: ownedCount, changed: false };
+    }
+
+    const soldCharacter = stats(c, owned);
+    const pricePerUnit = calculateCharacterSellPrice(c, owned);
+    const totalPrice = pricePerUnit * amount;
+    if (!Number.isSafeInteger(totalPrice)) return { ok: false, reason: "invalid_value", changed: false };
+
+    if (amount === ownedCount) delete p.characters[c.id];
+    else p.characters[c.id].count = ownedCount - amount;
+    p.coins = (Number(p.coins) || 0) + totalPrice;
+
+    return {
+      ok: true,
+      character: soldCharacter,
+      quantity: amount,
+      pricePerUnit,
+      totalPrice,
+      remainingCount: ownedCount - amount,
+      profile: readProfile(s, world, id)
+    };
+  });
+}
+
 export async function equip(world, user, query) {
   const id = normalize(user), c = findCharacter(world, query);
   if (!id || !c) return { ok: false, reason: "unknown" };
