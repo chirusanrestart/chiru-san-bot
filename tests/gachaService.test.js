@@ -87,6 +87,33 @@ test("training consumes 50 coins and 10 shards and levels the character", async 
     assert.equal(trained.profile.shards, 0);
 });
 
+test("selling characters pays more at higher levels and protects the equipped final copy", async () => {
+    const user = "1008@s.whatsapp.net";
+    const lowUser = "1009@s.whatsapp.net";
+
+    await service.summonGacha(lowUser, 1, { random: () => 0 });
+    const lowSale = await service.sellGachaCharacter(lowUser, "Froggit");
+    assert.equal(lowSale.ok, true);
+
+    await service.summonGacha(user, 1, { random: () => 0 });
+    await service.summonGacha(user, 1, { random: () => 0 });
+    await service.awardGachaBattleXp(user, "froggit", 200);
+    const sale = await service.sellGachaCharacter(user, "Froggit", 1);
+
+    assert.equal(sale.ok, true);
+    assert.equal(sale.character.level, 3);
+    assert.equal(sale.quantity, 1);
+    assert.ok(sale.pricePerUnit > lowSale.pricePerUnit);
+    assert.equal(sale.remainingCount, 1);
+    assert.equal(sale.profile.characters.froggit.count, 1);
+
+    await service.equipGachaCharacter(user, "Froggit");
+    const blocked = await service.sellGachaCharacter(user, "Froggit", 1);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.reason, "equipped");
+    assert.equal((await service.getGachaProfile(user)).characters.froggit.count, 1);
+  });
+
 test("progression changes calculated stats", async () => {
     const stats = await service.getGachaCharacterStats("1005@s.whatsapp.net", "froggit");
     assert.equal(stats.level, 2);
