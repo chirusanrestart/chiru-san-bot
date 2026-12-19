@@ -10,6 +10,8 @@ on:
       - "src/commands/member/tof*.js"
       - "tests/towerOfFantasy*.test.js"
       - "package.json"
+      - "README.md"
+      - ".gitignore"
       - ".github/workflows/tof.yml"
   pull_request:
     branches: [main]
@@ -28,3 +30,7 @@ jobs:
           node-version: 24
       - name: Run Tower of Fantasy tests
         run: npm run test:tof
+      - name: Run existing Gacha regression tests
+        run: npm run test:gacha
+      - name: Check JavaScript syntax
+        run: npm run check:syntax
