@@ -134,7 +134,7 @@ O Chiru Genshin RPG é um minijogo independente de coleção e batalhas PvE. O c
 
 - `.genshin`: abre o menu e mostra os saldos.
 - `.genwish NOME`: recruta o personagem escolhido. Personagens 4★ custam 160 Primogemas e 5★ custam 800.
-- `.genwish10 NOME1;NOME2;...;NOME10`: recruta até dez personagens diferentes escolhidos pelo jogador.
+- `.genwish10 NOME1;NOME2;...;NOME10`: recruta dez personagens diferentes escolhidos pelo jogador.
 - `.gencolecao [página]`, `.genficha NOME`: consultam a coleção e a ficha.
 - `.genequipar NOME [1-4]` e `.genteam`: montam a equipe com quatro personagens diferentes.
 - `.gendiario`: resgata 80 Primogemas e 1.000 Mora a cada 24 horas.
