@@ -29,7 +29,7 @@ export default {
         const botName = await getMenuName();
 
         const commandsByCategory = Object.fromEntries(
-            MENU_CATEGORIES.map(category => [category.id, []])
+            MENU_CATEGORIES.map(category => [category.id, []]).concat([["admin", []], ["owner", []]])
         );
 
         const seenCommands = new Set();
