@@ -1,8 +1,10 @@
 import { getWorld, getCharacters, findCharacter, RARITIES } from "../../services/multigachaCatalog.js";
-import { parseSellArguments } from "../../services/characterSellEconomy.js";
+import { calculateCharacterSellPrice, parseSellArguments } from "../../services/characterSellEconomy.js";
 import { getProfile, unlockCharacter, daily, collection, character, equip, train, inventory, createChallenge, respondChallenge, battleAction, normalizeUserJid, sellCharacter } from "../../services/multigachaService.js";
 
 const emoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
+const pendingSales = new Map();
+const SALE_CONFIRMATION_TTL_MS = 60_000;
 const money = n => Math.max(0, Number(n) || 0).toLocaleString("pt-BR");
 async function actor(msg, sock) {
   const k = msg?.key || {}, list = [k.participantAlt, k.participant, msg?.participant, k.remoteJid].map(normalizeUserJid).filter(Boolean);
@@ -65,25 +67,75 @@ ${emoji[r.character.rarity]} ${RARITIES.find(x => x.name === r.character.rarity)
 Saldo: ${money(r.profile.coins)}.`);
         }
         if (action === "vender") {
+          const saleKey = worldId + ":" + user;
+          const sub = String(args[1] || "").trim().toLowerCase();
+          const pending = pendingSales.get(saleKey);
+
+          if (sub === "cancelar" || sub === "cancel") {
+            pendingSales.delete(saleKey);
+            return send(sock, jid, msg, pending
+              ? "🛑 Venda cancelada. Seu personagem continua na coleção."
+              : "Não há venda aguardando confirmação.");
+          }
+
+          if (sub === "confirmar" || sub === "confirm") {
+            if (!pending || pending.expiresAt < Date.now()) {
+              pendingSales.delete(saleKey);
+              return send(sock, jid, msg, `⏳ Não há venda pendente. Faça .${worldId} vender NOME novamente.`);
+            }
+            pendingSales.delete(saleKey);
+            const r = await sellCharacter(worldId, user, pending.query, pending.quantity);
+            if (!r.ok) {
+              if (r.reason === "equipped") return send(sock, jid, msg, "Esse é seu personagem equipado. Equipe outro antes de vender a última cópia.");
+              if (r.reason === "insufficient_count") return send(sock, jid, msg, `Você possui apenas ${r.available} cópia(s) desse personagem.`);
+              if (r.reason === "not_owned") return send(sock, jid, msg, "Você ainda não possui esse personagem.");
+              return send(sock, jid, msg, "Não consegui concluir a venda. Confira sua coleção e tente novamente.");
+            }
+            return send(sock, jid, msg, [
+              `💰 *${r.character.name} vendido!*`,
+              `⭐ Nível: ${r.character.level} · Quantidade: ${r.quantity}`,
+              `🪙 Valor por cópia: ${money(r.pricePerUnit)} moedas`,
+              `💵 Total recebido: *+${money(r.totalPrice)} moedas*`,
+              `📚 Cópias restantes: ${r.remainingCount}`,
+              `💰 Saldo: *${money(r.profile.coins)} moedas*`
+            ].join("\n"));
+          }
+
           const parsed = parseSellArguments(args.slice(1), query => findCharacter(worldId, query));
-          if (!parsed.query || !findCharacter(worldId, parsed.query)) {
+          const baseCharacter = findCharacter(worldId, parsed.query);
+          if (!parsed.query || !baseCharacter) {
             return send(sock, jid, msg, `💰 Use .${worldId} vender NOME [quantidade].`);
           }
-          const r = await sellCharacter(worldId, user, parsed.query, parsed.quantity);
-          if (!r.ok) {
-            if (r.reason === "equipped") return send(sock, jid, msg, "Esse é seu personagem equipado. Equipe outro antes de vender a última cópia.");
-            if (r.reason === "insufficient_count") return send(sock, jid, msg, `Você possui apenas ${r.available} cópia(s) desse personagem.`);
-            if (r.reason === "invalid_quantity") return send(sock, jid, msg, "A quantidade precisa ser um número inteiro positivo.");
-            if (r.reason === "not_owned") return send(sock, jid, msg, "Você ainda não possui esse personagem.");
-            return send(sock, jid, msg, "Personagem não encontrado ou venda inválida.");
+
+          const owned = await character(worldId, user, parsed.query);
+          if (!owned || owned.owned === false) return send(sock, jid, msg, "Você ainda não possui esse personagem.");
+          if (parsed.quantity > owned.count) {
+            return send(sock, jid, msg, `Você possui apenas ${owned.count} cópia(s) desse personagem.`);
           }
+          const profile = await getProfile(worldId, user);
+          if (profile.profile.equipped === baseCharacter.id && parsed.quantity >= owned.count) {
+            return send(sock, jid, msg, "Esse é seu personagem equipado. Equipe outro antes de vender a última cópia.");
+          }
+
+          const pricePerUnit = calculateCharacterSellPrice(baseCharacter, owned);
+          const totalPrice = pricePerUnit * parsed.quantity;
+          if (!Number.isSafeInteger(totalPrice)) return send(sock, jid, msg, "Não consegui calcular um valor seguro para essa venda.");
+
+          pendingSales.set(saleKey, {
+            query: parsed.query,
+            quantity: parsed.quantity,
+            expiresAt: Date.now() + SALE_CONFIRMATION_TTL_MS
+          });
+
           return send(sock, jid, msg, [
-            `💰 *${r.character.name} vendido!*`,
-            `⭐ Nível: ${r.character.level} · Quantidade: ${r.quantity}`,
-            `🪙 Valor por cópia: ${money(r.pricePerUnit)} moedas`,
-            `💵 Total recebido: *+${money(r.totalPrice)} moedas*`,
-            `📚 Cópias restantes: ${r.remainingCount}`,
-            `💰 Saldo: *${money(r.profile.coins)} moedas*`
+            "🧾 *CONFIRMAR VENDA*",
+            `Personagem: *${baseCharacter.name}* · Nv.${owned.level}`,
+            `Quantidade: ${parsed.quantity} · Restarão: ${owned.count - parsed.quantity}`,
+            `🪙 Valor por cópia: ${money(pricePerUnit)} moedas`,
+            `💵 Total a receber: *${money(totalPrice)} moedas*`,
+            "",
+            `Confirme com *.${worldId} vender confirmar* ou desista com *.${worldId} vender cancelar*.`,
+            "⏳ Esta proposta expira em 1 minuto."
           ].join("\n"));
         }
         if (action === "colecao") {
