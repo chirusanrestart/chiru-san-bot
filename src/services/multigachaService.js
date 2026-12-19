@@ -44,7 +44,11 @@ function profileFor(s, world, user) {
   return s.users[world][user] ||= { coins:300, shards:0, unlocks:0, wins:0, losses:0, dailyAt:null, characters:{}, equipped:null };
 }
 function stats(c,o) { const lv=Math.max(1,Math.min(MAX_LEVEL,Math.floor(o.level||1))), b=lv-1; return {...c,count:o.count||1,level:lv,xp:o.xp||0,hp:c.hp+3*b,atk:c.atk+2*b,def:c.def+b}; }
-export async function getProfile(world,user) {\n  if(!getWorld(world)) throw new Error("Jogo inválido");\n  const u=normalize(user); if(!u) throw new Error("Jogador inválido");\n  return mutate(s=>({profile:structuredClone(profileFor(s,world,u))}));\n}\nexport async function unlockCharacter(world,user,query) {
+export async function getProfile(world,user) {
+  if(!getWorld(world)) throw new Error("Jogo inválido");
+  const u=normalize(user); if(!u) throw new Error("Jogador inválido");
+  return mutate(s=>({profile:structuredClone(profileFor(s,world,u))}));
+}\nexport async function unlockCharacter(world,user,query) {
   const u=normalize(user), c=findCharacter(world,query);
   if(!getWorld(world)||!u||!c)return {ok:false,reason:"unknown"};
   const price=RARITIES.find(r=>r.name===c.rarity)?.price;
