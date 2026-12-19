@@ -36,7 +36,7 @@ export function parseSellArguments(args, findCharacter) {
     }
 
     const last = words.at(-1);
-    if (words.length > 1 && /^[-+]?\\d+$/.test(last)) {
+    if (words.length > 1 && /^[-+]?\d+$/.test(last)) {
         const query = words.slice(0, -1).join(" ").trim();
         if (query && typeof findCharacter === "function" && findCharacter(query)) {
             return { query, quantity: Number(last) };
