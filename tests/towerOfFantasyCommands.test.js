@@ -59,6 +59,7 @@ test("menu, information and catalog expose the ToF mode and deterministic recrui
 
     await modules[2].default.execute(sock, msg, []);
     assert.match(sock.sent.at(-1).content.text, /Fenrir/);
+    await modules[2].default.execute(sock, msg, ["2"]);
     assert.match(sock.sent.at(-1).content.text, /Nan Yin/);
 });
 
