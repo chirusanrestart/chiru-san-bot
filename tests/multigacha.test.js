@@ -18,7 +18,12 @@ test("catálogos têm IDs únicos e personagens em cada universo", () => {
   }
   assert.ok(catalog.getCharacters("zzz").length >= 60);
   assert.ok(catalog.getCharacters("genshin").length >= 90);
-  assert.ok(catalog.getCharacters("tof").length >= 60);
+  assert.equal(catalog.getCharacters("zzz").length, 64);
+  assert.equal(catalog.getCharacters("genshin").length, 133);
+  assert.equal(catalog.getCharacters("tof").length, 79);
+  for (const [world, names] of Object.entries({ genshin: ["Yelan", "Nahida", "Sigewinne", "Navia", "Xilonen", "Odette", "Sandrone", "Nicole", "Skirk", "Wonderland Manekin", "Tsaritsa", "Danica"], tof: ["Gefion", "Harly Painter", "Harmopheus", "Lana", "Lyra", "Mimi", "Salidy", "Skull", "Veronika", "Wrenna", "Zoey"] })) {
+    for (const name of names) assert.ok(catalog.findCharacter(world, name), `${world}: ${name}`);
+  }
 });
 
 test("perfis, moedas e coleções são independentes por universo", async () => {
