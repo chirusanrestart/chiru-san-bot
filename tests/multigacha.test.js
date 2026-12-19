@@ -8,7 +8,7 @@ process.env.MULTIGACHA_DATA_FILE=path.join(tmp,"multi.json");
 const catalog=await import("../src/services/multigachaCatalog.js");
 const service=await import("../src/services/multigachaService.js");
 test("three game catalogs are independent and have playable characters",()=>{
- assert.equal(catalog.getCharacters("zzz").length,64);assert.equal(catalog.getCharacters("genshin").length,130);assert.equal(catalog.getCharacters("tof").length,29);\n for(const id of ["zzz","genshin","tof"]){assert.ok(catalog.getWorld(id));const ids=catalog.getCharacters(id).map(c=>c.id);assert.equal(new Set(ids).size,ids.length,"IDs duplicados em "+id);}
+ assert.equal(catalog.getCharacters("zzz").length,64);assert.equal(catalog.getCharacters("genshin").length,130);assert.equal(catalog.getCharacters("tof").length,29);\n for(const id of ["zzz","genshin","tof"]){for(const rarity of ["Common","Rare","Epic","Legendary","Mythic"])assert.ok(catalog.getCharacters(id).some(c=>c.rarity===rarity),id+" sem "+rarity);}\n for(const id of ["zzz","genshin","tof"]){assert.ok(catalog.getWorld(id));const ids=catalog.getCharacters(id).map(c=>c.id);assert.equal(new Set(ids).size,ids.length,"IDs duplicados em "+id);}
  assert.notEqual(catalog.getCharacters("zzz")[0].id,catalog.getCharacters("genshin")[0].id);
 });
 test("each world has an independent wallet and collection",async()=>{
@@ -28,16 +28,16 @@ test("daily reward, duplicate fragments, equipment and training work",async()=>{
  const dup=await service.summon("tof",user,1,{random:()=>0});
  assert.equal(dup.pulls[0].duplicate,true);
  assert.equal(dup.profile.shards,5);
- assert.equal((await service.equip("tof",user,"Echo")).ok,true);
+ assert.equal((await service.equip("tof",user,"Bai Ling")).ok,true);
  const d=await service.daily("tof",user,1000);
  assert.equal(d.reward,250);
- const tr=await service.train("tof",user,"Echo");
+ const tr=await service.train("tof",user,"Bai Ling");
  assert.equal(tr.ok,true);
  assert.equal(tr.character.level,2);
 });
 test("battle requires equipped agents and follows turn order",async()=>{
  const a="7777@s.whatsapp.net",b="8888@s.whatsapp.net",group="123@g.us";
- for(const u of [a,b]){await service.summon("genshin",u,1,{random:()=>0});await service.equip("genshin",u,"Amber");}
+ for(const u of [a,b]){await service.summon("genshin",u,1,{random:()=>0});await service.equip("genshin",u,"Aino");}
  assert.equal((await service.createChallenge("genshin",group,a,b)).ok,true);
  const started=await service.respondChallenge("genshin",group,b,true);
  assert.equal(started.ok,true);

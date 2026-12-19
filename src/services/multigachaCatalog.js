@@ -1,9 +1,9 @@
 const makeRoster = (rows, world) => rows.map(([name, rank], index) => {
   const slug = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
   const rarity = rank === "S" ? (index % 7 === 0 ? "Mythic" : "Legendary")
-    : rank === "A" ? (index % 4 === 0 ? "Epic" : "Rare")
+    : rank === "A" ? (index % 4 === 0 ? "Common" : index % 4 === 1 ? "Rare" : index % 4 === 2 ? "Common" : "Epic")
     : rank === "SSR" ? (index % 6 === 0 ? "Mythic" : "Legendary")
-    : (index % 3 === 0 ? "Rare" : "Common");
+    : (index % 3 === 0 ? "Common" : "Rare");
   const base = { Common:[95,15,8], Rare:[112,20,12], Epic:[135,27,17], Legendary:[165,37,24], Mythic:[195,45,30] }[rarity];
   return [stableIds[name] || slug, name, rarity, base[0]+(index%5)*3, base[1]+(index%4)*2, base[2]+(index%3)*2, "Técnica especial: "+name];
 });
