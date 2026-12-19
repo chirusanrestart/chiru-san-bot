@@ -84,7 +84,7 @@ Saldo: ${money(r.profile.coins)}.`);
             `💵 Total recebido: *+${money(r.totalPrice)} moedas*`,
             `📚 Cópias restantes: ${r.remainingCount}`,
             `💰 Saldo: *${money(r.profile.coins)} moedas*`
-          ].join("\\n"));
+          ].join("\n"));
         }
         if (action === "colecao") {
           const all = await collection(worldId, user), profile = (await getProfile(worldId, user)).profile;
