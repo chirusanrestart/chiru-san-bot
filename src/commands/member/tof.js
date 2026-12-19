@@ -98,7 +98,7 @@ async function info(sock, jid, msg) {
         "🔹 *SR*: 300 créditos · 🟣 *SSR*: 1.000 créditos",
         `🎁 Conta nova começa com ${credits(TOF_STARTING_CREDITS)} créditos.`,
         `📅 .tofdiario entrega +${credits(TOF_DAILY_REWARD)} créditos a cada 24 horas.`,
-        "🧭 O recrutamento é por escolha: .tofcontratar NOME. Não há sorteio.",
+        "🧭 O recrutamento é por escolha direta, sem sorteio: .tofcontratar NOME.",
         "",
         `📈 Cada 100 XP sobe um nível. Limite: nível ${TOF_MAX_LEVEL}.`,
         "❤️ Cada nível: +4 HP · ⚔️ +2 ATK · 🛡️ +1 DEF.",
