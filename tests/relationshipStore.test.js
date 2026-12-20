@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 test("persists marriage, lover and divorce state per group", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-relations-"));
@@ -50,11 +51,24 @@ test("persists marriage, lover and divorce state per group", async () => {
             lover: null
         });
 
-        const persisted = JSON.parse(await fs.readFile(process.env.RELATIONSHIP_DATA_FILE, "utf8"));
-        assert.equal(persisted.version, 1);
-        assert.ok(persisted.groups[group]);
+        await closeDatabase();
+        await openDatabase({ path: databasePath });
+        assert.deepEqual(await store.getRelationship(group, mel), {
+            spouse: null,
+            lover: null
+        });
+        const database = new DatabaseSync(databasePath);
+        try {
+            assert.equal(database.prepare(
+                "SELECT COUNT(*) AS count FROM group_relationships"
+            ).get().count, 0);
+        } finally {
+            database.close();
+        }
+        await closeDatabase();
     } finally {
         await fs.rm(directory, { recursive: true, force: true });
         delete process.env.RELATIONSHIP_DATA_FILE;
+        delete process.env.CHIRU_DB_PATH;
     }
 });
