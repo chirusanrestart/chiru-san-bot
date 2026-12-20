@@ -24,4 +24,6 @@ jobs:
         with:
           node-version: 24
       - name: Run SQLite persistence tests
-        run: node --test tests/database*.test.js
+        run: npm run test:database
+      - name: Check JavaScript syntax
+        run: npm run check:syntax
