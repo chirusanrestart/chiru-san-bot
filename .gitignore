@@ -28,4 +28,5 @@ data/multigacha.json
 data/multigacha.json.*.tmp
 data/gacha.sqlite
 data/gacha.sqlite-shm
+data/gacha.sqlite-journal
 data/gacha.sqlite-wal
