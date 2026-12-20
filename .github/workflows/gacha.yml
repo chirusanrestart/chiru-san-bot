@@ -2,9 +2,10 @@ name: Chiru Gacha tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/sqlite-persistence]
     paths:
       - "src/services/gacha*.js"
+      - "src/database/**"
       - "src/services/characterSellEconomy.js"
       - "src/commands/member/gacha*.js"
       - "src/commands/member/vender.js"
