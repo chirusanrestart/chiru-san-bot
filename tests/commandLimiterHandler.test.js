@@ -1,3 +1,5 @@
+import { after } from "node:test";
+import { openSqliteTestDatabase } from "./helpers/openSqliteTestDatabase.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -58,6 +60,9 @@ function createMessage(text, remoteJid = groupJid) {
         }
     };
 }
+
+const sqliteTestDatabase = await openSqliteTestDatabase("chiru-command-handler-");
+after(async () => sqliteTestDatabase.close());
 
 test("blocks a registered command disabled for this group", async () => {
     const { handler, sent } = createHarness();
