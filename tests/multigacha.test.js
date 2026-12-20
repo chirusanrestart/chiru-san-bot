@@ -5,7 +5,10 @@ import os from "node:os";
 import path from "node:path";
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-multirpg-"));
-process.env.MULTIGACHA_DATA_FILE = path.join(tmp, "multi.json");
+process.env.CHIRU_DB_PATH = path.join(tmp, "chiru.sqlite");
+process.env.MULTIGACHA_DATA_FILE = path.join(tmp, "no-legacy-multirpg.json");
+const { openDatabase, closeDatabase } = await import("../src/database/client.js");
+await openDatabase({ path: process.env.CHIRU_DB_PATH });
 const catalog = await import("../src/services/multigachaCatalog.js");
 const service = await import("../src/services/multigachaService.js");
 
@@ -133,5 +136,6 @@ test("comandos públicos são distintos e detectáveis", async () => {
 
 test.after(async () => {
   await service.flush();
+  await closeDatabase();
   await fs.rm(tmp, { recursive: true, force: true });
 });
