@@ -3,6 +3,7 @@ import { importLegacyMultiRpg } from "./multirpg.js";
 import { importLegacyRelationships } from "./relationships.js";
 import { importLegacyGroupRanking } from "./groupRanking.js";
 import { importLegacyCommandLimits, importLegacyRankLimits } from "./commandLimits.js";
+import { importLegacyGroupState, importLegacyWelcomeSettings, importLegacyAutoSticker, importLegacyMenuSettings } from "./groupSettings.js";
 
 const importers = Object.freeze([
     importLegacyGacha,
@@ -10,7 +11,11 @@ const importers = Object.freeze([
     importLegacyRelationships,
     importLegacyGroupRanking,
     importLegacyCommandLimits,
-    importLegacyRankLimits
+    importLegacyRankLimits,
+    importLegacyGroupState,
+    importLegacyWelcomeSettings,
+    importLegacyAutoSticker,
+    importLegacyMenuSettings
 ]);
 
 export function runLegacyImports(database) {
