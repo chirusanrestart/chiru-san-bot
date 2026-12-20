@@ -43,7 +43,8 @@ test("creates the version ledger and legacy import ledger on first run", () => {
             { version: 1, name: "core" },
             { version: 2, name: "gacha" },
             { version: 3, name: "multirpg" },
-            { version: 4, name: "relationships" }
+            { version: 4, name: "relationships" },
+            { version: 5, name: "group-ranking" }
         ]);
 
         const importColumns = database.prepare(
