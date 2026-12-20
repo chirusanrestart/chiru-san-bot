@@ -1,9 +1,11 @@
 import { importLegacyGacha } from "./gacha.js";
 import { importLegacyMultiRpg } from "./multirpg.js";
+import { importLegacyRelationships } from "./relationships.js";
 
 const importers = Object.freeze([
     importLegacyGacha,
-    importLegacyMultiRpg
+    importLegacyMultiRpg,
+    importLegacyRelationships
 ]);
 
 export function runLegacyImports(database) {
