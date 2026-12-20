@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
 import { createOperationRegistry, executeDatabaseOperation } from "./operations/index.js";
+import { applyMigrations } from "./migrations/index.js";
 
 function serializeError(error) {
     return {
@@ -24,6 +25,8 @@ try {
     database.exec(`PRAGMA foreign_keys=ON;`);
     database.exec(`PRAGMA busy_timeout=${workerData.busyTimeoutMs};`);
     database.exec(`PRAGMA synchronous=FULL;`);
+
+    applyMigrations(database);
 
     const foreignKeys = database.prepare("PRAGMA foreign_keys").get();
     if (Number(foreignKeys?.foreign_keys) !== 1) {
