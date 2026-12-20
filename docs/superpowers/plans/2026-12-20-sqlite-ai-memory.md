@@ -61,20 +61,22 @@
 **Files:**
 - Create: src/database/migrations/0009-character-long-term-memory.js
 - Create: src/database/operations/characterLongTermMemory.js
+- Create: src/database/operations/leases.js
 - Modify: src/database/operations/index.js
 - Modify: src/ai/characterLongTermMemory.js
 - Test: tests/characterLongTermMemory.test.js
 
 **Interfaces:**
-- Worker operations: character.memory.get, character.memory.registerTurn, character.memory.merge, character.memory.clear and character.memory.clearUser.
+- Worker operations: character.memory.get, character.memory.registerTurn, character.memory.merge, character.memory.clear, character.memory.clearUser, lease.acquire and lease.release.
+- Create database_leases(lease_key PRIMARY KEY, owner_token, expires_at) for cross-process locks. Long-term memory uses the namespaced key character-long-term-memory, a 60-second lease and the existing 15-second acquisition timeout.
 - Preserve getCharacterLongTermMemory, registerCharacterTurn, mergeCharacterLongTermMemory, clearCharacterLongTermMemory, clearUserLongTermMemory and characterMemoryLimits.
-- Table: character_long_term_memory, keyed by user and character with explicit memory fields and update time.
+- Table: character_long_term_memory, keyed by user, chat and character with explicit memory fields and update time.
 
 - [ ] Step 1: Add tests for import, restart persistence, merge behavior, memory limits and clearing one character versus all user memory.
 - [ ] Step 2: Run node --test tests/characterLongTermMemory.test.js and verify RED for the database cases.
-- [ ] Step 3: Create the table and import src/data/character-long-term-memory.json in one transaction; preserve the original.
-- [ ] Step 4: Port every exported operation to the worker and preserve existing normalization, merge and cleanup rules.
-- [ ] Step 5: Run the character long-term memory tests and commit.
+- [ ] Step 3: Create the memory and database_leases tables and import src/data/character-long-term-memory.json in one transaction; preserve the original.
+- [ ] Step 4: Port every exported operation to the worker and preserve existing normalization, merge and cleanup rules. Replace the global .lock file with lease.acquire/lease.release; release only when the owner token matches, including on errors.
+- [ ] Step 5: Run the character long-term memory tests, including two callers contending for the lease and an expired-lease recovery case; commit.
 
 ### Task 3: Conversations, history and cross-process leases
 
@@ -88,15 +90,15 @@
 - Test: tests/characterStoreDatabase.test.js
 
 **Interfaces:**
-- Worker operations: character.selection.get/set, conversation.get, conversation.appendTurn, conversation.new, conversation.clearUser, conversation.lease.acquire and conversation.lease.release.
+- Worker operations: character.selection.get/set, conversation.get, conversation.appendTurn, conversation.new, conversation.clearUser, lease.acquire and lease.release. Conversation/user-memory lock keys are namespaced and use the same database_leases table created in Task 2.
 - Preserve withUserMemoryLock, withConversationLock, getSelectedCharacter, setSelectedCharacter, getConversation, appendTurn, startNewConversation, clearUserHistory and historyLimit.
-- Tables: character_selections, conversations, conversation_messages and conversation_leases. Each lease has key, owner_token and expires_at.
+- Tables: character_selections, conversations and conversation_messages. Leases use database_leases(lease_key, owner_token, expires_at), with atomic acquisition and owner-token-safe release.
 
 - [ ] Step 1: Add tests for importing conversations, selected character persistence, ordered messages, history trimming, clearing user history, exclusive lease acquisition, expired lease recovery and owner-token-safe release.
 - [ ] Step 2: Run node --test tests/characterStore.test.js tests/characterStoreDatabase.test.js and verify RED.
 - [ ] Step 3: Create the tables and import src/data/character-chat.json. Stream or batch message rows so a large history is not duplicated in RAM.
 - [ ] Step 4: Implement conversation operations and lease operations. Use short transactions only for lease acquire/release and message row changes; do not hold a transaction while awaiting an AI response.
-- [ ] Step 5: Replace .lock and .conversation-locks filesystem coordination with database leases; retain local in-memory locks only as an optimization.
+- [ ] Step 5: Replace .conversation-locks and user-memory filesystem coordination with database leases; retain local in-memory locks only as an optimization. The global long-term-memory .lock file was migrated in Task 2.
 - [ ] Step 6: Run npm run test:memory, the new conversation database tests and npm run check:syntax; commit.
 
 ### Task 4: AI persistence regression gate
