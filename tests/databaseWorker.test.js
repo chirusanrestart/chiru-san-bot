@@ -112,7 +112,8 @@ test("drains requests on close and can reopen the same database file", async () 
         [
             { version: 1, name: "core" },
             { version: 2, name: "gacha" },
-            { version: 3, name: "multirpg" }
+            { version: 3, name: "multirpg" },
+            { version: 4, name: "relationships" }
         ]
     );
 
