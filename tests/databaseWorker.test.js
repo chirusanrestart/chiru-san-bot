@@ -109,7 +109,10 @@ test("drains requests on close and can reopen the same database file", async () 
     const migrationSnapshot = await api.requestDatabase("database.migrations.list");
     assert.deepEqual(
         migrationSnapshot.map(row => ({ version: row.version, name: row.name })),
-        [{ version: 1, name: "core" }]
+        [
+            { version: 1, name: "core" },
+            { version: 2, name: "gacha" }
+        ]
     );
 
     const pending = Array.from({ length: 12 }, (_, index) =>
