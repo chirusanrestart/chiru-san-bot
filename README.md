@@ -47,8 +47,10 @@ O áudio é extraído do vídeo com duração limitada a cinco segundos. A dispo
 ```bash
 git clone https://github.com/chirusanrestart/chiru-san-bot.git
 cd chiru-san-bot
-npm install
+npm install --legacy-peer-deps
 ```
+
+`--legacy-peer-deps` mantém a instalação compatível com o lockfile do projeto e evita puxar peer dependencies que não fazem parte das dependências diretas do bot.
 
 Crie sua configuração local com base no modelo disponível, quando aplicável:
 
