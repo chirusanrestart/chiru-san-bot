@@ -6,6 +6,8 @@ import path from "node:path";
 
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-commands-"));
 process.env.GACHA_DATA_FILE = path.join(temp, "gacha.json");
+const { openDatabase, closeDatabase } = await import("../src/database/client.js");
+await openDatabase({ path: process.env.CHIRU_DB_PATH });
 const service = await import("../src/services/gachaService.js");
 const modules = await Promise.all([
     import("../src/commands/member/gacha.js"),
@@ -128,5 +130,6 @@ test("ten-pull command uses 900 coins after three daily rewards", async () => {
 
 test.after(async () => {
     await service.flushGachaState();
+    await closeDatabase();
     await fs.rm(temp, { recursive: true, force: true });
 });
