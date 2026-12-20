@@ -2,7 +2,12 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable, Writable } from "node:stream";
 import { finished } from "node:stream/promises";
-import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
+import {
+  FIGSOM_FRAME_HEADER_BYTES,
+  MAX_FIGSOM_AUDIO_BYTES,
+  MAX_FIGSOM_TOTAL_BYTES,
+  assertFigSomPayloadSizes
+} from "./stickerLimits.js";
 
 const API_BASE_URL = "https://melissa-api-server.hostless.app";
 const DEFAULT_TIMEOUT_MS = 240_000;
@@ -375,9 +380,17 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
       throw new Error("Melissa API retornou formato inválido para figsom" + (detail ? ": " + detail : ""));
     }
 
+    const declaredLengthHeader = response.headers.get("content-length");
+    const declaredLength = Number(declaredLengthHeader);
+    if (declaredLengthHeader && Number.isFinite(declaredLength) &&
+        declaredLength > MAX_FIGSOM_TOTAL_BYTES) {
+      await response.body.cancel().catch(() => {});
+      throw new Error("A resposta da API ultrapassou o limite total de 1.000.000 bytes.");
+    }
+
     const stickerStream = createWriteStream(stickerOutputPath, { flags: "wx" });
     const audioStream = createWriteStream(audioOutputPath, { flags: "wx" });
-    let prefix = Buffer.alloc(4);
+    let prefix = Buffer.alloc(FIGSOM_FRAME_HEADER_BYTES);
     let prefixBytes = 0;
     let stickerSize = null;
     let stickerReceived = 0;
@@ -394,13 +407,13 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
           (async () => {
             let offset = 0;
             if (stickerSize === null) {
-              const take = Math.min(4 - prefixBytes, chunk.length);
+              const take = Math.min(FIGSOM_FRAME_HEADER_BYTES - prefixBytes, chunk.length);
               chunk.copy(prefix, prefixBytes, 0, take);
               prefixBytes += take;
               offset += take;
               if (prefixBytes === 4) {
                 stickerSize = prefix.readUInt32BE(0);
-                if (stickerSize < 1 || stickerSize > MAX_ANIMATED_STICKER_BYTES) {
+                if (stickerSize < 1 || stickerSize > MAX_FIGSOM_TOTAL_BYTES - FIGSOM_FRAME_HEADER_BYTES - 1) {
                   throw new Error("Tamanho da figurinha inválido no retorno da API.");
                 }
               }
@@ -410,24 +423,36 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
               const stickerRemaining = stickerSize - stickerReceived;
               if (stickerRemaining > 0) {
                 const take = Math.min(stickerRemaining, chunk.length - offset);
+                const nextStickerReceived = stickerReceived + take;
+                if (FIGSOM_FRAME_HEADER_BYTES + nextStickerReceived + audioReceived > MAX_FIGSOM_TOTAL_BYTES) {
+                  throw new Error("A figurinha com áudio ultrapassou o limite total de 1.000.000 bytes.");
+                }
                 await writeChunk(stickerStream, chunk.subarray(offset, offset + take));
-                stickerReceived += take;
+                stickerReceived = nextStickerReceived;
                 offset += take;
               }
               if (offset < chunk.length) {
                 const audioChunk = chunk.subarray(offset);
+                const nextAudioReceived = audioReceived + audioChunk.length;
+                if (nextAudioReceived > MAX_FIGSOM_AUDIO_BYTES) {
+                  throw new Error("O áudio da figurinha ultrapassou 256.000 bytes.");
+                }
+                if (FIGSOM_FRAME_HEADER_BYTES + stickerReceived + nextAudioReceived > MAX_FIGSOM_TOTAL_BYTES) {
+                  throw new Error("A figurinha com áudio ultrapassou o limite total de 1.000.000 bytes.");
+                }
                 await writeChunk(audioStream, audioChunk);
-                audioReceived += audioChunk.length;
+                audioReceived = nextAudioReceived;
               }
             }
           })().then(() => callback(), callback);
         }
       }));
 
-      if (prefixBytes !== 4 || stickerSize === null ||
+      if (prefixBytes !== FIGSOM_FRAME_HEADER_BYTES || stickerSize === null ||
           stickerReceived !== stickerSize || audioReceived < 1) {
         throw new Error("Transferência da figurinha com som incompleta.");
       }
+      assertFigSomPayloadSizes(stickerReceived, audioReceived);
 
       stickerStream.end();
       audioStream.end();
