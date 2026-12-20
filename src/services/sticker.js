@@ -6,6 +6,7 @@ import path from "node:path";
 import { runFFmpegSticker } from "./ffmpeg.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
+import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -97,9 +98,9 @@ export async function createSticker(input, output, metadata, type = "image") {
 
         if (type === "video") {
             const info = await stat(output);
-            const maxBytes = 500 * 1024;
+            const maxBytes = MAX_ANIMATED_STICKER_BYTES;
             if (info.size > maxBytes) {
-                throw new Error(`A figurinha animada excedeu 500 KiB após adicionar os metadados (${info.size} bytes).`);
+                throw new Error(`A figurinha animada excedeu 1.000.000 bytes após adicionar os metadados (${info.size} bytes).`);
             }
         }
         return output;
