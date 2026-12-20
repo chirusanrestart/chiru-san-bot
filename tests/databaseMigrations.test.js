@@ -38,7 +38,7 @@ test("creates the version ledger and legacy import ledger on first run", () => {
 
         const applied = database.prepare(
             "SELECT version, name FROM schema_migrations ORDER BY version"
-        ).all();
+        ).all().map(row => ({ version: row.version, name: row.name }));
         assert.deepEqual(applied, [{ version: 1, name: "core" }]);
 
         const importColumns = database.prepare(
@@ -84,7 +84,8 @@ test("applies migrations in ascending version order and never applies them twice
 
         assert.deepEqual(executionOrder, [1, 2]);
         assert.deepEqual(
-            database.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all(),
+            database.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()
+                .map(row => ({ version: row.version, name: row.name })),
             [
                 { version: 1, name: "first" },
                 { version: 2, name: "second" }
