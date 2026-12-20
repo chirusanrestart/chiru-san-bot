@@ -1,72 +1,204 @@
-import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import {
+  checkpointGachaDatabase,
+  importLegacyGachaJsonOnce,
+  listGachaRecordNamespaces,
+  persistGachaRecordChanges,
+  readGachaRecords
+} from "./gachaDatabase.js";
 import { getWorld, getCharacters, findCharacter, RARITIES } from "./multigachaCatalog.js";
 import { calculateCharacterSellPrice, normalizeSellQuantity } from "./characterSellEconomy.js";
 
 const file = path.resolve(process.env.MULTIGACHA_DATA_FILE?.trim() || "data/multigacha.json");
 const DAY = 86400000, MAX_LEVEL = 50;
-let state, loading, queue = Promise.resolve(), saveQueue = Promise.resolve(), revision = 0, savedRevision = 0, timer;
+const MULTI_BATTLE_NAMESPACE = "multi:battle";
+let state, loading, queue = Promise.resolve();
 const empty = () => ({ version: 1, users: {}, battles: {} });
+
 function valid(raw) {
   return raw && typeof raw === "object" && !Array.isArray(raw)
-    ? { version: 1, users: raw.users && typeof raw.users === "object" ? raw.users : {}, battles: raw.battles && typeof raw.battles === "object" ? raw.battles : {} }
+    ? {
+        version: 1,
+        users: raw.users && typeof raw.users === "object" && !Array.isArray(raw.users) ? raw.users : {},
+        battles: raw.battles && typeof raw.battles === "object" && !Array.isArray(raw.battles) ? raw.battles : {}
+      }
     : empty();
 }
-async function load() {
-  if (state) return;
-  if (!loading) loading = fs.readFile(file, "utf8").then(v => { state = valid(JSON.parse(v)); }).catch(e => {
-    if (e.code === "ENOENT" || ["EACCES", "EPERM", "EROFS"].includes(e.code)) { state = empty(); return; }
-    loading = null;
-    throw e;
-  });
-  await loading;
-}
-function flushSoon() {
-  clearTimeout(timer);
-  timer = setTimeout(() => flush().catch(e => console.error("[MultiRPG] save:", e?.message || e)), 700);
-  timer.unref?.();
-}
-async function persist(snapshot, rev) {
-  const op = saveQueue.then(async () => {
-    if (rev <= savedRevision) return;
-    const tmp = file + "." + process.pid + "." + randomUUID() + ".tmp";
-    try {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(tmp, JSON.stringify(snapshot) + "\n");
-      await fs.rename(tmp, file);
-      savedRevision = rev;
-    } catch (e) {
-      await fs.unlink(tmp).catch(() => {});
-      if (["EACCES", "EPERM", "EROFS", "ENOSPC"].includes(e.code)) return;
-      throw e;
+
+function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
+  const worldViews = new Map();
+  const users = new Proxy(source.users, {
+    get(target, world, receiver) {
+      const worldUsers = Reflect.get(target, world, receiver);
+      if (typeof world !== "string" || !worldUsers || typeof worldUsers !== "object") {
+        return worldUsers;
+      }
+
+      const cached = worldViews.get(world);
+      if (cached?.target === worldUsers) return cached.proxy;
+
+      const proxy = new Proxy(worldUsers, {
+        get(playerMap, user, playerReceiver) {
+          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
+          return Reflect.get(playerMap, user, playerReceiver);
+        },
+        set(playerMap, user, value, playerReceiver) {
+          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
+          return Reflect.set(playerMap, user, value, playerReceiver);
+        },
+        deleteProperty(playerMap, user) {
+          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
+          return Reflect.deleteProperty(playerMap, user);
+        }
+      });
+      worldViews.set(world, { target: worldUsers, proxy });
+      return proxy;
+    },
+    set(target, world, value, receiver) {
+      if (typeof world === "string" && value && typeof value === "object") {
+        for (const user of Object.keys(value)) dirtyUsers.add(`${world}\u0000${user}`);
+      }
+      worldViews.delete(world);
+      return Reflect.set(target, world, value, receiver);
+    },
+    deleteProperty(target, world) {
+      const existing = target[world];
+      if (typeof world === "string" && existing && typeof existing === "object") {
+        for (const user of Object.keys(existing)) dirtyUsers.add(`${world}\u0000${user}`);
+      }
+      worldViews.delete(world);
+      return Reflect.deleteProperty(target, world);
     }
   });
-  saveQueue = op.catch(() => {});
-  return op;
+
+  const battles = new Proxy(source.battles, {
+    get(target, key, receiver) {
+      if (typeof key === "string") dirtyBattles.add(key);
+      return Reflect.get(target, key, receiver);
+    },
+    set(target, key, value, receiver) {
+      if (typeof key === "string") dirtyBattles.add(key);
+      return Reflect.set(target, key, value, receiver);
+    },
+    deleteProperty(target, key) {
+      if (typeof key === "string") dirtyBattles.add(key);
+      return Reflect.deleteProperty(target, key);
+    }
+  });
+
+  return new Proxy(source, {
+    get(target, property, receiver) {
+      if (property === "users") return users;
+      if (property === "battles") return battles;
+      return Reflect.get(target, property, receiver);
+    }
+  });
 }
+
+async function load() {
+  if (state) return;
+  if (!loading) {
+    loading = Promise.resolve().then(() => {
+      const legacyRecords = importLegacyGachaJsonOnce(
+        "multigacha-json-import-v1",
+        file,
+        raw => {
+          const legacy = valid(raw);
+          const records = [];
+          for (const [world, players] of Object.entries(legacy.users)) {
+            if (!players || typeof players !== "object" || Array.isArray(players)) continue;
+            for (const [user, profile] of Object.entries(players)) {
+              records.push({ namespace: `multi:user:${world}`, key: user, value: profile });
+            }
+          }
+          for (const [key, battle] of Object.entries(legacy.battles)) {
+            records.push({ namespace: MULTI_BATTLE_NAMESPACE, key, value: battle });
+          }
+          return records;
+        }
+      );
+
+      const legacyUsers = {};
+      const legacyBattles = {};
+      for (const record of legacyRecords) {
+        if (record.namespace.startsWith("multi:user:")) {
+          const world = record.namespace.slice("multi:user:".length);
+          legacyUsers[world] ||= {};
+          legacyUsers[world][record.key] = record.value;
+        } else if (record.namespace === MULTI_BATTLE_NAMESPACE) {
+          legacyBattles[record.key] = record.value;
+        }
+      }
+
+      const users = { ...legacyUsers };
+      for (const namespace of listGachaRecordNamespaces("multi:user:")) {
+        const world = namespace.slice("multi:user:".length);
+        users[world] = {
+          ...(users[world] || {}),
+          ...readGachaRecords(namespace)
+        };
+      }
+
+      state = {
+        version: 1,
+        users,
+        battles: { ...legacyBattles, ...readGachaRecords(MULTI_BATTLE_NAMESPACE) }
+      };
+    }).catch(error => {
+      loading = null;
+      throw error;
+    });
+  }
+  await loading;
+}
+
 async function mutate(fn) {
   const op = queue.then(async () => {
     await load();
-    const result = fn(state);
-    if (result?.changed !== false) { revision++; flushSoon(); }
+
+    const dirtyUsers = new Set();
+    const dirtyBattles = new Set();
+    const trackedState = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+    const result = fn(trackedState);
+
+    if (result?.changed !== false) {
+      const changes = [
+        ...[...dirtyUsers].map(entry => {
+          const separator = entry.indexOf("\u0000");
+          const world = entry.slice(0, separator);
+          const user = entry.slice(separator + 1);
+          return {
+            namespace: `multi:user:${world}`,
+            key: user,
+            value: state.users[world]?.[user]
+          };
+        }),
+        ...[...dirtyBattles].map(key => ({
+          namespace: MULTI_BATTLE_NAMESPACE,
+          key,
+          value: state.battles[key]
+        }))
+      ];
+      persistGachaRecordChanges(changes);
+    }
+
     return structuredClone(result);
   });
   queue = op.catch(() => {});
   return op;
 }
+
 export async function flush() {
-  clearTimeout(timer);
   await queue;
-  await load();
-  if (revision > savedRevision) await persist(structuredClone(state), revision);
-  else await saveQueue;
+  checkpointGachaDatabase();
 }
+
 function normalize(jid) {
   if (typeof jid !== "string") return "";
   const m = /^(\d+(?::\d+)?|[A-Za-z0-9._-]+)@(s\.whatsapp\.net|lid)$/.exec(jid.trim());
   return m ? m[1].split(":")[0] + "@" + m[2] : "";
 }
+
 function profileFor(s, world, user) {
   s.users[world] ||= {};
   return s.users[world][user] ||= { coins: 300, shards: 0, unlocks: 0, wins: 0, losses: 0, dailyAt: null, characters: {}, equipped: null };
@@ -217,6 +349,7 @@ export async function respondChallenge(world, group, user, accept) {
     const p = profileFor(s, world, id), c = p.equipped && findCharacter(world, p.equipped);
     if (!c) return { ok: false, reason: "equip", changed: false };
     const a = profileFor(s, world, b.from), ac = findCharacter(world, b.fromChar);
+    if (!ac || !a.characters[ac.id]) return { ok: false, reason: "character_missing", changed: false };
     b.status = "active"; b.toChar = c.id;
     b.hpA = stats(ac, a.characters[ac.id]).hp; b.hpB = stats(c, p.characters[c.id]).hp;
     b.turn = b.from; b.guardA = false; b.guardB = false; b.skillA = false; b.skillB = false;
@@ -239,7 +372,7 @@ export async function battleAction(world, group, user, action) {
       const winner = isA ? b.to : b.from, loser = winner === b.from ? b.to : b.from;
       delete s.battles[key]; profileFor(s, world, winner).wins++; profileFor(s, world, loser).losses++;
       profileFor(s, world, winner).coins += 100; profileFor(s, world, loser).coins += 25;
-      return { ok: true, finished: true, winner };
+      return { ok: true, finished: true, winner, loser };
     }
     if (!["atacar", "habilidade", "defender"].includes(action)) return { ok: false, reason: "action", changed: false };
     if (action === "habilidade" && (isA ? b.skillA : b.skillB)) return { ok: false, reason: "skill", changed: false };
@@ -256,7 +389,7 @@ export async function battleAction(world, group, user, action) {
         profileFor(s, world, winner).wins++; profileFor(s, world, loser).losses++;
         profileFor(s, world, winner).coins += 100; profileFor(s, world, loser).coins += 25;
         delete s.battles[key];
-        return { ok: true, finished: true, winner, damage };
+        return { ok: true, finished: true, winner, loser, damage };
       }
     }
     b.turn = isA ? b.to : b.from;
