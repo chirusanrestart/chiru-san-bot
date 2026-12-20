@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/app.js",
     "check:syntax": "node scripts/check-syntax.mjs",
+    "test:database": "node --test tests/database*.test.js",
     "build:turbojpeg": "bash scripts/build-turbojpeg.sh",
     "test:ai": "node --test tests/aiProviderManager.test.js tests/aiModelPreferences.test.js tests/audioTranscription.test.js",
     "test:limiter": "node --test tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/limitadorCli.test.js",
@@ -36,5 +37,8 @@
     "cheerio": "^1.2.0",
     "yauzl": "^3.2.0",
     "jimp": "^1.6.1"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }
