@@ -4,12 +4,14 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const temporaryDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "chiru-limitador-cli-")
 );
 
 const limitsFile = path.join(temporaryDirectory, "command-limits.json");
+const databasePath = path.join(temporaryDirectory, "chiru.sqlite");
 const groupJid = "120363000000000099@g.us";
 
 function runLimitador(commands) {
@@ -18,7 +20,8 @@ function runLimitador(commands) {
             cwd: process.cwd(),
             env: {
                 ...process.env,
-                COMMAND_LIMITS_FILE: limitsFile
+                COMMAND_LIMITS_FILE: limitsFile,
+                GACHA_DB_FILE: databasePath
             },
             stdio: ["pipe", "pipe", "pipe"]
         });
@@ -94,22 +97,29 @@ test("CLI lists registered commands and persists OFF/ON changes", async () => {
     assert.match(offOutput, /\.ping/);
     assert.match(offOutput, /\.ping\s+→ OFF/i);
 
-    const afterOff = JSON.parse(await fs.readFile(limitsFile, "utf8"));
-    assert.deepEqual(afterOff, {
-        [groupJid]: {
-            ping: false
-        }
-    });
+    const afterOff = new DatabaseSync(databasePath);
+    try {
+        const row = afterOff.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("command-limits", groupJid);
+        assert.deepEqual(JSON.parse(row.data_json), { ping: false });
+        assert.equal(afterOff.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    } finally {
+        afterOff.close();
+    }
 
     const onOutput = await runLimitador(["ping on"]);
     assert.match(onOutput, /\.ping\s+→ ON/i);
 
-    const afterOn = JSON.parse(await fs.readFile(limitsFile, "utf8"));
-    assert.deepEqual(afterOn, {
-        [groupJid]: {
-            ping: true
-        }
-    });
+    const afterOn = new DatabaseSync(databasePath);
+    try {
+        const row = afterOn.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("command-limits", groupJid);
+        assert.deepEqual(JSON.parse(row.data_json), { ping: true });
+    } finally {
+        afterOn.close();
+    }
 });
 
 test.after(async () => {
