@@ -37,37 +37,71 @@ function validateState(parsed) {
 }
 
 function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
-    const users = new Proxy(source.users, {
+    const draft = {
+        ...source,
+        users: { ...source.users },
+        battles: { ...source.battles }
+    };
+    const copiedUsers = new Set();
+    const copiedBattles = new Set();
+
+    const users = new Proxy(draft.users, {
         get(target, property, receiver) {
-            if (typeof property === "string") dirtyUsers.add(property);
-            return Reflect.get(target, property, receiver);
+            if (typeof property !== "string") return Reflect.get(target, property, receiver);
+            dirtyUsers.add(property);
+            const value = Reflect.get(target, property, receiver);
+            if (value === undefined || copiedUsers.has(property)) return value;
+
+            const copy = structuredClone(value);
+            copiedUsers.add(property);
+            Reflect.set(target, property, copy, receiver);
+            return copy;
         },
         set(target, property, value, receiver) {
-            if (typeof property === "string") dirtyUsers.add(property);
+            if (typeof property === "string") {
+                dirtyUsers.add(property);
+                copiedUsers.add(property);
+            }
             return Reflect.set(target, property, value, receiver);
         },
         deleteProperty(target, property) {
-            if (typeof property === "string") dirtyUsers.add(property);
+            if (typeof property === "string") {
+                dirtyUsers.add(property);
+                copiedUsers.add(property);
+            }
             return Reflect.deleteProperty(target, property);
         }
     });
 
-    const battles = new Proxy(source.battles, {
+    const battles = new Proxy(draft.battles, {
         get(target, property, receiver) {
-            if (typeof property === "string") dirtyBattles.add(property);
-            return Reflect.get(target, property, receiver);
+            if (typeof property !== "string") return Reflect.get(target, property, receiver);
+            dirtyBattles.add(property);
+            const value = Reflect.get(target, property, receiver);
+            if (value === undefined || copiedBattles.has(property)) return value;
+
+            const copy = structuredClone(value);
+            copiedBattles.add(property);
+            Reflect.set(target, property, copy, receiver);
+            return copy;
         },
         set(target, property, value, receiver) {
-            if (typeof property === "string") dirtyBattles.add(property);
+            if (typeof property === "string") {
+                dirtyBattles.add(property);
+                copiedBattles.add(property);
+            }
             return Reflect.set(target, property, value, receiver);
         },
         deleteProperty(target, property) {
-            if (typeof property === "string") dirtyBattles.add(property);
+            if (typeof property === "string") {
+                dirtyBattles.add(property);
+                copiedBattles.add(property);
+            }
             return Reflect.deleteProperty(target, property);
         }
     });
 
-    return new Proxy(source, {
+    return new Proxy(draft, {
         get(target, property, receiver) {
             if (property === "users") return users;
             if (property === "battles") return battles;
@@ -125,8 +159,8 @@ async function loadState() {
 export async function readGachaState(reader) {
     await loadState();
     await mutationQueue;
-    const snapshot = structuredClone(state);
-    return typeof reader === "function" ? reader(snapshot) : snapshot;
+    if (typeof reader === "function") return structuredClone(reader(state));
+    return structuredClone(state);
 }
 
 export async function mutateGachaState(mutator, options = {}) {
@@ -135,10 +169,10 @@ export async function mutateGachaState(mutator, options = {}) {
     const operation = mutationQueue.then(async () => {
         await loadState();
 
-        const draft = structuredClone(state);
         const dirtyUsers = new Set();
         const dirtyBattles = new Set();
-        const trackedState = createTrackedStateView(draft, dirtyUsers, dirtyBattles);
+        const trackedState = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+        const draft = trackedState;
         const result = mutator(trackedState);
         const safeResult = structuredClone(result);
         const shouldPersist = typeof options.shouldPersist === "function"
