@@ -5,8 +5,10 @@ import { relationshipsMigration } from "./0004-relationships.js";
 import { groupRankingMigration } from "./0005-group-ranking.js";
 import { commandLimitsMigration } from "./0006-command-limits.js";
 import { groupSettingsCacheMigration } from "./0007-group-settings-cache.js";
+import { aiPreferencesMemoryMigration } from "./0008-ai-preferences-memory.js";
+import { characterLongTermMemoryMigration } from "./0009-character-long-term-memory.js";
 
-export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration, relationshipsMigration, groupRankingMigration, commandLimitsMigration, groupSettingsCacheMigration]);
+export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration, relationshipsMigration, groupRankingMigration, commandLimitsMigration, groupSettingsCacheMigration, aiPreferencesMemoryMigration, characterLongTermMemoryMigration]);
 
 function validateMigrations(migrations) {
     if (!Array.isArray(migrations)) {
