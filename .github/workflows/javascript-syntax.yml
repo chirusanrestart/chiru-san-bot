@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Test figsom API sticker size limit
+        run: node --test tests/figsomSizeLimit.test.js
+
       - name: Check all JavaScript modules
         shell: bash
         run: |
