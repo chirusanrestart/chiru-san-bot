@@ -6,6 +6,8 @@ import path from "node:path";
 
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-service-"));
 process.env.GACHA_DATA_FILE = path.join(temporaryDirectory, "gacha.json");
+const { openDatabase, closeDatabase } = await import("../src/database/client.js");
+await openDatabase({ path: process.env.CHIRU_DB_PATH });
 const catalog = await import("../src/services/gachaCatalog.js");
 const service = await import("../src/services/gachaService.js");
 
@@ -122,12 +124,15 @@ test("progression changes calculated stats", async () => {
     assert.equal(stats.def, 9);
 });
 
-test("state is persisted as JSON with player balances and collection", async () => {
+test("Gacha profiles and collections survive a SQLite worker restart", async () => {
     await service.flushGachaState();
-    const saved = JSON.parse(await fs.readFile(process.env.GACHA_DATA_FILE, "utf8"));
-    assert.equal(saved.version, 1);
-    assert.equal(saved.users["1001@s.whatsapp.net"].coins, 0);
-    assert.equal(saved.users["1001@s.whatsapp.net"].characters.froggit.count, 3);
+    const before = await service.getGachaProfile("1001@s.whatsapp.net");
+    await closeDatabase();
+    await openDatabase({ path: process.env.CHIRU_DB_PATH });
+    const after = await service.getGachaProfile("1001@s.whatsapp.net");
+    assert.deepEqual(after, before);
+    assert.equal(after.coins, 0);
+    assert.equal(after.characters.froggit.count, 3);
 });
 
 test("invalid random output does not partially spend coins or add a character", async () => {
@@ -157,5 +162,6 @@ test("character XP stops at level 50", () => {
 
 test.after(async () => {
     await service.flushGachaState();
+    await closeDatabase();
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
 });
