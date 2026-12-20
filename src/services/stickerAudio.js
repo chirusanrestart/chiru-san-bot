@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import { proto, generateWAMessageContent } from "@whiskeysockets/baileys";
+import { assertFigSomPayloadSizes } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -56,6 +57,7 @@ export async function extractStickerAudio(input, output, duration = 5) {
 }
 
 export async function sendStickerWithAudio(sock, jid, sticker, audio) {
+    assertFigSomPayloadSizes(sticker?.length, audio?.length);
     patchStickerAudioProto();
 
     const stickerContent = await generateWAMessageContent(
