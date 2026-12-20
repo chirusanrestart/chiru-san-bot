@@ -6,7 +6,14 @@ export function createOperationRegistry() {
             ok: true,
             nonce: typeof payload?.nonce === "string" ? payload.nonce : null,
             sequence: ++pingSequence
-        })]
+        })],
+        ["database.migrations.list", ({ db }) => db.prepare(
+            "SELECT version, name, applied_at FROM schema_migrations ORDER BY version"
+        ).all().map(row => ({
+            version: row.version,
+            name: row.name,
+            appliedAt: row.applied_at
+        }))]
     ]);
 }
 
