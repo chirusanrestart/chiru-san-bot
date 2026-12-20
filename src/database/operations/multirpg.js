@@ -286,6 +286,7 @@ function unlockCharacter({ db, payload }) {
         profile.coins -= price;
         profile.characters[character.id] = { count: 1, level: 1, xp: 0 };
         profile.unlocks++;
+        statements(db).insertCharacter.run(worldId, userJid, character.id, 1, 1, 0);
         writeProfile(db, worldId, userJid, profile);
         return {
             ok: true,
@@ -468,6 +469,14 @@ function trainCharacter({ db, payload }) {
             owned.xp -= 100;
             owned.level++;
         }
+        statements(db).updateCharacter.run(
+            owned.count,
+            owned.level,
+            owned.xp,
+            worldId,
+            userJid,
+            character.id
+        );
         writeProfile(db, worldId, userJid, profile);
 
         return {
