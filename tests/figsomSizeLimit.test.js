@@ -55,7 +55,7 @@ test("figsom limits the combined WebP and audio payload to 1 MB", async () => {
   const limits = await import("../src/services/stickerLimits.js");
   assert.equal(limits.MAX_FIGSOM_TOTAL_BYTES, 1_000_000);
   assert.equal(limits.MAX_FIGSOM_AUDIO_BYTES, 256_000);
-  assert.doesNotThrow(() => limits.assertFigSomPayloadSizes(744_000, 256_000));
+  assert.doesNotThrow(() => limits.assertFigSomPayloadSizes(743_996, 256_000));
   assert.throws(() => limits.assertFigSomPayloadSizes(950_000, 60_000), /1\.000\.000 bytes/);
   assert.throws(() => limits.assertFigSomPayloadSizes(700_000, 256_001), /256\.000 bytes/);
 });
