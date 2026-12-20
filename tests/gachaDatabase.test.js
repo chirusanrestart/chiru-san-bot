@@ -36,15 +36,8 @@ const { openDatabase, closeDatabase, requestDatabase } =
 
 await openDatabase({ path: databasePath });
 
-const character = {
-    id: "froggit",
-    name: "Froggit",
-    rarity: "Common",
-    hp: 92,
-    atk: 5,
-    def: 6,
-    shards: 5
-};
+const { GACHA_CHARACTERS } = await import("../src/services/gachaCatalog.js");
+const character = GACHA_CHARACTERS.find(item => item.id === "froggit");
 
 after(async () => {
     await closeDatabase();
@@ -73,7 +66,7 @@ test("imports legacy Gacha profiles and characters exactly once without deleting
     const gachaImport = imports.find(row => row.source === legacyPath);
     assert.ok(gachaImport);
     assert.equal(gachaImport.rowCount, 1);
-    assert.equal(await fs.readFile(legacyPath, "utf8").then(Boolean), true);
+    assert.ok(await fs.readFile(legacyPath, "utf8").then(Boolean));
 });
 
 test("creates new profiles with the existing 300-coin defaults", async () => {
@@ -188,6 +181,12 @@ test("training and selling modify balance and inventory in the same transaction"
         count: 1,
         characters: [character]
     });
+    await requestDatabase("gacha.summon", {
+        userJid,
+        cost: 100,
+        count: 1,
+        characters: [character]
+    });
     const claimed = await requestDatabase("gacha.daily.claim", {
         userJid,
         now: 5000,
@@ -218,7 +217,7 @@ test("training and selling modify balance and inventory in the same transaction"
     const blocked = await requestDatabase("gacha.character.sell", {
         userJid,
         character,
-        quantity: 2
+        quantity: 3
     });
     assert.equal(blocked.ok, false);
     assert.equal(blocked.reason, "equipped");
@@ -229,8 +228,8 @@ test("training and selling modify balance and inventory in the same transaction"
         quantity: 1
     });
     assert.equal(sale.ok, true);
-    assert.equal(sale.remainingCount, 1);
-    assert.equal(sale.profile.characters.froggit.count, 1);
+    assert.equal(sale.remainingCount, 2);
+    assert.equal(sale.profile.characters.froggit.count, 2);
 });
 
 test("leaderboard reads indexed profile and collection totals", async () => {
