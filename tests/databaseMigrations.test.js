@@ -42,7 +42,8 @@ test("creates the version ledger and legacy import ledger on first run", () => {
         assert.deepEqual(applied, [
             { version: 1, name: "core" },
             { version: 2, name: "gacha" },
-            { version: 3, name: "multirpg" }
+            { version: 3, name: "multirpg" },
+            { version: 4, name: "relationships" }
         ]);
 
         const importColumns = database.prepare(
