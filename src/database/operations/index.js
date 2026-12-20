@@ -1,6 +1,7 @@
 import { createGachaOperations } from "./gacha.js";
 import { createMultiRpgOperations } from "./multirpg.js";
 import { createRelationshipOperations } from "./relationships.js";
+import { createGroupRankingOperations } from "./groupRanking.js";
 
 export function createOperationRegistry() {
     let pingSequence = 0;
@@ -29,7 +30,7 @@ export function createOperationRegistry() {
         ["database.barrier", () => true]
     ]);
 
-    for (const operations of [createGachaOperations(), createMultiRpgOperations(), createRelationshipOperations()]) {
+    for (const operations of [createGachaOperations(), createMultiRpgOperations(), createRelationshipOperations(), createGroupRankingOperations()]) {
         for (const [name, handler] of operations) {
             if (registry.has(name)) throw new Error(`Duplicate database operation: ${name}`);
             registry.set(name, handler);
