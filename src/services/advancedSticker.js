@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { stat, unlink } from "node:fs/promises";
+import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
-import { MAX_ANIMATED_STICKER_BYTES, MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 const MAX_DURATION = 10;
 const MAX_ATTEMPTS = 5;
 const PROFILES = [
