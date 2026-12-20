@@ -109,10 +109,11 @@ test("drains requests on close and can reopen the same database file", async () 
     const pending = Array.from({ length: 12 }, (_, index) =>
         api.requestDatabase("database.ping", { nonce: `before-close-${index}` })
     );
+    const closing = api.closeDatabase();
     const results = await Promise.all(pending);
     assert.equal(results.length, 12);
 
-    await api.closeDatabase();
+    await closing;
     activeDatabase = false;
 
     await api.openDatabase({ path: databasePath });
