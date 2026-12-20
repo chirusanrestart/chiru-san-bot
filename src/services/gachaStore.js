@@ -101,13 +101,14 @@ function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
         }
     });
 
-    return new Proxy(draft, {
+    const view = new Proxy(draft, {
         get(target, property, receiver) {
             if (property === "users") return users;
             if (property === "battles") return battles;
             return Reflect.get(target, property, receiver);
         }
     });
+    return { draft, view };
 }
 
 async function loadState() {
@@ -171,9 +172,8 @@ export async function mutateGachaState(mutator, options = {}) {
 
         const dirtyUsers = new Set();
         const dirtyBattles = new Set();
-        const trackedState = createTrackedStateView(state, dirtyUsers, dirtyBattles);
-        const draft = trackedState;
-        const result = mutator(trackedState);
+        const { draft, view } = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+        const result = mutator(view);
         const safeResult = structuredClone(result);
         const shouldPersist = typeof options.shouldPersist === "function"
             ? options.shouldPersist(result)
