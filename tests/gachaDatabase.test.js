@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-sqlite-"));
 const databasePath = path.join(directory, "chiru.sqlite");
@@ -240,4 +241,72 @@ test("leaderboard reads indexed profile and collection totals", async () => {
     assert.equal(player.coins, 0);
     assert.equal(player.pulls, 3);
     assert.equal(player.collection, 1);
+});
+
+test("reopening the database does not import the same legacy Gacha file twice", async () => {
+    const before = await requestDatabase("gacha.profile.get", {
+        userJid: "9001@s.whatsapp.net"
+    });
+    const beforeImports = await requestDatabase("database.legacy.imports.list");
+
+    await closeDatabase();
+    await openDatabase({ path: databasePath });
+
+    const after = await requestDatabase("gacha.profile.get", {
+        userJid: "9001@s.whatsapp.net"
+    });
+    const afterImports = await requestDatabase("database.legacy.imports.list");
+
+    assert.deepEqual(after, before);
+    assert.equal(
+        afterImports.filter(row => row.source === legacyPath).length,
+        1
+    );
+    assert.deepEqual(afterImports, beforeImports);
+});
+
+test("malformed legacy JSON aborts startup without marking the import or adding rows", async () => {
+    const invalidDirectory = path.join(directory, "invalid-import");
+    await fs.mkdir(invalidDirectory, { recursive: true });
+    const invalidDatabasePath = path.join(invalidDirectory, "chiru.sqlite");
+    const invalidLegacyPath = path.join(invalidDirectory, "gacha.json");
+    await fs.writeFile(invalidLegacyPath, "{ this is not valid JSON", "utf8");
+
+    const previousDatabasePath = process.env.CHIRU_DB_PATH;
+    const previousLegacyPath = process.env.GACHA_DATA_FILE;
+
+    await closeDatabase();
+    process.env.CHIRU_DB_PATH = invalidDatabasePath;
+    process.env.GACHA_DATA_FILE = invalidLegacyPath;
+
+    try {
+        await assert.rejects(
+            openDatabase({ path: invalidDatabasePath }),
+            /JSON legado do Gacha inválido/
+        );
+
+        const database = new DatabaseSync(invalidDatabasePath);
+        try {
+            const importCount = database.prepare(
+                "SELECT COUNT(*) AS count FROM legacy_imports"
+            ).get().count;
+            const profileCount = database.prepare(
+                "SELECT COUNT(*) AS count FROM gacha_profiles"
+            ).get().count;
+            const migrationCount = database.prepare(
+                "SELECT COUNT(*) AS count FROM schema_migrations"
+            ).get().count;
+
+            assert.equal(importCount, 0);
+            assert.equal(profileCount, 0);
+            assert.equal(migrationCount, 2);
+        } finally {
+            database.close();
+        }
+        assert.equal(await fs.readFile(invalidLegacyPath, "utf8"), "{ this is not valid JSON");
+    } finally {
+        process.env.CHIRU_DB_PATH = previousDatabasePath;
+        process.env.GACHA_DATA_FILE = previousLegacyPath;
+        await openDatabase({ path: databasePath });
+    }
 });
