@@ -42,6 +42,7 @@ import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from
 import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
 import { isEnabled } from "./services/autoSticker.js";
+import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
 
 import { downloadMedia } from "./utils/download.js";
 
@@ -75,42 +76,48 @@ const AUTO_STICKER_WAIT = 2000;
 // Cache híbrido: RAM para acesso rápido e disco opcional para metadados de grupos.
 // Se o host for read-only ou o disco falhar, a camada RAM continua funcionando.
 class BoundedTTLCache {
-    constructor({ maxEntries, ttlMs, persistPath = null, persistMaxEntries = 100 }) {
+    constructor({ maxEntries, ttlMs, persistPath = null, persistNamespace = null, persistMaxEntries = 100 }) {
         this.maxEntries = maxEntries;
         this.ttlMs = ttlMs;
         this.entries = new Map();
         this.persistPath = persistPath;
+        this.persistNamespace = persistNamespace;
+        this.persistImported = false;
         this.persistMaxEntries = persistMaxEntries;
         this.persistEnabled = Boolean(persistPath);
         this.persistTimer = null;
     }
 
     async loadFromDisk() {
-        if (!this.persistEnabled) return;
+        if (!this.persistEnabled || !this.persistNamespace) return;
 
         try {
-            const raw = await fs.readFile(this.persistPath, "utf8");
-            if (Buffer.byteLength(raw, "utf8") > 1024 * 1024) {
-                console.warn("⚠️ Cache em disco acima de 1 MiB; ignorando arquivo antigo.");
-                return;
+            if (!this.persistImported) {
+                importLegacyGachaJsonOnce(
+                    "cache-json-import-v1:" + this.persistNamespace,
+                    this.persistPath,
+                    parsed => {
+                        if (!Array.isArray(parsed)) return [];
+                        return parsed
+                            .filter(item => Array.isArray(item) && item.length === 3
+                                && typeof item[0] === "string" && Number.isFinite(item[2]))
+                            .map(item => ({
+                                namespace: this.persistNamespace,
+                                key: item[0],
+                                value: { value: item[1], expiresAt: item[2] }
+                            }));
+                    }
+                );
+                this.persistImported = true;
             }
 
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return;
-
+            const records = readGachaRecords(this.persistNamespace);
             const now = Date.now();
-            for (const item of parsed) {
-                if (
-                    !Array.isArray(item) ||
-                    item.length !== 3 ||
-                    typeof item[0] !== "string" ||
-                    !Number.isFinite(item[2]) ||
-                    item[2] <= now
-                ) continue;
-
-                this.entries.set(item[0], {
-                    value: item[1],
-                    expiresAt: Math.min(item[2], now + this.ttlMs)
+            for (const [key, item] of Object.entries(records)) {
+                if (!item || !Number.isFinite(item.expiresAt) || item.expiresAt <= now) continue;
+                this.entries.set(key, {
+                    value: item.value,
+                    expiresAt: Math.min(item.expiresAt, now + this.ttlMs)
                 });
             }
 
@@ -118,9 +125,7 @@ class BoundedTTLCache {
                 this.entries.delete(this.entries.keys().next().value);
             }
         } catch (error) {
-            if (error?.code !== "ENOENT") {
-                console.warn("⚠️ Cache em disco indisponível; usando RAM:", error?.message || error);
-            }
+            console.warn("⚠️ Cache SQLite indisponível; usando RAM:", error?.message || error);
         }
     }
 
@@ -178,33 +183,24 @@ class BoundedTTLCache {
     }
 
     async persistToDisk() {
-        if (!this.persistEnabled) return;
+        if (!this.persistEnabled || !this.persistNamespace) return;
 
         const now = Date.now();
         const items = [];
         for (const [key, entry] of this.entries) {
-            if (entry.expiresAt > now) {
-                items.push([key, entry.value, entry.expiresAt]);
-            }
+            if (entry.expiresAt > now) items.push([key, entry]);
         }
-
         const boundedItems = items.slice(-this.persistMaxEntries);
-        const serialized = JSON.stringify(boundedItems);
 
-        if (Buffer.byteLength(serialized, "utf8") > 1024 * 1024) {
-            throw new Error("limite de 1 MiB do cache persistente excedido");
-        }
-
-        await fs.mkdir("./data/cache", { recursive: true });
-        const temporaryPath = `${this.persistPath}.${randomUUID()}.tmp`;
-
-        try {
-            await fs.writeFile(temporaryPath, serialized, "utf8");
-            await fs.rename(temporaryPath, this.persistPath);
-        } catch (error) {
-            await fs.unlink(temporaryPath).catch(() => {});
-            throw error;
-        }
+        transactGachaRecords(tx => {
+            tx.clear(this.persistNamespace);
+            for (const [key, entry] of boundedItems) {
+                tx.set(this.persistNamespace, key, {
+                    value: entry.value,
+                    expiresAt: entry.expiresAt
+                });
+            }
+        });
     }
 }
 
@@ -212,6 +208,7 @@ const groupMetadataCache = new BoundedTTLCache({
     maxEntries: 300,
     ttlMs: 30 * 60 * 1000,
     persistPath: "./data/cache/group-metadata.json",
+    persistNamespace: "cache:group-metadata",
     persistMaxEntries: 100
 });
 const messageCache = new BoundedTTLCache({

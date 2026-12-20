@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const temporaryDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "chiru-group-ranking-")
@@ -10,6 +11,8 @@ const temporaryDirectory = await fs.mkdtemp(
 
 const rankingsFile = path.join(temporaryDirectory, "group-rankings.json");
 process.env.GROUP_RANKINGS_FILE = rankingsFile;
+const databasePath = path.join(temporaryDirectory, "chiru.sqlite");
+process.env.GACHA_DB_FILE = databasePath;
 
 const ranking = await import("../src/services/groupRanking.js").catch(() => ({}));
 
@@ -96,7 +99,7 @@ test("counts the bot's own group messages separately and ignores private or unid
     assert.equal(result.members[0].messages, 1);
 });
 
-test("persists aggregates as JSON without message content", async () => {
+test("persists aggregate records in SQLite without message content", async () => {
     assert.equal(typeof ranking.recordGroupMessage, "function");
     assert.equal(typeof ranking.flushGroupRankings, "function");
 
@@ -107,11 +110,19 @@ test("persists aggregates as JSON without message content", async () => {
     }));
     await ranking.flushGroupRankings();
 
-    const saved = JSON.parse(await fs.readFile(rankingsFile, "utf8"));
-    assert.equal(saved.version, 1);
-    assert.equal(saved.groups[isolatedGroup].totalMessages, 1);
-    assert.equal(saved.groups[isolatedGroup].members[memberJid].messages, 1);
-    assert.equal(JSON.stringify(saved).includes("segredo que não deve ser salvo"), false);
+    const database = new DatabaseSync(databasePath);
+    try {
+        const row = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("group-ranking", isolatedGroup);
+        const saved = JSON.parse(row.data_json);
+        assert.equal(saved.totalMessages, 1);
+        assert.equal(saved.members[memberJid].messages, 1);
+        assert.equal(JSON.stringify(saved).includes("segredo que não deve ser salvo"), false);
+        assert.equal(database.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    } finally {
+        database.close();
+    }
 });
 
 test("keeps message totals isolated between groups", async () => {

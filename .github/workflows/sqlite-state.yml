@@ -1,0 +1,36 @@
+name: SQLite state migration tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/services/gachaDatabase.js"
+      - "src/services/*.js"
+      - "src/ai/*.js"
+      - "tests/*.test.js"
+      - "package.json"
+      - ".github/workflows/sqlite-state.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/services/gachaDatabase.js"
+      - "src/services/*.js"
+      - "src/ai/*.js"
+      - "tests/*.test.js"
+      - "package.json"
+      - ".github/workflows/sqlite-state.yml"
+  workflow_dispatch:
+
+jobs:
+  sqlite-state:
+    name: SQLite migrations and persistence
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run SQLite state tests
+        run: npm run test:state

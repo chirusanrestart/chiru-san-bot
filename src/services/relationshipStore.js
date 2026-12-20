@@ -1,15 +1,13 @@
-import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { importLegacyGachaJsonOnce, readGachaRecord, transactGachaRecords } from "./gachaDatabase.js";
 
 const statePath = path.resolve(process.env.RELATIONSHIP_DATA_FILE?.trim() || "data/relationships.json");
-let statePromise = null;
-let state = null;
+const NAMESPACE = "relationships:group";
+let imported = false;
 let mutationQueue = Promise.resolve();
-let persistenceQueue = Promise.resolve();
 
-function emptyState() {
-    return { version: 1, groups: {} };
+function emptyGroup() {
+    return { marriages: {}, lovers: {} };
 }
 
 function normalizeJid(value) {
@@ -18,78 +16,55 @@ function normalizeJid(value) {
     if (separator <= 0 || separator === value.length - 1) return null;
     const user = value.slice(0, separator).split(":")[0];
     const server = value.slice(separator + 1);
-    return user && server ? `${user}@${server}` : null;
+    return user && server ? user + "@" + server : null;
 }
 
-async function loadState() {
-    if (state) return state;
-    if (!statePromise) {
-        statePromise = fs.readFile(statePath, "utf8")
-            .then(raw => {
-                const parsed = JSON.parse(raw);
-                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                    throw new Error("Arquivo de relacionamentos inválido.");
-                }
-                const groups = parsed.groups && typeof parsed.groups === "object" && !Array.isArray(parsed.groups)
-                    ? parsed.groups
-                    : {};
-                state = { version: 1, groups };
-                return state;
-            })
-            .catch(error => {
-                if (error.code === "ENOENT") {
-                    state = emptyState();
-                    return state;
-                }
-                statePromise = null;
-                throw error;
-            });
-    }
-    return statePromise;
-}
-
-function ensureGroup(groupJid) {
-    if (!state.groups[groupJid]) {
-        state.groups[groupJid] = { marriages: {}, lovers: {} };
-    }
-    const group = state.groups[groupJid];
-    if (!group.marriages || typeof group.marriages !== "object") group.marriages = {};
-    if (!group.lovers || typeof group.lovers !== "object") group.lovers = {};
-    return group;
-}
-
-async function persist() {
-    const snapshot = JSON.stringify(state);
-    const operation = persistenceQueue.then(async () => {
-        const temporaryPath = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
-        try {
-            await fs.mkdir(path.dirname(statePath), { recursive: true });
-            await fs.writeFile(temporaryPath, snapshot + "\n", "utf8");
-            await fs.rename(temporaryPath, statePath);
-        } catch (error) {
-            await fs.unlink(temporaryPath).catch(() => {});
-            throw error;
+function ensureImported() {
+    if (imported) return;
+    importLegacyGachaJsonOnce("relationships-json-import-v1", statePath, parsed => {
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("Arquivo de relacionamentos inválido.");
         }
+        const groups = parsed.groups && typeof parsed.groups === "object" && !Array.isArray(parsed.groups)
+            ? parsed.groups
+            : {};
+        return Object.entries(groups).map(([groupJid, value]) => ({
+            namespace: NAMESPACE, key: groupJid, value
+        }));
     });
-    persistenceQueue = operation.catch(() => {});
-    return operation;
+    imported = true;
 }
 
-async function mutate(mutator) {
-    const operation = mutationQueue.then(async () => {
-        await loadState();
-        const result = mutator();
-        if (result?.changed) await persist();
+function normalizedGroup(value) {
+    const group = value && typeof value === "object" && !Array.isArray(value)
+        ? value
+        : emptyGroup();
+    return {
+        marriages: group.marriages && typeof group.marriages === "object" && !Array.isArray(group.marriages)
+            ? group.marriages
+            : {},
+        lovers: group.lovers && typeof group.lovers === "object" && !Array.isArray(group.lovers)
+            ? group.lovers
+            : {}
+    };
+}
+
+function mutate(groupJid, mutator) {
+    ensureImported();
+    const operation = mutationQueue.then(() => transactGachaRecords(tx => {
+        const group = normalizedGroup(tx.get(NAMESPACE, groupJid));
+        const result = mutator(group);
+        if (result?.changed) tx.set(NAMESPACE, groupJid, group);
         return structuredClone(result);
-    });
+    }));
     mutationQueue = operation.catch(() => {});
     return operation;
 }
 
 export async function getRelationship(groupJid, userJid) {
-    await loadState();
+    ensureImported();
     await mutationQueue;
-    const group = state.groups[groupJid] || { marriages: {}, lovers: {} };
+    const group = normalizedGroup(readGachaRecord(NAMESPACE, groupJid));
     const user = normalizeJid(userJid);
     if (!user) return { spouse: null, lover: null };
     return {
@@ -104,8 +79,7 @@ export async function createMarriage(groupJid, firstJid, secondJid) {
     if (!groupJid?.endsWith("@g.us") || !first || !second || first === second) {
         return { changed: false, ok: false, reason: "invalid" };
     }
-    return mutate(() => {
-        const group = ensureGroup(groupJid);
+    return mutate(groupJid, group => {
         if (group.marriages[first] || group.marriages[second]) {
             return { changed: false, ok: false, reason: "already-married" };
         }
@@ -122,8 +96,7 @@ export async function setLover(groupJid, userJid, loverJid) {
     if (!groupJid?.endsWith("@g.us") || !user || !lover || user === lover) {
         return { changed: false, ok: false, reason: "invalid" };
     }
-    return mutate(() => {
-        const group = ensureGroup(groupJid);
+    return mutate(groupJid, group => {
         const marriage = group.marriages[user];
         if (!marriage) return { changed: false, ok: false, reason: "not-married" };
         if (marriage.partner === lover) return { changed: false, ok: false, reason: "spouse" };
@@ -138,8 +111,7 @@ export async function divorce(groupJid, userJid) {
     if (!groupJid?.endsWith("@g.us") || !user) {
         return { changed: false, ok: false, reason: "invalid" };
     }
-    return mutate(() => {
-        const group = ensureGroup(groupJid);
+    return mutate(groupJid, group => {
         const marriage = group.marriages[user];
         if (!marriage) return { changed: false, ok: false, reason: "not-married" };
         const spouse = normalizeJid(marriage.partner);

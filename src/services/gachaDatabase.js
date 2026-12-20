@@ -1,18 +1,13 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 function resolveDatabasePath() {
     const configured = process.env.GACHA_DB_FILE?.trim();
     if (configured) return configured === ":memory:" ? configured : path.resolve(configured);
-
     const legacyPath = process.env.GACHA_DATA_FILE?.trim()
         || process.env.MULTIGACHA_DATA_FILE?.trim();
-    if (legacyPath) {
-        const resolved = path.resolve(legacyPath);
-        return resolved.replace(/\.json$/i, ".sqlite");
-    }
-
+    if (legacyPath) return path.resolve(legacyPath).replace(/\.json$/i, ".sqlite");
     return path.resolve("data/gacha.sqlite");
 }
 
@@ -37,49 +32,38 @@ function isStorageUnavailable(error) {
 }
 
 function createSchema(target) {
-    target.exec(`
-        CREATE TABLE IF NOT EXISTS gacha_records (
-            namespace TEXT NOT NULL,
-            record_key TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            PRIMARY KEY (namespace, record_key)
-        ) WITHOUT ROWID;
-
-        CREATE TABLE IF NOT EXISTS gacha_metadata (
-            meta_key TEXT PRIMARY KEY,
-            meta_value TEXT NOT NULL
-        ) WITHOUT ROWID;
-    `);
+    target.exec(
+        "CREATE TABLE IF NOT EXISTS gacha_records (" +
+        "namespace TEXT NOT NULL, record_key TEXT NOT NULL, data_json TEXT NOT NULL, " +
+        "PRIMARY KEY (namespace, record_key)) WITHOUT ROWID;" +
+        "CREATE TABLE IF NOT EXISTS gacha_metadata (" +
+        "meta_key TEXT PRIMARY KEY, meta_value TEXT NOT NULL) WITHOUT ROWID;"
+    );
     schemaReady = true;
 }
 
 function openDatabase() {
     if (database) return database;
-
     try {
-        if (databasePath !== ":memory:") {
-            mkdirSync(path.dirname(databasePath), { recursive: true });
-        }
-
+        if (databasePath !== ":memory:") mkdirSync(path.dirname(databasePath), { recursive: true });
         database = new DatabaseSync(databasePath);
         databasePersistent = databasePath !== ":memory:";
+        if (databasePersistent) {
+            try { chmodSync(databasePath, 0o600); } catch {}
+        }
         database.exec("PRAGMA busy_timeout = 5000;");
-
         if (databasePersistent) {
             const mode = database.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode;
             if (String(mode).toLowerCase() !== "wal") {
-                throw new Error(`SQLite não ativou WAL (modo retornado: ${mode || "desconhecido"}).`);
+                throw new Error("SQLite não ativou WAL (modo retornado: " + (mode || "desconhecido") + ").");
             }
             database.exec("PRAGMA synchronous = FULL;");
         }
-
         createSchema(database);
         return database;
     } catch (error) {
         try { database?.close(); } catch {}
         database = null;
-
-        // Um banco existente em modo somente leitura ainda pode ser consultado.
         if (databasePath !== ":memory:") {
             try {
                 const readOnly = new DatabaseSync(databasePath, { readOnly: true });
@@ -90,19 +74,17 @@ function openDatabase() {
                 const hasMetadata = readOnly.prepare(
                     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gacha_metadata'"
                 ).get();
-
                 if (hasRecords && hasMetadata) {
                     database = readOnly;
                     databasePersistent = true;
                     databaseWritable = false;
                     schemaReady = true;
-                    warnPersistence("⚠️ Banco SQLite aberto somente para leitura; alterações ficarão apenas na RAM.");
+                    warnPersistence("⚠️ Banco SQLite aberto somente para leitura; alterações não serão persistidas.");
                     return database;
                 }
                 readOnly.close();
             } catch {}
         }
-
         databasePersistent = false;
         databaseWritable = true;
         database = new DatabaseSync(":memory:");
@@ -122,14 +104,12 @@ function getMetadata(target, key) {
 function writeChanges(target, changes, { ignoreExisting = false } = {}) {
     const insertSql = ignoreExisting
         ? "INSERT OR IGNORE INTO gacha_records (namespace, record_key, data_json) VALUES (?, ?, ?)"
-        : `INSERT INTO gacha_records (namespace, record_key, data_json)
-           VALUES (?, ?, ?)
-           ON CONFLICT(namespace, record_key) DO UPDATE SET data_json = excluded.data_json`;
+        : "INSERT INTO gacha_records (namespace, record_key, data_json) VALUES (?, ?, ?) " +
+          "ON CONFLICT(namespace, record_key) DO UPDATE SET data_json = excluded.data_json";
     const upsert = target.prepare(insertSql);
     const remove = target.prepare(
         "DELETE FROM gacha_records WHERE namespace = ? AND record_key = ?"
     );
-
     for (const change of changes) {
         if (!change || typeof change.namespace !== "string" || typeof change.key !== "string") {
             throw new TypeError("Registro SQLite inválido.");
@@ -142,9 +122,15 @@ function writeChanges(target, changes, { ignoreExisting = false } = {}) {
     }
 }
 
+export function readGachaRecord(namespace, key) {
+    const row = openDatabase().prepare(
+        "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+    ).get(namespace, key);
+    return row ? JSON.parse(row.data_json) : undefined;
+}
+
 export function readGachaRecords(namespace) {
-    const target = openDatabase();
-    const rows = target.prepare(
+    const rows = openDatabase().prepare(
         "SELECT record_key, data_json FROM gacha_records WHERE namespace = ?"
     ).all(namespace);
     const records = {};
@@ -153,33 +139,83 @@ export function readGachaRecords(namespace) {
 }
 
 export function listGachaRecordNamespaces(prefix) {
-    const target = openDatabase();
-    return target.prepare(
+    return openDatabase().prepare(
         "SELECT DISTINCT namespace FROM gacha_records WHERE namespace LIKE ? ORDER BY namespace"
-    ).all(`${prefix}%`).map(row => row.namespace);
+    ).all(String(prefix) + "%").map(row => row.namespace);
 }
 
-export function importLegacyGachaJsonOnce(marker, filePath, transform) {
+// Callback síncrona dentro de BEGIN IMMEDIATE: read-modify-write e múltiplas chaves são atômicos.
+export function transactGachaRecords(operation) {
+    if (typeof operation !== "function") throw new TypeError("A transação SQLite precisa de uma função.");
+    const target = openDatabase();
+    if (!databaseWritable) {
+        throw new Error("O banco SQLite está somente para leitura; não foi possível salvar a alteração.");
+    }
+    target.exec("BEGIN IMMEDIATE;");
+    const selectOne = target.prepare(
+        "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+    );
+    const selectAll = target.prepare(
+        "SELECT record_key, data_json FROM gacha_records WHERE namespace = ?"
+    );
+    const upsert = target.prepare(
+        "INSERT INTO gacha_records (namespace, record_key, data_json) VALUES (?, ?, ?) " +
+        "ON CONFLICT(namespace, record_key) DO UPDATE SET data_json = excluded.data_json"
+    );
+    const remove = target.prepare(
+        "DELETE FROM gacha_records WHERE namespace = ? AND record_key = ?"
+    );
+    const clear = target.prepare("DELETE FROM gacha_records WHERE namespace = ?");
+    const tx = {
+        get(namespace, key) {
+            const row = selectOne.get(namespace, key);
+            return row ? JSON.parse(row.data_json) : undefined;
+        },
+        list(namespace) {
+            const result = {};
+            for (const row of selectAll.all(namespace)) result[row.record_key] = JSON.parse(row.data_json);
+            return result;
+        },
+        set(namespace, key, value) {
+            if (typeof namespace !== "string" || typeof key !== "string") {
+                throw new TypeError("Namespace e chave SQLite precisam ser textos.");
+            }
+            if (value === undefined) remove.run(namespace, key);
+            else upsert.run(namespace, key, JSON.stringify(value));
+        },
+        delete(namespace, key) {
+            remove.run(namespace, key);
+        },
+        clear(namespace) {
+            clear.run(namespace);
+        }
+    };
+    try {
+        const result = operation(tx);
+        if (result && typeof result.then === "function") {
+            throw new TypeError("A função de transação SQLite precisa ser síncrona.");
+        }
+        target.exec("COMMIT;");
+        return result;
+    } catch (error) {
+        try { target.exec("ROLLBACK;"); } catch {}
+        if (isStorageUnavailable(error)) {
+            databaseWritable = false;
+            warnPersistence("⚠️ SQLite não conseguiu gravar; novas alterações não serão persistidas.", error);
+        }
+        throw error;
+    }
+}
+
+export function importLegacyGachaRecordsOnce(marker, getRecords) {
     const target = openDatabase();
     if (getMetadata(target, marker) !== null) return [];
-
-    let records = [];
-    try {
-        const raw = readFileSync(path.resolve(filePath), "utf8");
-        const parsed = JSON.parse(raw);
-        records = typeof transform === "function" ? transform(parsed) : [];
-        if (!Array.isArray(records)) {
-            throw new TypeError("A migração JSON precisa retornar uma lista de registros.");
-        }
-    } catch (error) {
-        if (error?.code !== "ENOENT") throw error;
-    }
-
+    const records = typeof getRecords === "function" ? getRecords() : getRecords;
+    if (!Array.isArray(records)) throw new TypeError("A migração JSON precisa retornar uma lista de registros.");
     if (!databaseWritable) {
-        warnPersistence("⚠️ Migração SQLite não gravada; os dados JSON serão mantidos apenas na RAM.");
+        warnPersistence("⚠️ Migração SQLite não gravada; os dados antigos foram mantidos.");
         return records;
     }
-
     target.exec("BEGIN IMMEDIATE;");
     try {
         writeChanges(target, records, { ignoreExisting: true });
@@ -191,23 +227,33 @@ export function importLegacyGachaJsonOnce(marker, filePath, transform) {
         try { target.exec("ROLLBACK;"); } catch {}
         if (isStorageUnavailable(error)) {
             databaseWritable = false;
-            warnPersistence("⚠️ Não foi possível concluir a migração no disco; os dados JSON serão mantidos na RAM.", error);
+            warnPersistence("⚠️ Não foi possível concluir a migração no disco; os arquivos JSON foram mantidos.", error);
             return records;
         }
         throw error;
     }
-
     return records;
 }
 
-export function persistGachaRecordChanges(changes) {
-    if (!Array.isArray(changes) || changes.length === 0 || !databaseWritable) {
-        return false;
-    }
+export function importLegacyGachaJsonOnce(marker, filePath, transform) {
+    return importLegacyGachaRecordsOnce(marker, () => {
+        let parsed;
+        try {
+            parsed = JSON.parse(readFileSync(path.resolve(filePath), "utf8"));
+        } catch (error) {
+            if (error?.code === "ENOENT") return [];
+            throw error;
+        }
+        const records = typeof transform === "function" ? transform(parsed) : [];
+        if (!Array.isArray(records)) throw new TypeError("A migração JSON precisa retornar uma lista de registros.");
+        return records;
+    });
+}
 
+export function persistGachaRecordChanges(changes) {
+    if (!Array.isArray(changes) || changes.length === 0 || !databaseWritable) return false;
     const target = openDatabase();
     if (!databaseWritable) return false;
-
     target.exec("BEGIN IMMEDIATE;");
     try {
         writeChanges(target, changes);
@@ -234,10 +280,5 @@ export function checkpointGachaDatabase() {
 }
 
 export function getGachaDatabaseStatus() {
-    return {
-        path: databasePath,
-        persistent: databasePersistent,
-        writable: databaseWritable,
-        schemaReady
-    };
+    return { path: databasePath, persistent: databasePersistent, writable: databaseWritable, schemaReady };
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const temporaryDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "chiru-command-limiter-")
@@ -10,6 +11,8 @@ const temporaryDirectory = await fs.mkdtemp(
 
 const limitsFile = path.join(temporaryDirectory, "command-limits.json");
 process.env.COMMAND_LIMITS_FILE = limitsFile;
+const databasePath = path.join(temporaryDirectory, "chiru.sqlite");
+process.env.GACHA_DB_FILE = databasePath;
 
 const {
     getGroupCommandLimits,
@@ -36,11 +39,20 @@ test("settings persist independently for each group and serialize concurrent wri
     assert.equal(await isCommandEnabled(groupB, "play"), true);
     assert.equal(await isCommandEnabled(groupB, "sticker"), false);
 
-    const saved = JSON.parse(await fs.readFile(limitsFile, "utf8"));
-    assert.deepEqual(saved, {
-        [groupA]: { play: false },
-        [groupB]: { sticker: false }
-    });
+    const database = new DatabaseSync(databasePath);
+    try {
+        const savedA = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("command-limits", groupA);
+        const savedB = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("command-limits", groupB);
+        assert.deepEqual(JSON.parse(savedA.data_json), { play: false });
+        assert.deepEqual(JSON.parse(savedB.data_json), { sticker: false });
+        assert.equal(database.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    } finally {
+        database.close();
+    }
 
     await setCommandEnabled(groupA, "play", true);
     assert.equal(await isCommandEnabled(groupA, "play"), true);

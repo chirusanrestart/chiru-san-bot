@@ -1,12 +1,19 @@
-import fs from "node:fs/promises";
 import path from "node:path";
+import { importLegacyGachaJsonOnce, transactGachaRecords } from "../services/gachaDatabase.js";
 
-const directory = path.resolve("src/data");
-const file = path.join(directory, "memory.json");
-
-// Serializa as operações para evitar que duas mensagens sobrescrevam
-// a memória uma da outra durante leituras/gravações concorrentes.
+const file = path.resolve(process.env.USER_MEMORY_FILE?.trim() || "src/data/memory.json");
+const NAMESPACE = "user-memory";
+let imported = false;
 let operationQueue = Promise.resolve();
+
+function ensureImported() {
+    if (imported) return;
+    importLegacyGachaJsonOnce("user-memory-json-import-v1", file, parsed => {
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+        return Object.entries(parsed).map(([userId, value]) => ({ namespace: NAMESPACE, key: userId, value }));
+    });
+    imported = true;
+}
 
 function serialize(operation) {
     const current = operationQueue.then(operation, operation);
@@ -14,63 +21,26 @@ function serialize(operation) {
     return current;
 }
 
-async function loadMemory() {
-    await fs.mkdir(directory, { recursive: true });
-
-    try {
-        const content = await fs.readFile(file, "utf8");
-        const parsed = JSON.parse(content);
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-            ? parsed
-            : {};
-    } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        await saveMemory({});
-        return {};
-    }
-}
-
-async function saveMemory(data) {
-    await fs.mkdir(directory, { recursive: true });
-    const temporaryFile = `${file}.tmp`;
-    await fs.writeFile(temporaryFile, JSON.stringify(data, null, 2));
-    await fs.rename(temporaryFile, file);
-}
-
 export async function getUserMemory(id) {
-    return serialize(async () => {
-        const memory = await loadMemory();
-
-        if (!memory[id]) {
-            memory[id] = { history: [] };
-            await saveMemory(memory);
+    ensureImported();
+    return serialize(() => transactGachaRecords(tx => {
+        let memory = tx.get(NAMESPACE, String(id));
+        if (!memory || typeof memory !== "object" || Array.isArray(memory)) {
+            memory = { history: [] };
+            tx.set(NAMESPACE, String(id), memory);
         }
-
-        return memory[id];
-    });
+        return memory;
+    }));
 }
 
 export async function saveUserMessage(id, user, ai) {
-    return serialize(async () => {
-        const memory = await loadMemory();
-
-        if (!memory[id]) {
-            memory[id] = { history: [] };
-        }
-
-        if (!Array.isArray(memory[id].history)) {
-            memory[id].history = [];
-        }
-
-        memory[id].history.push({
-            user,
-            ai,
-            date: Date.now()
-        });
-
-        // Mantém somente as últimas 10 mensagens.
-        memory[id].history = memory[id].history.slice(-10);
-
-        await saveMemory(memory);
-    });
+    ensureImported();
+    return serialize(() => transactGachaRecords(tx => {
+        const key = String(id);
+        const memory = tx.get(NAMESPACE, key) || { history: [] };
+        if (!Array.isArray(memory.history)) memory.history = [];
+        memory.history.push({ user, ai, date: Date.now() });
+        memory.history = memory.history.slice(-10);
+        tx.set(NAMESPACE, key, memory);
+    }));
 }
