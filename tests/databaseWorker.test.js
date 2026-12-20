@@ -106,6 +106,12 @@ test("drains requests on close and can reopen the same database file", async () 
     await api.openDatabase({ path: databasePath });
     activeDatabase = true;
 
+    const migrationSnapshot = await api.requestDatabase("database.migrations.list");
+    assert.deepEqual(
+        migrationSnapshot.map(row => ({ version: row.version, name: row.name })),
+        [{ version: 1, name: "core" }]
+    );
+
     const pending = Array.from({ length: 12 }, (_, index) =>
         api.requestDatabase("database.ping", { nonce: `before-close-${index}` })
     );
@@ -119,6 +125,8 @@ test("drains requests on close and can reopen the same database file", async () 
     await api.openDatabase({ path: databasePath });
     activeDatabase = true;
     const afterReopen = await api.requestDatabase("database.ping", { nonce: "after-reopen" });
+    const migrationsAfterReopen = await api.requestDatabase("database.migrations.list");
+    assert.deepEqual(migrationsAfterReopen, migrationSnapshot);
 
     assert.deepEqual(afterReopen, {
         ok: true,
