@@ -41,6 +41,7 @@ import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
 import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
+import { createDatabaseShutdownHandler, startWithDatabase } from "./database/startup.js";
 import { isEnabled } from "./services/autoSticker.js";
 
 import { downloadMedia } from "./utils/download.js";
@@ -658,7 +659,7 @@ async function createAutoSticker(sock, msg) {
     }
 }
 
-async function startBotInternal() {
+async function startBotAfterDatabase() {
     try {
         const initialPacks = await getMegapackHistory();
         console.log(`📚 Catálogo do megapack carregado: ${initialPacks.length} nomes.`);
@@ -888,7 +889,21 @@ async function startBotInternal() {
                     setTimeout(() => {
                         if (sock === activeSocket) return;
 
-                        startBot().catch(error => {
+                        const shutdownDatabase = createDatabaseShutdownHandler();
+
+process.once("SIGINT", () => {
+    shutdownDatabase("SIGINT").catch(error => {
+        console.error("❌ Falha ao encerrar o banco:", error?.message || error);
+    });
+});
+
+process.once("SIGTERM", () => {
+    shutdownDatabase("SIGTERM").catch(error => {
+        console.error("❌ Falha ao encerrar o banco:", error?.message || error);
+    });
+});
+
+startBot().catch(error => {
                             console.error("❌ Falha na reconexão:", error);
                         });
                     }, reconnectDelay);
@@ -900,6 +915,10 @@ async function startBotInternal() {
     );
 
     await commandsLoadPromise;
+}
+
+async function startBotInternal() {
+    return startWithDatabase(startBotAfterDatabase);
 }
 
 async function startBot() {
