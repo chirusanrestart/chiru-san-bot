@@ -342,7 +342,7 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180_000);
+  const timer = setTimeout(() => controller.abort(), 240_000);
   timer.unref?.();
 
   try {
