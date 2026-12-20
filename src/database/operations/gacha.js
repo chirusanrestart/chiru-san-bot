@@ -104,12 +104,12 @@ function statements(db) {
 
 function normalizeUserJid(value) {
     if (typeof value !== "string") return "";
-    const match = /^(\\d+(?::\\d+)?|[A-Za-z0-9._-]+)@(s\\.whatsapp\\.net|lid)$/.exec(value.trim());
+    const match = /^(\d+(?::\d+)?|[A-Za-z0-9._-]+)@(s\.whatsapp\.net|lid)$/.exec(value.trim());
     return match ? `${match[1].split(":")[0]}@${match[2]}` : "";
 }
 
 function normalizeGroupJid(value) {
-    return typeof value === "string" && /^\\d+(?:-\\d+)?@g\\.us$/.test(value) ? value : "";
+    return typeof value === "string" && /^\d+(?:-\d+)?@g\.us$/.test(value) ? value : "";
 }
 
 function rollbackResult(result) {
