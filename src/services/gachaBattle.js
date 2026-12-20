@@ -5,7 +5,7 @@ export const GACHA_CHALLENGE_TIMEOUT_MS = 5 * 60 * 1000;
 export const GACHA_TURN_TIMEOUT_MS = 15 * 60 * 1000;
 
 function normalizeGroupJid(groupJid) {
-    return typeof groupJid === "string" && /^\\d+(?:-\\d+)?@g\\.us$/.test(groupJid)
+    return typeof groupJid === "string" && /^\d+(?:-\d+)?@g\.us$/.test(groupJid)
         ? groupJid
         : "";
 }
