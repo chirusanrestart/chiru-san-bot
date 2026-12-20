@@ -96,7 +96,7 @@ function importBooleanMap(database, file, label, settingKey, useEnabledGroups = 
 }
 
 export function importLegacyGroupState(database) {
-    return importBooleanMap(database, "data/group-states.json", "estado dos grupos", "bot_enabled");
+    return importBooleanMap(database, process.env.GROUP_STATE_FILE?.trim() || "data/group-states.json", "estado dos grupos", "bot_enabled");
 }
 
 export function importLegacyWelcomeSettings(database) {
@@ -111,7 +111,7 @@ export function importLegacyWelcomeSettings(database) {
 export function importLegacyAutoSticker(database) {
     return importBooleanMap(
         database,
-        "src/data/autosticker.json",
+        process.env.AUTOSTICKER_SETTINGS_FILE?.trim() || "src/data/autosticker.json",
         "configurações de auto-sticker",
         "autosticker_enabled",
         true
@@ -119,7 +119,7 @@ export function importLegacyAutoSticker(database) {
 }
 
 export function importLegacyMenuSettings(database) {
-    const data = readSource("data/menu-settings.json", "configurações do menu");
+    const data = readSource(process.env.MENU_SETTINGS_FILE?.trim() || "data/menu-settings.json", "configurações do menu");
     if (!data) return { imported: false, reason: "missing", source: path.resolve("data/menu-settings.json") };
     const { source, raw, parsed } = data;
     if (imported(database, source)) return { imported: false, reason: "already_imported", source };
