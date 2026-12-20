@@ -1,8 +1,9 @@
 import { coreMigration } from "./0001-core.js";
 import { gachaMigration } from "./0002-gacha.js";
 import { multiRpgMigration } from "./0003-multirpg.js";
+import { relationshipsMigration } from "./0004-relationships.js";
 
-export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration]);
+export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration, relationshipsMigration]);
 
 function validateMigrations(migrations) {
     if (!Array.isArray(migrations)) {
