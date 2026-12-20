@@ -1,6 +1,7 @@
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { unlink, stat } from "node:fs/promises";
+import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 
 const execCommand = promisify(exec);
 const execAsync = (command, options = {}) =>
@@ -259,8 +260,8 @@ export async function runFFmpegSticker(
                     if (type === "video") {
                         const info = await stat(output);
 
-                        // WhatsApp costuma limitar figurinhas animadas a cerca de 500 KB.
-                        if (info.size > 500 * 1024) {
+                        // Reserva espaço para os metadados adicionados após a codificação.
+                        if (info.size > MAX_ANIMATED_STICKER_ENCODED_BYTES) {
                             console.warn(
                                 `⚠️ Figurinha animada grande demais: ${Math.round(info.size / 1024)} KB; tentando comprimir mais`
                             );
