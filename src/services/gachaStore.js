@@ -1,18 +1,18 @@
-import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import {
+    checkpointGachaDatabase,
+    importLegacyGachaJsonOnce,
+    persistGachaRecordChanges,
+    readGachaRecords
+} from "./gachaDatabase.js";
 
 const statePath = path.resolve(process.env.GACHA_DATA_FILE?.trim() || "data/gacha.json");
-const FLUSH_DELAY_MS = 750;
+const USER_NAMESPACE = "classic:user";
+const BATTLE_NAMESPACE = "classic:battle";
 
 let statePromise = null;
 let state = null;
-let stateRevision = 0;
-let persistedRevision = 0;
 let mutationQueue = Promise.resolve();
-let persistenceQueue = Promise.resolve();
-let flushTimer = null;
-let persistenceEnabled = true;
 
 function createEmptyState() {
     return { version: 1, updatedAt: null, users: {}, battles: {} };
@@ -22,8 +22,12 @@ function validateState(parsed) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("O arquivo Gacha precisa conter um objeto JSON.");
     }
-    const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users) ? parsed.users : {};
-    const battles = parsed.battles && typeof parsed.battles === "object" && !Array.isArray(parsed.battles) ? parsed.battles : {};
+    const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)
+        ? parsed.users
+        : {};
+    const battles = parsed.battles && typeof parsed.battles === "object" && !Array.isArray(parsed.battles)
+        ? parsed.battles
+        : {};
     return {
         version: 1,
         updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : null,
@@ -32,103 +36,177 @@ function validateState(parsed) {
     };
 }
 
+function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
+    const draft = {
+        ...source,
+        users: { ...source.users },
+        battles: { ...source.battles }
+    };
+    const copiedUsers = new Set();
+    const copiedBattles = new Set();
+
+    const users = new Proxy(draft.users, {
+        get(target, property, receiver) {
+            if (typeof property !== "string") return Reflect.get(target, property, receiver);
+            dirtyUsers.add(property);
+            const value = Reflect.get(target, property, receiver);
+            if (value === undefined || copiedUsers.has(property)) return value;
+
+            const copy = structuredClone(value);
+            copiedUsers.add(property);
+            Reflect.set(target, property, copy, receiver);
+            return copy;
+        },
+        set(target, property, value, receiver) {
+            if (typeof property === "string") {
+                dirtyUsers.add(property);
+                copiedUsers.add(property);
+            }
+            return Reflect.set(target, property, value, receiver);
+        },
+        deleteProperty(target, property) {
+            if (typeof property === "string") {
+                dirtyUsers.add(property);
+                copiedUsers.add(property);
+            }
+            return Reflect.deleteProperty(target, property);
+        }
+    });
+
+    const battles = new Proxy(draft.battles, {
+        get(target, property, receiver) {
+            if (typeof property !== "string") return Reflect.get(target, property, receiver);
+            dirtyBattles.add(property);
+            const value = Reflect.get(target, property, receiver);
+            if (value === undefined || copiedBattles.has(property)) return value;
+
+            const copy = structuredClone(value);
+            copiedBattles.add(property);
+            Reflect.set(target, property, copy, receiver);
+            return copy;
+        },
+        set(target, property, value, receiver) {
+            if (typeof property === "string") {
+                dirtyBattles.add(property);
+                copiedBattles.add(property);
+            }
+            return Reflect.set(target, property, value, receiver);
+        },
+        deleteProperty(target, property) {
+            if (typeof property === "string") {
+                dirtyBattles.add(property);
+                copiedBattles.add(property);
+            }
+            return Reflect.deleteProperty(target, property);
+        }
+    });
+
+    const view = new Proxy(draft, {
+        get(target, property, receiver) {
+            if (property === "users") return users;
+            if (property === "battles") return battles;
+            return Reflect.get(target, property, receiver);
+        }
+    });
+    return { draft, view };
+}
+
 async function loadState() {
     if (state) return state;
     if (!statePromise) {
-        statePromise = fs.readFile(statePath, "utf8")
-            .then(raw => {
-                state = validateState(JSON.parse(raw));
-                return state;
-            })
-            .catch(error => {
-                if (error.code === "ENOENT") {
-                    state = createEmptyState();
-                    return state;
+        statePromise = Promise.resolve().then(() => {
+            const legacyRecords = importLegacyGachaJsonOnce(
+                "classic-json-import-v1",
+                statePath,
+                parsed => {
+                    const legacy = validateState(parsed);
+                    return [
+                        ...Object.entries(legacy.users).map(([key, value]) => ({
+                            namespace: USER_NAMESPACE,
+                            key,
+                            value
+                        })),
+                        ...Object.entries(legacy.battles).map(([key, value]) => ({
+                            namespace: BATTLE_NAMESPACE,
+                            key,
+                            value
+                        }))
+                    ];
                 }
-                if (["EACCES", "EPERM", "EROFS"].includes(error.code)) {
-                    persistenceEnabled = false;
-                    state = createEmptyState();
-                    console.warn("⚠️ Arquivo do Gacha sem permissão de leitura; usando apenas RAM neste processo.");
-                    return state;
-                }
-                statePromise = null;
-                throw error;
-            });
+            );
+
+            const legacyUsers = {};
+            const legacyBattles = {};
+            for (const record of legacyRecords) {
+                if (record.namespace === USER_NAMESPACE) legacyUsers[record.key] = record.value;
+                if (record.namespace === BATTLE_NAMESPACE) legacyBattles[record.key] = record.value;
+            }
+
+            state = {
+                version: 1,
+                updatedAt: null,
+                users: { ...legacyUsers, ...readGachaRecords(USER_NAMESPACE) },
+                battles: { ...legacyBattles, ...readGachaRecords(BATTLE_NAMESPACE) }
+            };
+            return state;
+        }).catch(error => {
+            statePromise = null;
+            throw error;
+        });
     }
     return statePromise;
-}
-
-function scheduleFlush() {
-    if (flushTimer) clearTimeout(flushTimer);
-    flushTimer = setTimeout(() => {
-        flushTimer = null;
-        flushGachaState().catch(error => {
-            console.error("❌ Não consegui salvar o Gacha:", error?.message || error);
-        });
-    }, FLUSH_DELAY_MS);
-    flushTimer.unref?.();
-}
-
-async function persistSnapshot(snapshot, revision) {
-    if (!persistenceEnabled) return false;
-    const operation = persistenceQueue.then(async () => {
-        if (!persistenceEnabled || revision <= persistedRevision) return false;
-        const temporaryPath = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
-        try {
-            await fs.mkdir(path.dirname(statePath), { recursive: true });
-            await fs.writeFile(temporaryPath, `${JSON.stringify(snapshot)}\n`, "utf8");
-            await fs.rename(temporaryPath, statePath);
-            persistedRevision = revision;
-            return true;
-        } catch (error) {
-            await fs.unlink(temporaryPath).catch(() => {});
-            if (["EACCES", "EPERM", "EROFS", "ENOSPC"].includes(error.code)) {
-                persistenceEnabled = false;
-                console.warn("⚠️ Não foi possível salvar o Gacha em disco; os dados continuarão em RAM até o processo encerrar.");
-                return false;
-            }
-            throw error;
-        }
-    });
-    persistenceQueue = operation.catch(() => {});
-    return operation;
 }
 
 export async function readGachaState(reader) {
     await loadState();
     await mutationQueue;
-    const snapshot = structuredClone(state);
-    return typeof reader === "function" ? reader(snapshot) : snapshot;
+    if (typeof reader === "function") return structuredClone(reader(state));
+    return structuredClone(state);
 }
 
 export async function mutateGachaState(mutator, options = {}) {
     if (typeof mutator !== "function") throw new TypeError("mutator precisa ser uma função.");
+
     const operation = mutationQueue.then(async () => {
         await loadState();
-        const result = mutator(state);
-        const shouldPersist = typeof options.shouldPersist === "function" ? options.shouldPersist(result) : true;
+
+        const dirtyUsers = new Set();
+        const dirtyBattles = new Set();
+        const { draft, view } = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+        const result = mutator(view);
+        const safeResult = structuredClone(result);
+        const shouldPersist = typeof options.shouldPersist === "function"
+            ? options.shouldPersist(result)
+            : true;
+
         if (shouldPersist) {
-            state.updatedAt = Date.now();
-            stateRevision++;
-            scheduleFlush();
+            draft.updatedAt = Date.now();
+            const changes = [
+                ...[...dirtyUsers].map(key => ({
+                    namespace: USER_NAMESPACE,
+                    key,
+                    value: draft.users[key]
+                })),
+                ...[...dirtyBattles].map(key => ({
+                    namespace: BATTLE_NAMESPACE,
+                    key,
+                    value: draft.battles[key]
+                }))
+            ];
+            // Só publica o novo estado em RAM depois que a transação SQLite termina.
+            persistGachaRecordChanges(changes);
         }
-        return structuredClone(result);
+
+        state = draft;
+        return safeResult;
     });
+
     mutationQueue = operation.catch(() => {});
     return operation;
 }
 
 export async function flushGachaState() {
-    if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushTimer = null;
-    }
     await mutationQueue;
-    await loadState();
-    if (persistenceEnabled && stateRevision > persistedRevision) {
-        await persistSnapshot(structuredClone(state), stateRevision);
-    } else {
-        await persistenceQueue;
-    }
+    checkpointGachaDatabase();
     return true;
 }

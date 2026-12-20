@@ -19,7 +19,7 @@
     "test:owner": "node --test tests/ownerAuth.test.js",
     "test:cpu": "node --test tests/cpuLoadController.test.js",
     "test:resources": "node --test tests/resourceController.test.js tests/cpuLoadController.test.js",
-    "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js",
+    "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js tests/gachaMigration.test.js",
     "test:multirpg": "node --test tests/multigacha.test.js",
     "test:relationships": "node --test tests/relationshipStore.test.js"
   },

@@ -131,6 +131,27 @@ test("comandos públicos são distintos e detectáveis", async () => {
   assert.deepEqual(commands.map(x => x.default.name), ["zzz", "genshin", "tof"]);
 });
 
+test("concurrent character purchases and sales cannot duplicate coins or inventory", async () => {
+  const user = "1515@s.whatsapp.net";
+  const purchases = await Promise.all(
+    Array.from({ length: 4 }, () => service.unlockCharacter("genshin", user, "Amber"))
+  );
+
+  assert.equal(purchases.filter(result => result.ok).length, 1);
+  assert.equal(purchases.filter(result => result.reason === "owned").length, 3);
+  assert.equal((await service.getProfile("genshin", user)).profile.coins, 100);
+
+  const sales = await Promise.all(
+    Array.from({ length: 4 }, () => service.sellCharacter("genshin", user, "Amber"))
+  );
+  assert.equal(sales.filter(result => result.ok).length, 1);
+  assert.equal(sales.filter(result => result.reason === "not_owned").length, 3);
+
+  const finalProfile = (await service.getProfile("genshin", user)).profile;
+  assert.equal(finalProfile.characters.amber, undefined);
+  assert.equal(finalProfile.coins, 100 + sales.find(result => result.ok).totalPrice);
+});
+
 test.after(async () => {
   await service.flush();
   await fs.rm(tmp, { recursive: true, force: true });
