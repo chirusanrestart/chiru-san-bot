@@ -34,7 +34,7 @@ O áudio é extraído do vídeo com duração limitada a cinco segundos. A dispo
 
 ## 📋 Requisitos
 
-- Node.js compatível com as dependências do projeto
+- Node.js 22.13 ou superior (Node.js 24 LTS recomendado; o SQLite usa o módulo integrado `node:sqlite`)
 - npm
 - Melissa API configurada em `MELISSA_API` para processamento remoto de mídia; FFmpeg local é opcional e serve como fallback
 - Uma conta do WhatsApp
@@ -114,7 +114,11 @@ O Chiru Gacha é um minijogo gratuito de coleção inspirado em RPGs por turnos.
 
 As chances por invocação são: Comum 55%, Raro 25%, Épico 13%, Lendário 6% e Mítico 1%. Desafios pendentes expiram em cinco minutos e turnos sem ação expiram em quinze minutos. O recurso não usa compras reais, e batalhas não exigem moedas para entrar.
 
-O estado é salvo em `data/gacha.json`, arquivo local ignorado pelo Git. O serviço mantém uma cópia em RAM e grava alterações de forma agrupada e atômica. Em hosts sem permissão de escrita, continua funcionando em RAM durante o processo, mas os dados novos não sobrevivem ao reinício.
+O estado dos gachas é salvo em `data/gacha.sqlite`, um banco SQLite local compartilhado pelo Chiru Gacha e pelos gachas de ZZZ, Genshin Impact e Tower of Fantasy. Os perfis de jogadores e as batalhas ficam em registros separados, para que uma alteração não precise regravar o arquivo inteiro. As operações de compra, venda, invocação, recompensa, treinamento e batalha são gravadas em transações SQLite; o modo WAL permite leituras durante uma escrita, enquanto o processo do bot organiza as alterações de estado em fila. O SQLite permite vários leitores, mas mantém apenas um escritor por vez.
+
+Na primeira inicialização, o serviço importa automaticamente os dados antigos de `data/gacha.json` e `data/multigacha.json`, quando esses arquivos existem. A importação é registrada no banco e acontece uma única vez. Os arquivos JSON originais não são apagados nem modificados: mantenha-os como cópia de segurança até confirmar que os perfis foram migrados corretamente. O banco e os arquivos auxiliares WAL são locais e ignorados pelo Git.
+
+O caminho padrão é `data/gacha.sqlite`. Para escolher outro caminho, configure `GACHA_DB_FILE` no ambiente antes de iniciar o bot. Execute apenas uma instância do Chiru por banco: a fila em memória protege as operações simultâneas dentro do processo, mas instâncias separadas teriam caches independentes.
 
 O comando `.personagem` continua reservado à seleção do personagem de IA. Para personagens do Gacha, use `.ficha`.
 
@@ -140,6 +144,7 @@ npm run test:rank
 npm run test:gif
 npm run test:marriage
 npm run test:gacha
+npm run test:multirpg
 ```
 
 ## 🔐 Privacidade e segurança
