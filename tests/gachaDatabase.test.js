@@ -299,7 +299,7 @@ test("malformed legacy JSON aborts startup without marking the import or adding 
 
             assert.equal(importCount, 0);
             assert.equal(profileCount, 0);
-            assert.equal(migrationCount, 3);
+            assert.equal(migrationCount, 4);
         } finally {
             database.close();
         }
