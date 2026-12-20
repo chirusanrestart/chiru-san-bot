@@ -20,7 +20,7 @@ jobs:
           node-version: 24
 
       - name: Install dependencies without lockfile
-        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund --legacy-peer-deps
 
       - name: Run Rank tests
         run: npm run test:rank
