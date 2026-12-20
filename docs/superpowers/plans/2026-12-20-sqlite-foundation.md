@@ -85,6 +85,9 @@
 - Modify: .github/workflows/compatibility.yml
 - Modify: .github/workflows/integrity.yml
 - Modify: .github/workflows/sqlite-persistence.yml
+- Modify: .github/workflows/command-limiter.yml
+- Modify: .github/workflows/download-queue.yml
+- Modify: .github/workflows/rank-command-limiter.yml
 - Test: tests/databaseStartup.test.js
 
 **Interfaces:**
@@ -97,7 +100,7 @@
 - [ ] Step 2: Run node --test tests/databaseStartup.test.js and verify RED.
 - [ ] Step 3: Route startBotInternal through startWithDatabase so the database opens before Megapack/cache/Baileys startup; register idempotent SIGINT/SIGTERM handlers that drain and close the worker; declare the Node 24 engine, add test:database, expose CHIRU_DB_PATH in .env.example, and ignore data/chiru.sqlite plus its -wal and -shm files.
 - [ ] Step 4: Document first-run migration, CHIRU_DB_PATH, backup and restore in README. Do not claim that the migration is complete until domain plans have imported their legacy files.
-- [ ] Step 5: Update compatibility/integrity workflows to Node 24 because the runtime now requires node:sqlite. Run npm run test:database and npm run check:syntax on Node 24; commit the startup, CI and documentation changes.
+- [ ] Step 5: Update compatibility/integrity workflows to Node 24 because the runtime now requires node:sqlite. Use npm ci/npm install with --legacy-peer-deps in CI and README, matching the existing lockfile and preventing npm 11 from adding Baileys' unused Sharp peer dependency. Run npm run test:database and npm run check:syntax on Node 24; commit the startup, CI and documentation changes.
 
 ### Task 4: Foundation regression gate
 
