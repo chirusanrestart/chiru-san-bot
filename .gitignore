@@ -24,3 +24,7 @@ data/group-rankings.json.*.tmp
 
 data/gacha.json
 data/gacha.json.*.tmp
+
+data/chiru.sqlite
+data/chiru.sqlite-wal
+data/chiru.sqlite-shm
