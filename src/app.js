@@ -891,6 +891,13 @@ async function startBotAfterDatabase() {
 
                         const shutdownDatabase = createDatabaseShutdownHandler();
 
+const handleStartupFailure = (error, message) => {
+    console.error(message, error);
+    shutdownDatabase("STARTUP_FAILURE").catch(shutdownError => {
+        console.error("❌ Falha ao encerrar após erro de inicialização:", shutdownError?.message || shutdownError);
+    });
+};
+
 process.once("SIGINT", () => {
     shutdownDatabase("SIGINT").catch(error => {
         console.error("❌ Falha ao encerrar o banco:", error?.message || error);
@@ -904,7 +911,7 @@ process.once("SIGTERM", () => {
 });
 
 startBot().catch(error => {
-                            console.error("❌ Falha na reconexão:", error);
+                            handleStartupFailure(error, "❌ Falha na reconexão:");
                         });
                     }, reconnectDelay);
                 } catch (error) {
@@ -934,5 +941,5 @@ async function startBot() {
 }
 
 startBot().catch(error => {
-    console.error("❌ Falha ao iniciar o bot:", error);
+    handleStartupFailure(error, "❌ Falha ao iniciar o bot:");
 });
