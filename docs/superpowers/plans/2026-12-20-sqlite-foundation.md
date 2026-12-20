@@ -79,7 +79,12 @@
 - Modify: src/app.js
 - Modify: package.json
 - Modify: .gitignore
+- Modify: .env.example
+- Modify: package-lock.json
 - Modify: README.md
+- Modify: .github/workflows/compatibility.yml
+- Modify: .github/workflows/integrity.yml
+- Modify: .github/workflows/sqlite-persistence.yml
 - Test: tests/databaseStartup.test.js
 
 **Interfaces:**
@@ -90,9 +95,9 @@
 
 - [ ] Step 1: Add tests proving database initialization happens before bot startup and a failed database open prevents Baileys startup.
 - [ ] Step 2: Run node --test tests/databaseStartup.test.js and verify RED.
-- [ ] Step 3: Add openDatabase to the beginning of startBotInternal, add graceful close handling, declare the Node 24 engine, and add data/chiru.sqlite plus its -wal and -shm files to .gitignore.
+- [ ] Step 3: Route startBotInternal through startWithDatabase so the database opens before Megapack/cache/Baileys startup; register idempotent SIGINT/SIGTERM handlers that drain and close the worker; declare the Node 24 engine, add test:database, expose CHIRU_DB_PATH in .env.example, and ignore data/chiru.sqlite plus its -wal and -shm files.
 - [ ] Step 4: Document first-run migration, CHIRU_DB_PATH, backup and restore in README. Do not claim that the migration is complete until domain plans have imported their legacy files.
-- [ ] Step 5: Run npm run check:syntax and the foundation tests; commit the startup and documentation changes.
+- [ ] Step 5: Update compatibility/integrity workflows to Node 24 because the runtime now requires node:sqlite. Run npm run test:database and npm run check:syntax on Node 24; commit the startup, CI and documentation changes.
 
 ### Task 4: Foundation regression gate
 
