@@ -255,7 +255,7 @@ export async function processMedia(kind, media, options = {}) {
   }
 
   const controller = new AbortController();
-  const timeoutMs = kind === "sticker" && options.animated ? 120_000 : 60_000;
+  const timeoutMs = kind === "sticker" && options.animated ? 240_000 : 60_000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   timer.unref?.();
 
