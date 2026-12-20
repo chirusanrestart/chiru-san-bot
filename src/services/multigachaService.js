@@ -156,10 +156,12 @@ async function mutate(fn) {
   const op = queue.then(async () => {
     await load();
 
+    const draft = structuredClone(state);
     const dirtyUsers = new Set();
     const dirtyBattles = new Set();
-    const trackedState = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+    const trackedState = createTrackedStateView(draft, dirtyUsers, dirtyBattles);
     const result = fn(trackedState);
+    const safeResult = structuredClone(result);
 
     if (result?.changed !== false) {
       const changes = [
@@ -170,19 +172,21 @@ async function mutate(fn) {
           return {
             namespace: `multi:user:${world}`,
             key: user,
-            value: state.users[world]?.[user]
+            value: draft.users[world]?.[user]
           };
         }),
         ...[...dirtyBattles].map(key => ({
           namespace: MULTI_BATTLE_NAMESPACE,
           key,
-          value: state.battles[key]
+          value: draft.battles[key]
         }))
       ];
+      // Só publica o estado em RAM depois que a transação SQLite termina.
       persistGachaRecordChanges(changes);
     }
 
-    return structuredClone(result);
+    state = draft;
+    return safeResult;
   });
   queue = op.catch(() => {});
   return op;
