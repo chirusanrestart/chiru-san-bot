@@ -33,6 +33,7 @@ import { Boom } from "@hapi/boom";
 
 import readline from "node:readline";
 import fs from "node:fs/promises";
+import { requestDatabase } from "./database/client.js";
 import { randomUUID } from "node:crypto";
 
 import CommandHandler from "./handlers/CommandHandler.js";
@@ -76,135 +77,143 @@ const AUTO_STICKER_WAIT = 2000;
 // Cache híbrido: RAM para acesso rápido e disco opcional para metadados de grupos.
 // Se o host for read-only ou o disco falhar, a camada RAM continua funcionando.
 class BoundedTTLCache {
-    constructor({ maxEntries, ttlMs, persistPath = null, persistMaxEntries = 100 }) {
-        this.maxEntries = maxEntries;
-        this.ttlMs = ttlMs;
+    constructor(options = {}, legacyTtlMs = undefined) {
+        const config = typeof options === "number"
+            ? { limit: options, ttlMs: legacyTtlMs }
+            : options || {};
+        this.limit = Math.max(1, Math.floor(Number(config.limit ?? config.maxEntries ?? config.maxSize) || 1000));
+        this.ttlMs = Math.max(1, Number(config.ttlMs ?? config.ttl) || 5 * 60 * 1000);
+        this.persistDelayMs = Math.max(1, Number(config.persistDelayMs ?? config.flushDelayMs) || 5000);
         this.entries = new Map();
-        this.persistPath = persistPath;
-        this.persistMaxEntries = persistMaxEntries;
-        this.persistEnabled = Boolean(persistPath);
+        this.pending = new Map();
         this.persistTimer = null;
+        this.persistQueue = Promise.resolve();
     }
 
-    async loadFromDisk() {
-        if (!this.persistEnabled) return;
-
-        try {
-            const raw = await fs.readFile(this.persistPath, "utf8");
-            if (Buffer.byteLength(raw, "utf8") > 1024 * 1024) {
-                console.warn("⚠️ Cache em disco acima de 1 MiB; ignorando arquivo antigo.");
-                return;
-            }
-
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return;
-
-            const now = Date.now();
-            for (const item of parsed) {
-                if (
-                    !Array.isArray(item) ||
-                    item.length !== 3 ||
-                    typeof item[0] !== "string" ||
-                    !Number.isFinite(item[2]) ||
-                    item[2] <= now
-                ) continue;
-
-                this.entries.set(item[0], {
-                    value: item[1],
-                    expiresAt: Math.min(item[2], now + this.ttlMs)
-                });
-            }
-
-            while (this.entries.size > this.maxEntries) {
-                this.entries.delete(this.entries.keys().next().value);
-            }
-        } catch (error) {
-            if (error?.code !== "ENOENT") {
-                console.warn("⚠️ Cache em disco indisponível; usando RAM:", error?.message || error);
+    pruneExpired(now = Date.now()) {
+        for (const [key, entry] of this.entries) {
+            if (entry.expiresAt <= now) {
+                this.entries.delete(key);
+                this.pending.delete(key);
             }
         }
     }
 
     get(key) {
+        if (typeof key !== "string" || !key) return null;
         const entry = this.entries.get(key);
-        if (!entry) return undefined;
-
+        if (!entry) return null;
         if (entry.expiresAt <= Date.now()) {
             this.entries.delete(key);
-            this.schedulePersist();
-            return undefined;
+            this.pending.delete(key);
+            return null;
         }
-
         this.entries.delete(key);
         this.entries.set(key, entry);
         return entry.value;
     }
 
-    set(key, value) {
-        this.entries.delete(key);
-        this.entries.set(key, {
+    set(key, value, ttlMs = this.ttlMs) {
+        if (typeof key !== "string" || !key || value === undefined) return false;
+        const ttl = Number(ttlMs);
+        if (!Number.isFinite(ttl) || ttl <= 0) return false;
+        const entry = {
             value,
-            expiresAt: Date.now() + this.ttlMs
-        });
+            expiresAt: Date.now() + ttl
+        };
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+        this.pending.set(key, entry);
 
-        while (this.entries.size > this.maxEntries) {
-            this.entries.delete(this.entries.keys().next().value);
+        while (this.entries.size > this.limit) {
+            const oldestKey = this.entries.keys().next().value;
+            this.entries.delete(oldestKey);
+            this.pending.delete(oldestKey);
         }
-
         this.schedulePersist();
+        return true;
     }
 
-    del(key) {
-        if (this.entries.delete(key)) this.schedulePersist();
-    }
-
-    flushAll() {
-        this.entries.clear();
-        this.schedulePersist();
+    delete(key) {
+        this.pending.delete(key);
+        return this.entries.delete(key);
     }
 
     schedulePersist() {
-        if (!this.persistEnabled) return;
-
-        if (this.persistTimer) clearTimeout(this.persistTimer);
+        if (this.persistTimer) return;
         this.persistTimer = setTimeout(() => {
             this.persistTimer = null;
-            this.persistToDisk().catch(error => {
-                this.persistEnabled = false;
-                console.warn("⚠️ Cache em disco desativado; continuando com RAM:", error?.message || error);
+            this.flush().catch(error => {
+                console.warn("⚠️ Falha ao persistir cache de metadados do grupo:", error?.message || error);
             });
-        }, 5000);
-
+        }, this.persistDelayMs);
         this.persistTimer.unref?.();
     }
 
-    async persistToDisk() {
-        if (!this.persistEnabled) return;
-
-        const now = Date.now();
-        const items = [];
-        for (const [key, entry] of this.entries) {
-            if (entry.expiresAt > now) {
-                items.push([key, entry.value, entry.expiresAt]);
-            }
+    async flush() {
+        if (this.persistTimer) {
+            clearTimeout(this.persistTimer);
+            this.persistTimer = null;
         }
+        if (!this.pending.size) return true;
 
-        const boundedItems = items.slice(-this.persistMaxEntries);
-        const serialized = JSON.stringify(boundedItems);
+        const snapshot = [...this.pending.entries()].map(([key, entry]) => ({
+            key,
+            value: JSON.stringify(entry.value),
+            expiresAt: entry.expiresAt
+        }));
+        for (const item of snapshot) this.pending.delete(item.key);
 
-        if (Buffer.byteLength(serialized, "utf8") > 1024 * 1024) {
-            throw new Error("limite de 1 MiB do cache persistente excedido");
-        }
-
-        await fs.mkdir("./data/cache", { recursive: true });
-        const temporaryPath = `${this.persistPath}.${randomUUID()}.tmp`;
-
+        const operation = this.persistQueue.then(() =>
+            requestDatabase("groupMetadataCache.setMany", {
+                entries: snapshot,
+                now: Date.now()
+            })
+        );
+        this.persistQueue = operation.catch(() => {});
         try {
-            await fs.writeFile(temporaryPath, serialized, "utf8");
-            await fs.rename(temporaryPath, this.persistPath);
+            await operation;
+            return true;
         } catch (error) {
-            await fs.unlink(temporaryPath).catch(() => {});
+            for (const item of snapshot) {
+                if (!this.pending.has(item.key)) {
+                    const current = this.entries.get(item.key);
+                    if (current && current.expiresAt === item.expiresAt) {
+                        this.pending.set(item.key, current);
+                    }
+                }
+            }
+            this.schedulePersist();
             throw error;
+        }
+    }
+
+    async loadFromDisk() {
+        this.pruneExpired();
+        try {
+            const rows = await requestDatabase("groupMetadataCache.list", {
+                now: Date.now()
+            });
+            for (const row of rows) {
+                if (this.entries.size >= this.limit) break;
+                let value;
+                try {
+                    value = JSON.parse(row.value);
+                } catch {
+                    continue;
+                }
+                const key = row.key;
+                const expiresAt = Number(row.expiresAt);
+                if (typeof key !== "string" || !key || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+                    continue;
+                }
+                this.entries.set(key, { value, expiresAt });
+            }
+            this.pruneExpired();
+            return this.entries.size;
+        } catch (error) {
+            console.warn("⚠️ Cache de metadados não foi aquecido pelo SQLite; usando RAM:", error?.message || error);
+            return this.entries.size;
         }
     }
 }
