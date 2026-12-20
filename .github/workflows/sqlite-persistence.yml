@@ -9,6 +9,7 @@ on:
       - "tests/database*.test.js"
       - "tests/gachaDatabase.test.js"
       - "tests/multigachaDatabase.test.js"
+      - "tests/relationshipDatabase.test.js"
       - ".github/workflows/sqlite-persistence.yml"
   workflow_dispatch:
 
