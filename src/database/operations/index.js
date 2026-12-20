@@ -1,7 +1,9 @@
+import { createGachaOperations } from "./gacha.js";
+
 export function createOperationRegistry() {
     let pingSequence = 0;
 
-    return new Map([
+    const registry = new Map([
         ["database.ping", ({ payload }) => ({
             ok: true,
             nonce: typeof payload?.nonce === "string" ? payload.nonce : null,
@@ -13,8 +15,24 @@ export function createOperationRegistry() {
             version: row.version,
             name: row.name,
             appliedAt: row.applied_at
-        }))]
+        }))],
+        ["database.legacy.imports.list", ({ db }) => db.prepare(
+            "SELECT source, imported_at, checksum, row_count FROM legacy_imports ORDER BY source"
+        ).all().map(row => ({
+            source: row.source,
+            importedAt: row.imported_at,
+            checksum: row.checksum,
+            rowCount: row.row_count
+        }))],
+        ["database.barrier", () => true]
     ]);
+
+    for (const [name, handler] of createGachaOperations()) {
+        if (registry.has(name)) throw new Error(`Duplicate database operation: ${name}`);
+        registry.set(name, handler);
+    }
+
+    return registry;
 }
 
 export function executeDatabaseOperation(db, operation, payload, registry) {
