@@ -6,6 +6,8 @@ import path from "node:path";
 
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-battle-"));
 process.env.GACHA_DATA_FILE = path.join(temp, "gacha.json");
+const { openDatabase, closeDatabase } = await import("../src/database/client.js");
+await openDatabase({ path: process.env.CHIRU_DB_PATH });
 const service = await import("../src/services/gachaService.js");
 const battle = await import("../src/services/gachaBattle.js");
 let fixture = 0;
@@ -103,5 +105,6 @@ test("rejecting a pending challenge gives neither player a reward", async () => 
 
 test.after(async () => {
     await service.flushGachaState();
+    await closeDatabase();
     await fs.rm(temp, { recursive: true, force: true });
 });
