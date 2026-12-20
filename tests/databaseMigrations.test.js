@@ -39,7 +39,10 @@ test("creates the version ledger and legacy import ledger on first run", () => {
         const applied = database.prepare(
             "SELECT version, name FROM schema_migrations ORDER BY version"
         ).all().map(row => ({ version: row.version, name: row.name }));
-        assert.deepEqual(applied, [{ version: 1, name: "core" }]);
+        assert.deepEqual(applied, [
+            { version: 1, name: "core" },
+            { version: 2, name: "gacha" }
+        ]);
 
         const importColumns = database.prepare(
             "PRAGMA table_info(legacy_imports)"
