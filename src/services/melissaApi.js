@@ -2,6 +2,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable, Writable } from "node:stream";
 import { finished } from "node:stream/promises";
+import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
 
 const API_BASE_URL = "https://melissa-api-server.hostless.app";
 const DEFAULT_TIMEOUT_MS = 240_000;
@@ -399,7 +400,7 @@ export async function processFigSomFile(inputPath, stickerOutputPath, audioOutpu
               offset += take;
               if (prefixBytes === 4) {
                 stickerSize = prefix.readUInt32BE(0);
-                if (stickerSize < 1 || stickerSize > 500 * 1024) {
+                if (stickerSize < 1 || stickerSize > MAX_ANIMATED_STICKER_BYTES) {
                   throw new Error("Tamanho da figurinha inválido no retorno da API.");
                 }
               }
