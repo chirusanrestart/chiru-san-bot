@@ -2,15 +2,17 @@ name: Multiverse RPG tests
 
 on:
   push:
-    branches: [main, feature/multiverse-gachas]
+    branches: [main, feature/multiverse-gachas, feat/sqlite-persistence]
     paths:
       - "src/services/multigacha*.js"
+      - "src/database/**"
       - "src/services/characterSellEconomy.js"
       - "src/commands/member/multigacha.js"
       - "src/commands/member/zzz.js"
       - "src/commands/member/genshin.js"
       - "src/commands/member/tof.js"
       - "tests/multigacha.test.js"
+      - "tests/multigachaDatabase.test.js"
       - "package.json"
       - ".github/workflows/multiverse-rpg.yml"
   pull_request:
