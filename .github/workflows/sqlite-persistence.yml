@@ -5,7 +5,9 @@ on:
     branches: [feat/sqlite-persistence]
     paths:
       - "src/database/**"
+      - "src/app.js"
       - "tests/database*.test.js"
+      - "tests/gachaDatabase.test.js"
       - ".github/workflows/sqlite-persistence.yml"
   workflow_dispatch:
 
