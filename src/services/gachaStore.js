@@ -135,32 +135,36 @@ export async function mutateGachaState(mutator, options = {}) {
     const operation = mutationQueue.then(async () => {
         await loadState();
 
+        const draft = structuredClone(state);
         const dirtyUsers = new Set();
         const dirtyBattles = new Set();
-        const trackedState = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+        const trackedState = createTrackedStateView(draft, dirtyUsers, dirtyBattles);
         const result = mutator(trackedState);
+        const safeResult = structuredClone(result);
         const shouldPersist = typeof options.shouldPersist === "function"
             ? options.shouldPersist(result)
             : true;
 
         if (shouldPersist) {
-            state.updatedAt = Date.now();
+            draft.updatedAt = Date.now();
             const changes = [
                 ...[...dirtyUsers].map(key => ({
                     namespace: USER_NAMESPACE,
                     key,
-                    value: state.users[key]
+                    value: draft.users[key]
                 })),
                 ...[...dirtyBattles].map(key => ({
                     namespace: BATTLE_NAMESPACE,
                     key,
-                    value: state.battles[key]
+                    value: draft.battles[key]
                 }))
             ];
+            // Só publica o novo estado em RAM depois que a transação SQLite termina.
             persistGachaRecordChanges(changes);
         }
 
-        return structuredClone(result);
+        state = draft;
+        return safeResult;
     });
 
     mutationQueue = operation.catch(() => {});
