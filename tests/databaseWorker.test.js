@@ -116,7 +116,9 @@ test("drains requests on close and can reopen the same database file", async () 
             { version: 4, name: "relationships" },
             { version: 5, name: "group-ranking" },
             { version: 6, name: "command-limits" },
-            { version: 7, name: "group-settings-cache" }
+            { version: 7, name: "group-settings-cache" },
+            { version: 8, name: "ai-preferences-short-memory" },
+            { version: 9, name: "character-long-term-memory-and-leases" }
         ]
     );
 
