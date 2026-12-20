@@ -1,3 +1,5 @@
+import { after } from "node:test";
+import { openSqliteTestDatabase } from "./helpers/openSqliteTestDatabase.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -35,6 +37,9 @@ function createSocket() {
         }
     };
 }
+
+const sqliteTestDatabase = await openSqliteTestDatabase("chiru-rank-command-");
+after(async () => sqliteTestDatabase.close());
 
 test("shows the ten most active users and includes WhatsApp mentions by default", async () => {
     assert.equal(typeof rankCommand?.execute, "function");
