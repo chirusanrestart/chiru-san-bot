@@ -6,10 +6,13 @@ on:
     paths:
       - "src/database/**"
       - "src/app.js"
+      - "src/services/relationshipStore.js"
+      - "package.json"
       - "tests/database*.test.js"
       - "tests/gachaDatabase.test.js"
       - "tests/multigachaDatabase.test.js"
       - "tests/relationshipDatabase.test.js"
+      - "tests/relationshipStore.test.js"
       - ".github/workflows/sqlite-persistence.yml"
   workflow_dispatch:
 
