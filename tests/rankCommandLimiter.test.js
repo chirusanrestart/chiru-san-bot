@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const temporaryDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "chiru-rank-command-limiter-")
 );
 const statePath = path.join(temporaryDirectory, "rank-command-limits.json");
 process.env.RANK_COMMAND_LIMITS_FILE = statePath;
+const databasePath = path.join(temporaryDirectory, "chiru.sqlite");
+process.env.GACHA_DB_FILE = databasePath;
 
 const limiter = await import("../src/services/rankCommandLimiter.js");
 
@@ -60,9 +63,19 @@ test("persists a custom limit and the unlimited setting per group", async () => 
         isDefault: false
     });
 
-    const saved = JSON.parse(await fs.readFile(statePath, "utf8"));
-    assert.ok(saved.groups[groupA]);
-    assert.ok(saved.groups[groupB]);
+    const database = new DatabaseSync(databasePath);
+    try {
+        const savedA = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("rank-command-limits", groupA);
+        const savedB = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("rank-command-limits", groupB);
+        assert.equal(JSON.parse(savedA.data_json).limit, 2);
+        assert.equal(JSON.parse(savedB.data_json).limit, null);
+    } finally {
+        database.close();
+    }
 });
 
 test("unlimited mode does not block repeated requests", async () => {

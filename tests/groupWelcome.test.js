@@ -6,6 +6,7 @@ import path from "node:path";
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-welcome-"));
 process.env.WELCOME_SETTINGS_FILE = path.join(directory, "settings.json");
+process.env.GACHA_DB_FILE = path.join(directory, "chiru.sqlite");
 
 const {
     isWelcomeEnabled,

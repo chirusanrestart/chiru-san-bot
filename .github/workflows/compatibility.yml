@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
         os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - name: Checkout
@@ -27,7 +27,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
       - name: Check JavaScript syntax
         run: npm run check:syntax
       - name: Test runtime architecture profiles

@@ -1,80 +1,37 @@
-import fs from "node:fs/promises";
+import path from "node:path";
+import { importLegacyGachaJsonOnce, readGachaRecord, transactGachaRecords } from "./gachaDatabase.js";
 
-const file =
-    "./src/data/autosticker.json";
+const file = path.resolve(process.env.AUTOSTICKER_SETTINGS_FILE?.trim() || "./src/data/autosticker.json");
+const NAMESPACE = "auto-sticker";
+let imported = false;
+let writeQueue = Promise.resolve();
 
-
-async function loadConfig() {
-
-    try {
-
-        const data =
-            await fs.readFile(
-                file,
-                "utf8"
-            );
-
-        return JSON.parse(data);
-
-    } catch {
-
-        return {};
-
-    }
-
+function ensureImported() {
+    if (imported) return;
+    importLegacyGachaJsonOnce("auto-sticker-json-import-v1", file, parsed => {
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+        return Object.entries(parsed).map(([groupId, enabled]) => ({ namespace: NAMESPACE, key: groupId, value: enabled }));
+    });
+    imported = true;
 }
-
-
-async function saveConfig(config) {
-
-    await fs.mkdir("./src/data", { recursive: true, mode: 0o700 });
-
-    await fs.writeFile(
-        file,
-        JSON.stringify(
-            config,
-            null,
-            4
-        ),
-        { mode: 0o600 }
-    );
-
-}
-
 
 export async function isEnabled(groupId) {
-
-    const config =
-        await loadConfig();
-
-    return config[groupId] === true;
-
+    ensureImported();
+    return readGachaRecord(NAMESPACE, groupId) === true;
 }
 
+async function setEnabled(groupId, enabled) {
+    if (typeof groupId !== "string" || !groupId.trim()) throw new Error("Identificador do grupo inválido.");
+    ensureImported();
+    const operation = writeQueue.then(() => transactGachaRecords(tx => tx.set(NAMESPACE, groupId, Boolean(enabled))));
+    writeQueue = operation.catch(() => {});
+    await operation;
+}
 
 export async function enable(groupId) {
-
-    const config =
-        await loadConfig();
-
-    config[groupId] = true;
-
-    await saveConfig(
-        config
-    );
-
+    return setEnabled(groupId, true);
 }
 
-
 export async function disable(groupId) {
-
-    const config =
-        await loadConfig();
-
-    config[groupId] = false;
-
-    await saveConfig(
-        config
-    );
-
+    return setEnabled(groupId, false);
 }

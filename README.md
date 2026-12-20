@@ -131,6 +131,14 @@ O comando `.personagem` continua reservado à seleção do personagem de IA. Par
 
 Os personagens são definidos em `src/ai/characters.js`. O comando `.list-ia` consulta a Melissa API, mostra os modelos de conversa gratuitos disponíveis na Groq e permite escolher um modelo por usuário. O padrão é `openai/gpt-oss-120b`. As chaves Groq e Tavily ficam somente nos Secrets do servidor. A configuração está documentada em `docs/ai-providers.md`.
 
+## 🗃️ Armazenamento SQLite
+
+O estado persistente do bot usa um único banco local em `data/gacha.sqlite`. Além dos perfis e batalhas do Gacha/Multiverso, ele armazena preferências por grupo, limites de comandos e do Rank, rankings agregados, relacionamentos, histórico e checkpoint do Megapack, configurações de auto-sticker, nome do menu, preferências de modelos Groq e memórias da IA/personagens.
+
+Na primeira inicialização, os arquivos JSON legados são importados uma única vez. Os arquivos antigos não são apagados nem regravados durante a migração, permanecendo como cópias de segurança. O banco utiliza WAL e transações SQLite para gravar alterações relacionadas de forma atômica.
+
+**Requisitos:** Node.js 22.13 ou superior (Node.js 24 recomendado). Use uma única instância do bot por arquivo de banco. Não compartilhe o mesmo arquivo SQLite entre múltiplas instâncias independentes.
+
 ## 🧪 Testes
 
 O projeto inclui testes automatizados. Alguns comandos disponíveis são:

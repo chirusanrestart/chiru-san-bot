@@ -117,7 +117,7 @@ async function main() {
             );
         }
 
-        console.log("\n💾 Configuração final salva em data/command-limits.json.");
+        console.log("\n💾 Configuração final salva em data/gacha.sqlite (SQLite).");
         console.log("🔄 Reinicie o bot para carregar as alterações.");
     } finally {
         rl.close();

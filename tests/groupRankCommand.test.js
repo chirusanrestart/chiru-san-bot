@@ -9,6 +9,7 @@ const temporaryDirectory = await fs.mkdtemp(
 );
 process.env.GROUP_RANKINGS_FILE = path.join(temporaryDirectory, "group-rankings.json");
 process.env.RANK_COMMAND_LIMITS_FILE = path.join(temporaryDirectory, "rank-command-limits.json");
+process.env.GACHA_DB_FILE = path.join(temporaryDirectory, "chiru.sqlite");
 
 const [{ default: rankCommand }, ranking] = await Promise.all([
     import("../src/commands/member/rank.js").catch(() => ({ default: null })),
