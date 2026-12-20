@@ -27,7 +27,7 @@
 - Database directory is read-only or missing: startup must reject and must not continue with RAM-only critical state; test an invalid/unwritable CHIRU_DB_PATH.
 - Worker exits or returns an operation error: the matching Promise must reject and pending requests must not hang; test worker error and exit handling.
 - Multiple requests are in flight: responses must resolve to their matching request IDs and preserve worker execution order; test concurrent requests with distinct results.
-- Shutdown begins while requests are pending: requests must drain before the worker closes; test closeDatabase after queued operations.
+- Shutdown begins with pending requests or startup fails after the database opens: drain queued work, close the worker, and exit with the appropriate status; test close-during-queue, duplicate signals and startup-failure shutdown.
 
 ---
 
@@ -98,7 +98,7 @@
 
 - [ ] Step 1: Add tests proving database initialization happens before bot startup and a failed database open prevents Baileys startup.
 - [ ] Step 2: Run node --test tests/databaseStartup.test.js and verify RED.
-- [ ] Step 3: Route startBotInternal through startWithDatabase so the database opens before Megapack/cache/Baileys startup; register idempotent SIGINT/SIGTERM handlers that drain and close the worker; declare the Node 24 engine, add test:database, expose CHIRU_DB_PATH in .env.example, and ignore data/chiru.sqlite plus its -wal and -shm files.
+- [ ] Step 3: Route startBotInternal through startWithDatabase so the database opens before Megapack/cache/Baileys startup; register idempotent SIGINT/SIGTERM handlers that drain and close the worker, and close/exit with failure status if startup rejects after opening the database; declare the Node 24 engine, add test:database, expose CHIRU_DB_PATH in .env.example, and ignore data/chiru.sqlite plus its -wal and -shm files.
 - [ ] Step 4: Document first-run migration, CHIRU_DB_PATH, backup and restore in README. Do not claim that the migration is complete until domain plans have imported their legacy files.
 - [ ] Step 5: Update compatibility/integrity workflows to Node 24 because the runtime now requires node:sqlite. Use npm ci/npm install with --legacy-peer-deps in CI and README, matching the existing lockfile and preventing npm 11 from adding Baileys' unused Sharp peer dependency. Run npm run test:database and npm run check:syntax on Node 24; commit the startup, CI and documentation changes.
 
