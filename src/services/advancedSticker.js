@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { stat, unlink } from "node:fs/promises";
 
 const execFileAsync = promisify(execFile);
-const MAX_BYTES = 500 * 1024;
+import { MAX_ANIMATED_STICKER_BYTES, MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 const MAX_DURATION = 10;
 const MAX_ATTEMPTS = 5;
 const PROFILES = [
@@ -184,7 +184,7 @@ export async function encodeAnimatedSticker(input, output) {
             const size = (await stat(candidate)).size;
             if (size < bestSize) bestSize = size;
 
-            if (size > 0 && size <= MAX_BYTES - 4096) {
+            if (size > 0 && size <= MAX_ANIMATED_STICKER_ENCODED_BYTES) {
                 await unlink(output).catch(() => {});
                 const { rename } = await import("node:fs/promises");
                 await rename(candidate, output);
@@ -197,7 +197,7 @@ export async function encodeAnimatedSticker(input, output) {
 
         throw new Error(
             bestSize < Number.POSITIVE_INFINITY
-                ? `A figurinha continuou acima de 1 MB após compressão (${bestSize} bytes; limite de 500 KB).`
+                ? `A figurinha continuou acima de 1.000.000 bytes após compressão (${bestSize} bytes).`
                 : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`
         );
     } finally {
