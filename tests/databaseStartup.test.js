@@ -113,3 +113,20 @@ test("only the first shutdown signal initiates database closure", async () => {
         /database is not open/i
     );
 });
+
+test("closes the database and exits with failure status after startup fails", async () => {
+    const { createDatabaseShutdownHandler } = getStartupModule();
+    await openDatabase({ path: await temporaryDatabasePath() });
+    const exitCodes = [];
+    const shutdown = createDatabaseShutdownHandler({
+        exit: code => exitCodes.push(code)
+    });
+
+    await shutdown("STARTUP_FAILURE");
+
+    assert.deepEqual(exitCodes, [1]);
+    await assert.rejects(
+        requestDatabase("database.ping", { nonce: "after-startup-failure" }),
+        /database is not open/i
+    );
+});
