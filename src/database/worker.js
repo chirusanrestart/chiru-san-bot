@@ -35,6 +35,12 @@ try {
         throw new Error("SQLite foreign key enforcement could not be enabled.");
     }
 } catch (error) {
+    try {
+        database?.close();
+    } catch (closeError) {
+        error.closeError = closeError;
+    }
+    database = null;
     parentPort.postMessage({ type: "fatal", error: serializeError(error) });
     parentPort.close();
 }
