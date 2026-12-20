@@ -18,7 +18,7 @@ export const GACHA_COLLECTION_PAGE_SIZE = 10;
 
 function normalizeUserJid(userJid) {
     if (typeof userJid !== "string") return "";
-    const match = /^(\\d+(?::\\d+)?|[A-Za-z0-9._-]+)@(s\\.whatsapp\\.net|lid)$/.exec(userJid.trim());
+    const match = /^(\d+(?::\d+)?|[A-Za-z0-9._-]+)@(s\.whatsapp\.net|lid)$/.exec(userJid.trim());
     if (!match) return "";
     return `${match[1].split(":")[0]}@${match[2]}`;
 }
