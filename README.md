@@ -34,7 +34,7 @@ O áudio é extraído do vídeo com duração limitada a cinco segundos. A dispo
 
 ## 📋 Requisitos
 
-- Node.js compatível com as dependências do projeto
+- Node.js 24 ou superior (necessário para o módulo nativo `node:sqlite`)
 - npm
 - Melissa API configurada em `MELISSA_API` para processamento remoto de mídia; FFmpeg local é opcional e serve como fallback
 - Uma conta do WhatsApp
@@ -65,6 +65,28 @@ npm start
 ```
 
 Na primeira execução, siga as instruções exibidas no terminal para conectar sua conta do WhatsApp.
+
+## 💾 Banco de dados e dados locais
+
+A camada de persistência SQLite usa o arquivo local `data/chiru.sqlite`. O caminho pode ser alterado pela variável opcional `CHIRU_DB_PATH`; sem ela, o caminho padrão é mantido. O Node.js 24 ou superior é obrigatório.
+
+A migração do armazenamento é feita por etapas. Enquanto cada serviço ainda não tiver sido migrado, ele continua usando seu arquivo JSON atual. Quando um serviço passa a usar SQLite, seu importador valida o JSON legado, registra a importação somente depois do commit e mantém o arquivo original intacto como cópia de segurança. Não apague os JSON antigos manualmente durante a migração.
+
+**Backup do banco:** pare o bot antes de copiar o arquivo, para que o SQLite feche a conexão e finalize o WAL:
+
+```bash
+mkdir -p backups
+cp data/chiru.sqlite backups/chiru.sqlite
+```
+
+**Restauração:** com o bot parado, restaure o arquivo e inicie normalmente:
+
+```bash
+cp backups/chiru.sqlite data/chiru.sqlite
+npm start
+```
+
+Não copie o banco enquanto o bot estiver em execução e não misture um arquivo `-wal` de outra cópia com o banco restaurado.
 
 ## 🕹️ Exemplos de comandos
 
