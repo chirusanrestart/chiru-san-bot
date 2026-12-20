@@ -102,7 +102,7 @@
 
 - [ ] Step 1: Add tests for each setting surviving a database reopen, default values, per-group isolation, expired cache entries and optional cache persistence failure.
 - [ ] Step 2: Run the new settings tests and verify RED.
-- [ ] Step 3: Create the tables and import the existing JSON sources, including src/data/autosticker.json and data/group-states.json, data/group-welcome.json and data/menu-settings.json.
+- [ ] Step 3: Create the tables and import the existing JSON sources, including src/data/autosticker.json and data/group-states.json, data/group-welcome.json and data/menu-settings.json. Respect WELCOME_SETTINGS_FILE when it is configured.
 - [ ] Step 4: Replace JSON reads/writes with named operations. Preserve current default values and error handling.
 - [ ] Step 5: Update the bounded group metadata cache to persist only key/value/expiry data asynchronously; do not store media or message contents.
 - [ ] Step 6: Run group welcome, ranking, limiter and all syntax tests; commit group state migration.
