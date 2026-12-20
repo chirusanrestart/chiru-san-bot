@@ -4,6 +4,17 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processFigSomFile } from "../src/services/melissaApi.js";
+import {
+  MAX_ANIMATED_STICKER_BYTES,
+  STICKER_METADATA_RESERVE_BYTES,
+  MAX_ANIMATED_STICKER_ENCODED_BYTES
+} from "../src/services/stickerLimits.js";
+
+test("the shared animated sticker limit is 1,000,000 bytes with metadata reserve", () => {
+  assert.equal(MAX_ANIMATED_STICKER_BYTES, 1_000_000);
+  assert.equal(STICKER_METADATA_RESERVE_BYTES, 4_096);
+  assert.equal(MAX_ANIMATED_STICKER_ENCODED_BYTES, 995_904);
+});
 
 test("accepts a 950,000-byte figsom sticker returned by the API", async () => {
   const directory = await mkdtemp(join(tmpdir(), "figsom-size-limit-"));
