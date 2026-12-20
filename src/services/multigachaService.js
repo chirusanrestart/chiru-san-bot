@@ -26,12 +26,28 @@ function valid(raw) {
 }
 
 function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
+  const draft = {
+    ...source,
+    users: { ...source.users },
+    battles: { ...source.battles }
+  };
+  const copiedWorlds = new Set();
+  const copiedProfiles = new Set();
   const worldViews = new Map();
-  const users = new Proxy(source.users, {
+  const copiedBattles = new Set();
+
+  const users = new Proxy(draft.users, {
     get(target, world, receiver) {
-      const worldUsers = Reflect.get(target, world, receiver);
-      if (typeof world !== "string" || !worldUsers || typeof worldUsers !== "object") {
+      if (typeof world !== "string") return Reflect.get(target, world, receiver);
+      let worldUsers = Reflect.get(target, world, receiver);
+      if (!worldUsers || typeof worldUsers !== "object" || Array.isArray(worldUsers)) {
         return worldUsers;
+      }
+
+      if (!copiedWorlds.has(world)) {
+        worldUsers = { ...worldUsers };
+        copiedWorlds.add(world);
+        Reflect.set(target, world, worldUsers, receiver);
       }
 
       const cached = worldViews.get(world);
@@ -39,15 +55,29 @@ function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
 
       const proxy = new Proxy(worldUsers, {
         get(playerMap, user, playerReceiver) {
-          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
-          return Reflect.get(playerMap, user, playerReceiver);
+          if (typeof user !== "string") return Reflect.get(playerMap, user, playerReceiver);
+          const key = `${world}\u0000${user}`;
+          dirtyUsers.add(key);
+          const value = Reflect.get(playerMap, user, playerReceiver);
+          if (value === undefined || copiedProfiles.has(key)) return value;
+
+          const copy = structuredClone(value);
+          copiedProfiles.add(key);
+          Reflect.set(playerMap, user, copy, playerReceiver);
+          return copy;
         },
         set(playerMap, user, value, playerReceiver) {
-          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
+          if (typeof user === "string") {
+            dirtyUsers.add(`${world}\u0000${user}`);
+            copiedProfiles.add(`${world}\u0000${user}`);
+          }
           return Reflect.set(playerMap, user, value, playerReceiver);
         },
         deleteProperty(playerMap, user) {
-          if (typeof user === "string") dirtyUsers.add(`${world}\u0000${user}`);
+          if (typeof user === "string") {
+            dirtyUsers.add(`${world}\u0000${user}`);
+            copiedProfiles.add(`${world}\u0000${user}`);
+          }
           return Reflect.deleteProperty(playerMap, user);
         }
       });
@@ -55,8 +85,15 @@ function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
       return proxy;
     },
     set(target, world, value, receiver) {
-      if (typeof world === "string" && value && typeof value === "object") {
-        for (const user of Object.keys(value)) dirtyUsers.add(`${world}\u0000${user}`);
+      if (typeof world === "string" && value && typeof value === "object" && !Array.isArray(value)) {
+        const copied = { ...value };
+        for (const user of Object.keys(copied)) {
+          dirtyUsers.add(`${world}\u0000${user}`);
+          copiedProfiles.add(`${world}\u0000${user}`);
+        }
+        copiedWorlds.add(world);
+        worldViews.delete(world);
+        return Reflect.set(target, world, copied, receiver);
       }
       worldViews.delete(world);
       return Reflect.set(target, world, value, receiver);
@@ -66,27 +103,41 @@ function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
       if (typeof world === "string" && existing && typeof existing === "object") {
         for (const user of Object.keys(existing)) dirtyUsers.add(`${world}\u0000${user}`);
       }
+      copiedWorlds.delete(world);
       worldViews.delete(world);
       return Reflect.deleteProperty(target, world);
     }
   });
 
-  const battles = new Proxy(source.battles, {
+  const battles = new Proxy(draft.battles, {
     get(target, key, receiver) {
-      if (typeof key === "string") dirtyBattles.add(key);
-      return Reflect.get(target, key, receiver);
+      if (typeof key !== "string") return Reflect.get(target, key, receiver);
+      dirtyBattles.add(key);
+      const value = Reflect.get(target, key, receiver);
+      if (value === undefined || copiedBattles.has(key)) return value;
+
+      const copy = structuredClone(value);
+      copiedBattles.add(key);
+      Reflect.set(target, key, copy, receiver);
+      return copy;
     },
     set(target, key, value, receiver) {
-      if (typeof key === "string") dirtyBattles.add(key);
+      if (typeof key === "string") {
+        dirtyBattles.add(key);
+        copiedBattles.add(key);
+      }
       return Reflect.set(target, key, value, receiver);
     },
     deleteProperty(target, key) {
-      if (typeof key === "string") dirtyBattles.add(key);
+      if (typeof key === "string") {
+        dirtyBattles.add(key);
+        copiedBattles.add(key);
+      }
       return Reflect.deleteProperty(target, key);
     }
   });
 
-  return new Proxy(source, {
+  return new Proxy(draft, {
     get(target, property, receiver) {
       if (property === "users") return users;
       if (property === "battles") return battles;
@@ -156,11 +207,10 @@ async function mutate(fn) {
   const op = queue.then(async () => {
     await load();
 
-    const draft = structuredClone(state);
     const dirtyUsers = new Set();
     const dirtyBattles = new Set();
-    const trackedState = createTrackedStateView(draft, dirtyUsers, dirtyBattles);
-    const result = fn(trackedState);
+    const draft = createTrackedStateView(state, dirtyUsers, dirtyBattles);
+    const result = fn(draft);
     const safeResult = structuredClone(result);
 
     if (result?.changed !== false) {
