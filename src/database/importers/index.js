@@ -4,6 +4,7 @@ import { importLegacyRelationships } from "./relationships.js";
 import { importLegacyGroupRanking } from "./groupRanking.js";
 import { importLegacyCommandLimits, importLegacyRankLimits } from "./commandLimits.js";
 import { importLegacyGroupState, importLegacyWelcomeSettings, importLegacyAutoSticker, importLegacyMenuSettings } from "./groupSettings.js";
+import { importLegacyGroupMetadataCache } from "./groupMetadataCache.js";
 
 const importers = Object.freeze([
     importLegacyGacha,
@@ -15,7 +16,8 @@ const importers = Object.freeze([
     importLegacyGroupState,
     importLegacyWelcomeSettings,
     importLegacyAutoSticker,
-    importLegacyMenuSettings
+    importLegacyMenuSettings,
+    importLegacyGroupMetadataCache
 ]);
 
 export function runLegacyImports(database) {
