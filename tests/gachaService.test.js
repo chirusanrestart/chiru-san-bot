@@ -125,7 +125,7 @@ test("progression changes calculated stats", async () => {
 
 test("state is persisted in SQLite with player balances and collection", async () => {
     await service.flushGachaState();
-    const databasePath = process.env.GACHA_DATA_FILE.replace(/\\.json$/i, ".sqlite");
+    const databasePath = path.join(temporaryDirectory, "gacha.sqlite");
     const database = new DatabaseSync(databasePath);
     try {
         const row = database.prepare(
