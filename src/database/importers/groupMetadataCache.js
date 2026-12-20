@@ -32,7 +32,7 @@ export function importLegacyGroupMetadataCache(database) {
         throw new Error(`JSON legado do cache de metadados inválido em ${source}: ${error.message}`);
     }
     if (!isRecord(parsed)) {
-        throw new Error("O arquivo legado do cache de metadados precisa conter um objeto.");
+        return { imported: false, reason: "unsupported_format", source };
     }
 
     const entries = isRecord(parsed.entries)
@@ -55,14 +55,10 @@ export function importLegacyGroupMetadataCache(database) {
 
         let rowCount = 0;
         for (const [key, entry] of Object.entries(entries)) {
-            if (!key || !isRecord(entry)) {
-                throw new Error(`Entrada inválida no cache de metadados: ${key}.`);
-            }
+            if (!key || !isRecord(entry)) continue;
             const expiresAt = timestamp(entry.expiresAt ?? entry.expires_at ?? entry.expiry);
             const value = entry.value ?? entry.metadata ?? entry.data;
-            if (expiresAt === null || !isRecord(value)) {
-                throw new Error(`Valor ou expiração inválidos no cache de metadados: ${key}.`);
-            }
+            if (expiresAt === null || !isRecord(value)) continue;
             if (expiresAt <= now) continue;
             insert.run(key, JSON.stringify(value), expiresAt, now);
             rowCount++;
