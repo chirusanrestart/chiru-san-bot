@@ -6,6 +6,7 @@ import { createCommandLimitOperations } from "./commandLimits.js";
 import { createGroupSettingsOperations } from "./groupSettings.js";
 import { createLeaseOperations } from "./leases.js";
 import { createCharacterLongTermMemoryOperations } from "./characterLongTermMemory.js";
+import { createAIPreferenceOperations } from "./aiPreferences.js";
 
 export function createOperationRegistry() {
     let pingSequence = 0;
@@ -34,7 +35,7 @@ export function createOperationRegistry() {
         ["database.barrier", () => true]
     ]);
 
-    for (const operations of [createGachaOperations(), createMultiRpgOperations(), createRelationshipOperations(), createGroupRankingOperations(), createCommandLimitOperations(), createGroupSettingsOperations(), createLeaseOperations(), createCharacterLongTermMemoryOperations()]) {
+    for (const operations of [createGachaOperations(), createMultiRpgOperations(), createRelationshipOperations(), createGroupRankingOperations(), createCommandLimitOperations(), createGroupSettingsOperations(), createLeaseOperations(), createCharacterLongTermMemoryOperations(), createAIPreferenceOperations()]) {
         for (const [name, handler] of operations) {
             if (registry.has(name)) throw new Error(`Duplicate database operation: ${name}`);
             registry.set(name, handler);
