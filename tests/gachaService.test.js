@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-service-"));
 process.env.GACHA_DATA_FILE = path.join(temporaryDirectory, "gacha.json");
@@ -122,12 +123,22 @@ test("progression changes calculated stats", async () => {
     assert.equal(stats.def, 9);
 });
 
-test("state is persisted as JSON with player balances and collection", async () => {
+test("state is persisted in SQLite with player balances and collection", async () => {
     await service.flushGachaState();
-    const saved = JSON.parse(await fs.readFile(process.env.GACHA_DATA_FILE, "utf8"));
-    assert.equal(saved.version, 1);
-    assert.equal(saved.users["1001@s.whatsapp.net"].coins, 0);
-    assert.equal(saved.users["1001@s.whatsapp.net"].characters.froggit.count, 3);
+    const databasePath = process.env.GACHA_DATA_FILE.replace(/\\.json$/i, ".sqlite");
+    const database = new DatabaseSync(databasePath);
+    try {
+        const row = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("classic:user", "1001@s.whatsapp.net");
+        assert.ok(row);
+        const saved = JSON.parse(row.data_json);
+        assert.equal(saved.coins, 0);
+        assert.equal(saved.characters.froggit.count, 3);
+        assert.equal(database.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    } finally {
+        database.close();
+    }
 });
 
 test("invalid random output does not partially spend coins or add a character", async () => {
