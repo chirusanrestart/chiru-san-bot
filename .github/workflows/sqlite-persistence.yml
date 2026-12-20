@@ -7,12 +7,15 @@ on:
       - "src/database/**"
       - "src/app.js"
       - "src/services/relationshipStore.js"
+      - "src/services/groupRanking.js"
       - "package.json"
       - "tests/database*.test.js"
       - "tests/gachaDatabase.test.js"
       - "tests/multigachaDatabase.test.js"
       - "tests/relationshipDatabase.test.js"
       - "tests/relationshipStore.test.js"
+      - "tests/groupRanking.test.js"
+      - "tests/groupRankingDatabase.test.js"
       - ".github/workflows/sqlite-persistence.yml"
   workflow_dispatch:
 
