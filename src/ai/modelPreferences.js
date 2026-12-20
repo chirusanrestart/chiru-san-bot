@@ -1,5 +1,9 @@
-import fs from "node:fs/promises";
 import path from "node:path";
+import {
+    importLegacyGachaJsonOnce,
+    readGachaRecord,
+    transactGachaRecords
+} from "../services/gachaDatabase.js";
 
 export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 
@@ -10,7 +14,10 @@ export const FREE_GROQ_MODELS = [
     { id: "openai/gpt-oss-safeguard-20b", name: "GPT OSS Safeguard 20B", description: "Modelo especializado em segurança" },
 ];
 
-const DEFAULT_FILE = path.resolve("src/data/ai-model-preferences.json");
+const DEFAULT_FILE = path.resolve(
+    process.env.AI_MODEL_PREFERENCES_FILE?.trim() || "src/data/ai-model-preferences.json"
+);
+const NAMESPACE = "ai-model-preferences";
 
 export function filterAvailableFreeGroqModels(response) {
     const data = Array.isArray(response?.data) ? response.data : [];
@@ -23,6 +30,8 @@ export function filterAvailableFreeGroqModels(response) {
 }
 
 export function createAIModelPreferences({ file = DEFAULT_FILE } = {}) {
+    const legacyFile = path.resolve(file);
+    let imported = false;
     let operationQueue = Promise.resolve();
 
     function serialize(operation) {
@@ -31,30 +40,28 @@ export function createAIModelPreferences({ file = DEFAULT_FILE } = {}) {
         return current;
     }
 
-    async function load() {
-        try {
-            const parsed = JSON.parse(await fs.readFile(file, "utf8"));
-            return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-                ? parsed
-                : {};
-        } catch (error) {
-            if (error.code === "ENOENT") return {};
-            throw error;
-        }
-    }
-
-    async function save(data) {
-        await fs.mkdir(path.dirname(file), { recursive: true });
-        const temporaryFile = `${file}.tmp`;
-        await fs.writeFile(temporaryFile, JSON.stringify(data, null, 2));
-        await fs.rename(temporaryFile, file);
+    function ensureImported() {
+        if (imported) return;
+        importLegacyGachaJsonOnce(
+            "ai-model-preferences-json-import-v1:" + legacyFile,
+            legacyFile,
+            parsed => {
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+                return Object.entries(parsed).map(([userId, modelId]) => ({
+                    namespace: NAMESPACE,
+                    key: String(userId),
+                    value: modelId
+                }));
+            }
+        );
+        imported = true;
     }
 
     async function getUserAIModel(userId) {
-        return serialize(async () => {
+        ensureImported();
+        return serialize(() => {
             if (!userId) return DEFAULT_GROQ_MODEL;
-            const preferences = await load();
-            const model = Object.hasOwn(preferences, userId) ? preferences[userId] : null;
+            const model = readGachaRecord(NAMESPACE, String(userId));
             return FREE_GROQ_MODELS.some(item => item.id === model)
                 ? model
                 : DEFAULT_GROQ_MODEL;
@@ -62,19 +69,13 @@ export function createAIModelPreferences({ file = DEFAULT_FILE } = {}) {
     }
 
     async function setUserAIModel(userId, modelId) {
-        return serialize(async () => {
+        ensureImported();
+        return serialize(() => {
             if (!userId) throw new TypeError("Identificador do usuário não informado.");
             if (!FREE_GROQ_MODELS.some(item => item.id === modelId)) {
                 throw new TypeError("Modelo Groq gratuito inválido.");
             }
-            const preferences = await load();
-            Object.defineProperty(preferences, userId, {
-                value: modelId,
-                enumerable: true,
-                configurable: true,
-                writable: true,
-            });
-            await save(preferences);
+            transactGachaRecords(tx => tx.set(NAMESPACE, String(userId), modelId));
             return modelId;
         });
     }

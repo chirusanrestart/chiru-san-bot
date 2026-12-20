@@ -133,7 +133,7 @@ Os personagens são definidos em `src/ai/characters.js`. O comando `.list-ia` co
 
 ## 🗃️ Armazenamento SQLite
 
-O estado persistente do bot usa um único banco local em `data/gacha.sqlite`. Além dos perfis e batalhas do Gacha/Multiverso, ele armazena preferências por grupo, limites de comandos e do Rank, rankings agregados, relacionamentos, histórico e checkpoint do Megapack, configurações de auto-sticker, nome do menu e memórias da IA/personagens.
+O estado persistente do bot usa um único banco local em `data/gacha.sqlite`. Além dos perfis e batalhas do Gacha/Multiverso, ele armazena preferências por grupo, limites de comandos e do Rank, rankings agregados, relacionamentos, histórico e checkpoint do Megapack, configurações de auto-sticker, nome do menu, preferências de modelos Groq e memórias da IA/personagens.
 
 Na primeira inicialização, os arquivos JSON legados são importados uma única vez. Os arquivos antigos não são apagados nem regravados durante a migração, permanecendo como cópias de segurança. O banco utiliza WAL e transações SQLite para gravar alterações relacionadas de forma atômica.
 

@@ -44,7 +44,7 @@ test("persists a model choice per user and rejects unknown models", async () => 
         const preferences = createAIModelPreferences({
             file: path.join(directory, "preferences.json"),
         });
-        const selected = FREE_GROQ_MODELS[1].id;
+        const selected = FREE_GROQ_MODELS[0].id;
         await preferences.setUserAIModel("user-1", selected);
         assert.equal(await preferences.getUserAIModel("user-1"), selected);
         assert.equal(await preferences.getUserAIModel("user-2"), DEFAULT_GROQ_MODEL);

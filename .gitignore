@@ -49,3 +49,6 @@ data/cache/group-metadata.json
 data/cache/group-metadata.json.*.tmp
 src/data/character-long-term-memory.json
 src/data/character-long-term-memory.json.*.tmp
+
+src/data/ai-model-preferences.json
+src/data/ai-model-preferences.json.*.tmp
