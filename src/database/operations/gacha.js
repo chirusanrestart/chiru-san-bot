@@ -590,12 +590,8 @@ function awardCharacterExperience({ db, payload }) {
     return transaction(db, () => {
         const existing = readProfile(db, userJid);
         if (!existing?.characters[character.id]) return rollbackResult(null);
-        const owned = awardXp(db, userJid, character.id, payload?.amount);
-        return calculateStats(character, readProfile(db, userJid).characters[character.id]) && {
-            ...calculateStats(character, readProfile(db, userJid).characters[character.id]),
-            xpGained: owned.xpGained,
-            levelsGained: owned.levelsGained
-        };
+        awardXp(db, userJid, character.id, payload?.amount);
+        return calculateStats(character, readProfile(db, userJid).characters[character.id]);
     });
 }
 
