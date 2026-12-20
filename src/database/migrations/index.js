@@ -4,8 +4,9 @@ import { multiRpgMigration } from "./0003-multirpg.js";
 import { relationshipsMigration } from "./0004-relationships.js";
 import { groupRankingMigration } from "./0005-group-ranking.js";
 import { commandLimitsMigration } from "./0006-command-limits.js";
+import { groupSettingsCacheMigration } from "./0007-group-settings-cache.js";
 
-export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration, relationshipsMigration, groupRankingMigration, commandLimitsMigration]);
+export const databaseMigrations = Object.freeze([coreMigration, gachaMigration, multiRpgMigration, relationshipsMigration, groupRankingMigration, commandLimitsMigration, groupSettingsCacheMigration]);
 
 function validateMigrations(migrations) {
     if (!Array.isArray(migrations)) {
