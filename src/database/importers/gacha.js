@@ -8,7 +8,7 @@ function isRecord(value) {
 
 function normalizeUserJid(value) {
     if (typeof value !== "string") return "";
-    const match = /^(\\d+(?::\\d+)?|[A-Za-z0-9._-]+)@(s\\.whatsapp\\.net|lid)$/.exec(value.trim());
+    const match = /^(\d+(?::\d+)?|[A-Za-z0-9._-]+)@(s\.whatsapp\.net|lid)$/.exec(value.trim());
     return match ? `${match[1].split(":")[0]}@${match[2]}` : "";
 }
 
@@ -92,7 +92,7 @@ function importBattle(database, groupId, value) {
     const challengerCharacterId = value.challengerCharacterId;
     const createdAt = nullableTimestamp(value.createdAt);
     const updatedAt = nullableTimestamp(value.updatedAt);
-    if (!/^\\d+(?:-\\d+)?@g\\.us$/.test(groupId) ||
+    if (!/^\d+(?:-\d+)?@g\.us$/.test(groupId) ||
         !["pending", "active"].includes(status) ||
         !challenger || !target ||
         typeof challengerCharacterId !== "string" ||
