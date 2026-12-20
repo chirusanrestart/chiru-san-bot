@@ -94,7 +94,7 @@
 - Preserve withUserMemoryLock, withConversationLock, getSelectedCharacter, setSelectedCharacter, getConversation, appendTurn, startNewConversation, clearUserHistory and historyLimit.
 - Tables: character_selections, conversations and conversation_messages. Leases use database_leases(lease_key, owner_token, expires_at), with atomic acquisition and owner-token-safe release.
 
-- [ ] Step 1: Add tests for importing conversations, selected character persistence, ordered messages, history trimming, clearing user history, exclusive lease acquisition, expired lease recovery and owner-token-safe release.
+- [ ] Step 1: Add tests for importing conversations, selected character persistence, invalid saved-character fallback, ordered messages, history trimming, clearing user history, exclusive lease acquisition, expired lease recovery and owner-token-safe release.
 - [ ] Step 2: Run node --test tests/characterStore.test.js tests/characterStoreDatabase.test.js and verify RED.
 - [ ] Step 3: Create the tables and import src/data/character-chat.json. Stream or batch message rows so a large history is not duplicated in RAM.
 - [ ] Step 4: Implement conversation operations and lease operations. Use short transactions only for lease acquire/release and message row changes; do not hold a transaction while awaiting an AI response.
