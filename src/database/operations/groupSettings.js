@@ -39,6 +39,10 @@ function statements(db) {
                 expires_at = excluded.expires_at,
                 updated_at = excluded.updated_at
         `),
+        listCache: db.prepare(`
+            SELECT cache_key, value_json, expires_at
+            FROM group_metadata_cache WHERE expires_at > ? ORDER BY updated_at DESC
+        `),
         deleteExpiredCache: db.prepare(
             "DELETE FROM group_metadata_cache WHERE expires_at <= ?"
         )
@@ -132,6 +136,39 @@ function deleteExpiredMetadata({ db, payload }) {
     return Number(result.changes) || 0;
 }
 
+function listGroupMetadata({ db, payload }) {
+    const now = Number(payload?.now) || Date.now();
+    return statements(db).listCache.all(now).map(row => ({
+        key: row.cache_key,
+        value: row.value_json,
+        expiresAt: Number(row.expires_at)
+    }));
+}
+
+function setGroupMetadataMany({ db, payload }) {
+    const entries = payload?.entries;
+    const now = Number(payload?.now) || Date.now();
+    if (!Array.isArray(entries)) throw new Error("Group metadata cache batch must be an array.");
+
+    const upsert = statements(db).setCache;
+    db.exec("BEGIN IMMEDIATE;");
+    try {
+        for (const entry of entries) {
+            if (!entry || typeof entry.key !== "string" || !entry.key ||
+                typeof entry.value !== "string" ||
+                !Number.isFinite(Number(entry.expiresAt)) || Number(entry.expiresAt) <= now) {
+                continue;
+            }
+            upsert.run(entry.key, entry.value, Math.trunc(Number(entry.expiresAt)), now);
+        }
+        db.exec("COMMIT;");
+        return entries.length;
+    } catch (error) {
+        try { db.exec("ROLLBACK;"); } catch (rollbackError) { error.rollbackError = rollbackError; }
+        throw error;
+    }
+}
+
 export function createGroupSettingsOperations() {
     return new Map([
         ["group.setting.get", getSetting],
@@ -140,6 +177,8 @@ export function createGroupSettingsOperations() {
         ["menu.name.set", setMenuName],
         ["groupMetadataCache.get", getGroupMetadata],
         ["groupMetadataCache.set", setGroupMetadata],
-        ["groupMetadataCache.deleteExpired", deleteExpiredMetadata]
+        ["groupMetadataCache.deleteExpired", deleteExpiredMetadata],
+        ["groupMetadataCache.list", listGroupMetadata],
+        ["groupMetadataCache.setMany", setGroupMetadataMany]
     ]);
 }
