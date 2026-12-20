@@ -32,7 +32,7 @@ export async function openDatabase(options = {}) {
         ? configuredPath
         : path.resolve(configuredPath);
     const requestedTimeout = Number(options.busyTimeoutMs ?? 5000);
-    const busyTimeoutMs = Number.isFinit(requestedTimeout)
+    const busyTimeoutMs = Number.isFinite(requestedTimeout)
         ? Math.min(30000, Math.max(0, Math.floor(requestedTimeout)))
         : 5000;
 
@@ -51,7 +51,7 @@ export async function openDatabase(options = {}) {
     };
     current = state;
 
-    state.opening = new Promise(resolve, reject) => {
+    state.opening = new Promise((resolve, reject) => {
         state.resolveOpen = resolve;
         state.rejectOpen = reject;
 
@@ -107,13 +107,13 @@ export async function openDatabase(options = {}) {
             if (state.closing) {
                 detach(state);
                 if (code === 0) state.resolveClose?.();
-                else state.rejectClose?.(new Error(`SQLite worker exited with code ${code}.`));
+                else state.rejectClose?.(new Error("SQLite worker exited with code " + code + "."));
                 state.resolveClose = null;
                 state.rejectClose = null;
                 return;
             }
 
-            const error = new Error(`SQLite worker exited unexpectedly with code ${code}.`);
+            const error = new Error("SQLite worker exited unexpectedly with code " + code + ".");
             state.ready = false;
             rejectPending(state, error);
             if (state.rejectOpen) {
@@ -134,7 +134,7 @@ export async function openDatabase(options = {}) {
 export function requestDatabase(operation, payload = {}) {
     const state = current;
     if (!state?.ready || state.closing) {
-        return Promise.reject(new Error("SQlite database is not open."));
+        return Promise.reject(new Error("SQLite database is not open."));
     }
     if (typeof operation !== "string" || !operation.trim()) {
         return Promise.reject(new TypeError("Database operation must be a non-empty string."));
