@@ -6,6 +6,7 @@ import { importLegacyCommandLimits, importLegacyRankLimits } from "./commandLimi
 import { importLegacyGroupState, importLegacyWelcomeSettings, importLegacyAutoSticker, importLegacyMenuSettings } from "./groupSettings.js";
 import { importLegacyGroupMetadataCache } from "./groupMetadataCache.js";
 import { importLegacyCharacterLongTermMemory } from "./characterLongTermMemory.js";
+import { importLegacyAIModelPreferences, importLegacyAIShortMemory } from "./aiPreferencesMemory.js";
 
 const importers = Object.freeze([
     importLegacyGacha,
@@ -19,7 +20,9 @@ const importers = Object.freeze([
     importLegacyAutoSticker,
     importLegacyMenuSettings,
     importLegacyGroupMetadataCache,
-    importLegacyCharacterLongTermMemory
+    importLegacyCharacterLongTermMemory,
+    importLegacyAIModelPreferences,
+    importLegacyAIShortMemory
 ]);
 
 export function runLegacyImports(database) {
