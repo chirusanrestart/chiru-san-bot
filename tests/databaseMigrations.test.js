@@ -126,7 +126,8 @@ test("rolls back a failed migration and leaves its version unapplied", () => {
         assert.equal(tableExists(database, "stable_data"), true);
         assert.equal(tableExists(database, "should_rollback"), false);
         assert.deepEqual(
-            database.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all(),
+            database.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()
+                .map(row => ({ version: row.version, name: row.name })),
             [{ version: 1, name: "stable" }]
         );
     } finally {
