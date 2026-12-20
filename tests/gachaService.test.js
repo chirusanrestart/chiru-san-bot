@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-gacha-service-"));
-process.env.GACHA_DATA_FILE = path.join(temporaryDirectory, "gacha.json");
+process.env.CHIRU_DB_PATH = path.join(temporaryDirectory, "chiru.sqlite");
+process.env.GACHA_DATA_FILE = path.join(temporaryDirectory, "no-legacy-gacha.json");
 const { openDatabase, closeDatabase } = await import("../src/database/client.js");
 await openDatabase({ path: process.env.CHIRU_DB_PATH });
 const catalog = await import("../src/services/gachaCatalog.js");
