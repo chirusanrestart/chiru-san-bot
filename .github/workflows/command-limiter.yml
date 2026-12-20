@@ -3,7 +3,7 @@ name: Command limiter tests
 on:
   push:
   pull_request:
-    branches: [main]
+    branches: [main, feat/sqlite-persistence]
   workflow_dispatch:
 
 jobs:
