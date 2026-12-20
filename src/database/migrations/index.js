@@ -1,6 +1,7 @@
 import { coreMigration } from "./0001-core.js";
+import { gachaMigration } from "./0002-gacha.js";
 
-export const databaseMigrations = Object.freeze([coreMigration]);
+export const databaseMigrations = Object.freeze([coreMigration, gachaMigration]);
 
 function validateMigrations(migrations) {
     if (!Array.isArray(migrations)) {
