@@ -386,14 +386,14 @@ export async function createChallenge(world, group, from, to) {
   if (!getWorld(world) || !group || !a || !b || a === b) return { ok: false, reason: "invalid" };
   return mutate(s => {
     let cleaned = false;
-    for (const [key, battle] of listGachaSessions(s.battles, { world, group, groupField: "group" })) {
+    for (const [key, battle] of listGachaSessions(s.battles, { world, group, scope: "multi", groupField: "group" })) {
       if (battle.status === "pending" && Date.now() - Number(battle.created) > 300000) {
         delete s.battles[key];
         cleaned = true;
       }
     }
 
-    const occupied = listGachaSessions(s.battles, { world, group, groupField: "group" }).some(([, battle]) =>
+    const occupied = listGachaSessions(s.battles, { world, group, scope: "multi", groupField: "group" }).some(([, battle]) =>
       battle.from === a || battle.to === a || battle.from === b || battle.to === b
     );
     if (occupied) return { ok: false, reason: "busy", changed: cleaned };
@@ -401,7 +401,7 @@ export async function createChallenge(world, group, from, to) {
     const pa = profileFor(s, world, a), ca = pa.equipped && findCharacter(world, pa.equipped);
     if (!ca) return { ok: false, reason: "equip", changed: cleaned };
 
-    const sessionId = createGachaSessionId("multi");
+    const sessionId = createGachaSessionId("multi", group, world);
     s.battles[sessionId] = {
       sessionId, world, group, from: a, to: b, fromChar: ca.id,
       status: "pending", created: Date.now()
@@ -415,11 +415,11 @@ export async function respondChallenge(world, group, user, accept) {
   if (!getWorld(world) || !group || !id) return { ok: false, reason: "invalid" };
   return mutate(s => {
     const entry = findGachaSession(s.battles, {
-      world, group, groupField: "group", player: id, playerFields: ["to"], status: "pending"
+      world, group, scope: "multi", groupField: "group", player: id, playerFields: ["to"], status: "pending"
     });
     if (!entry) {
       const sentByPlayer = findGachaSession(s.battles, {
-        world, group, groupField: "group", player: id, playerFields: ["from"], status: "pending"
+        world, group, scope: "multi", groupField: "group", player: id, playerFields: ["from"], status: "pending"
       });
       return { ok: false, reason: sentByPlayer ? "target" : "none", changed: false };
     }
@@ -450,7 +450,7 @@ export async function battleAction(world, group, user, action) {
   if (!getWorld(world) || !group || !id) return { ok: false, reason: "invalid" };
   return mutate(s => {
     const entry = findGachaSession(s.battles, {
-      world, group, groupField: "group", player: id,
+      world, group, scope: "multi", groupField: "group", player: id,
       playerFields: ["from", "to"], status: "active"
     });
     if (!entry) return { ok: false, reason: "none", changed: false };

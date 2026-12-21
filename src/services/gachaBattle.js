@@ -18,7 +18,7 @@ function normalizeGroupJid(groupJid) {
 }
 
 function getGroupBattles(state, group) {
-    return listGachaSessions(state.battles, { group, groupField: "groupId" });
+    return listGachaSessions(state.battles, { group, scope: "classic", groupField: "groupId" });
 }
 
 function getCharacter(profile, characterId) {
@@ -84,7 +84,7 @@ export async function createGachaChallenge(groupJid, challengerJid, targetJid, n
         const quota = consumeGachaActionLimitInProfile(challengerProfile, "battle", 10, 4 * 60 * 60 * 1000, now);
         if (!quota.ok) return { ...quota, cleaned };
 
-        const sessionId = createGachaSessionId("classic");
+        const sessionId = createGachaSessionId("classic", group);
         const battle = {
             sessionId,
             groupId: group, status: "pending", challenger, target,
