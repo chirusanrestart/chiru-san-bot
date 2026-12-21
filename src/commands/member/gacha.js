@@ -356,7 +356,9 @@ async function battleCommand(sock, jid, msg, user, args) {
         const result = await performGachaBattleAction(jid, user, action, Date.now(), itemQuery);
         if (!result.ok) return send(sock, jid, msg, failed(result));
         if (result.finished) return send(sock, jid, msg, [
-            "🏁 *BATALHA FINALIZADA!*", `🏆 Vencedor: @${result.winner.split("@")[0]}`,
+            "🏁 *BATALHA FINALIZADA!*",
+            ...(result.dialogue ? [result.dialogue] : []),
+            `🏆 Vencedor: @${result.winner.split("@")[0]}`,
             `🎖️ +${result.winnerReward.coins} moedas e +${result.winnerReward.xp} XP`,
             `💗 Participação: @${result.loser.split("@")[0]} recebe +${result.loserReward.coins} moedas e +${result.loserReward.xp} XP`
         ].join("\n"), [result.winner, result.loser]);
