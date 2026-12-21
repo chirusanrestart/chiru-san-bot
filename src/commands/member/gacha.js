@@ -1,6 +1,6 @@
 import {
     GACHA_COST_SINGLE, GACHA_COST_TEN, GACHA_DAILY_REWARD,
-    claimGachaDaily, consumeGachaActionLimit, equipGachaCharacter, findGachaCharacter, getGachaCharacter,
+    claimGachaDaily, equipGachaCharacter, findGachaCharacter, getGachaCharacter,
     getGachaCollection, getGachaLeaderboard, getGachaProfile, normalizeUserJid,
     sellGachaCharacter, summonGacha, trainGachaCharacter
 } from "../../services/gachaService.js";
@@ -257,7 +257,10 @@ async function inventory(sock, jid, msg, user) {
     await send(sock, jid, msg, [
         "🎒 *INVENTÁRIO*", `🪙 Moedas: *${coins(p.coins)}*`,
         `🧩 Fragmentos: *${coins(p.shards)}*`, `🎰 Invocações: *${coins(p.pulls)}*`,
-        `⚔️ Equipado: *${char}*`, `🏆 Vitórias: *${p.wins}* · Derrotas: *${p.losses}*`
+        `⚔️ Equipado: *${char}*`, `🏆 Vitórias: *${p.wins}* · Derrotas: *${p.losses}*`,
+        "", "*ITENS DE BATALHA*",
+        ...Object.entries(p.inventory || {}).filter(([, quantity]) => Number(quantity) > 0)
+            .map(([id, quantity]) => `• ${getSansItem(id)?.name || id}: x${quantity}`)
     ].join("\n"));
 }
 
