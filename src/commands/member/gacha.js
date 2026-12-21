@@ -9,6 +9,7 @@ import { calculateCharacterSellPrice, parseSellArguments } from "../../services/
 import {
     createGachaChallenge, getGachaBattle, performGachaBattleAction, respondGachaChallenge
 } from "../../services/gachaBattle.js";
+import { buySansItem, getSansShop, getSansItem } from "../../services/sansShop.js";
 
 const rarityEmoji = { Common: "⚪", Rare: "🟢", Epic: "🔵", Legendary: "🟠", Mythic: "🌟" };
 const pendingSales = new Map();
@@ -37,7 +38,13 @@ const reasonText = {
     not_participant: "Você não participa dessa batalha.",
     not_your_turn: "Ainda não é seu turno.",
     skill_used: "Sua habilidade especial já foi usada nesta batalha.",
-    character_missing: "Um personagem não está mais disponível; a batalha foi interrompida."
+    character_missing: "Um personagem não está mais disponível; a batalha foi interrompida.",
+    free_heals_exhausted: "Você já usou as 2 curas gratuitas desta batalha. Compre mais itens na loja do Sans.",
+    already_full: "Seu personagem já está com HP cheio.",
+    unknown_item: "Não encontrei esse item. Consulte .sans para ver a loja.",
+    item_not_owned: "Você não possui esse item. Compre na loja do Sans com .sans comprar ID.",
+    not_in_stock: "Esse item não está na rotação atual da loja do Sans.",
+    invalid_quantity: "A quantidade precisa ser um número inteiro entre 1 e 99."
 };
 
 async function actorJid(msg, sock) {
@@ -79,7 +86,16 @@ async function mentionedJids(msg, sock) {
 async function send(sock, jid, msg, text, mentions = []) {
     await sock.sendMessage(jid, { text, ...(mentions.length ? { mentions } : {}) }, { quoted: msg });
 }
-const failed = result => `❌ ${reasonText[result?.reason] || "Não consegui concluir essa ação. Tente novamente."}`;
+const failed = result => {
+    if (result?.reason === "action_limit") {
+        const left = Math.max(0, Number(result.resetAt) - Date.now());
+        const hours = Math.floor(left / 3600000);
+        const minutes = Math.ceil((left % 3600000) / 60000);
+        const label = result.action === "sell" ? "vendas" : result.action === "battle" ? "batalhas" : "ships";
+        return `⏳ Limite de ${label} atingido (${result.limit}). Tente novamente em ${hours}h ${minutes}min.`;
+    }
+    return `❌ ${reasonText[result?.reason] || "Não consegui concluir essa ação. Tente novamente."}`;
+};
 
 async function menu(sock, jid, msg, user) {
     const p = await getGachaProfile(user);
@@ -92,8 +108,9 @@ async function menu(sock, jid, msg, user) {
         `🎰 .invocar (${GACHA_COST_SINGLE}) · .invocar10 (${GACHA_COST_TEN})`,
         "📖 .colecao [página] · .ficha NOME · .equipar NOME",
         "🎒 .inventario · .diario · .treinar [NOME] · .rankgacha",
-        "💰 .vender NOME [quantidade]",
-        "⚔️ .batalha @pessoa · aceitar · recusar · atacar · habilidade · defender · status · fugir",
+        "💰 .vender NOME [quantidade] (20 vendas / 2h)",
+        "🛒 .sans · .sans comprar ID [quantidade]",
+        "⚔️ .batalha @pessoa · atacar · habilidade · defender · curar · usar ID · status · fugir",
         "ℹ️ .gachainfo"
     ].join("\n"));
 }
@@ -107,7 +124,11 @@ async function info(sock, jid, msg) {
         `🎁 Conta nova recebe 300 moedas; .diario entrega ${GACHA_DAILY_REWARD} a cada 24h.`,
         "🧩 Duplicatas viram fragmentos. Treinar custa 50 moedas + 10 fragmentos por 100 XP.",
         "📈 Cada nível dá +3 HP, +2 ATK e +1 DEF. Limite: nível 50.",
-        "⚔️ Batalhas são gratuitas.", "", "*PERSONAGENS DISPONÍVEIS*",
+        "⚔️ Limite de 10 batalhas a cada 4 horas por jogador.",
+        "💰 Limite de 20 vendas a cada 2 horas por jogador.",
+        "🛒 A loja do Sans troca os itens a cada 4 horas.",
+        "💗 Cada batalha oferece 2 curas gratuitas; curas extras vêm da loja.",
+        "💘 .ship permite 20 usos a cada 4 horas por jogador.", "", "*PERSONAGENS DISPONÍVEIS*",
         ...GACHA_RARITIES.map(r => `${rarity(r.name)}: ${GACHA_CHARACTERS.filter(c => c.rarity === r.name).map(c => c.name).join(", ")}`)
     ];
     await send(sock, jid, msg, lines.join("\n"));
@@ -236,7 +257,38 @@ async function inventory(sock, jid, msg, user) {
     await send(sock, jid, msg, [
         "🎒 *INVENTÁRIO*", `🪙 Moedas: *${coins(p.coins)}*`,
         `🧩 Fragmentos: *${coins(p.shards)}*`, `🎰 Invocações: *${coins(p.pulls)}*`,
-        `⚔️ Equipado: *${char}*`, `🏆 Vitórias: *${p.wins}* · Derrotas: *${p.losses}*`
+        `⚔️ Equipado: *${char}*`, `🏆 Vitórias: *${p.wins}* · Derrotas: *${p.losses}*`,
+        "", "*ITENS DE BATALHA*",
+        ...Object.entries(p.inventory || {}).filter(([, quantity]) => Number(quantity) > 0)
+            .map(([id, quantity]) => `• ${getSansItem(id)?.name || id}: x${quantity}`)
+    ].join("\n"));
+}
+
+async function sansShop(sock, jid, msg, user, args) {
+    const action = String(args[0] || "").toLowerCase();
+    if (action === "comprar" || action === "buy") {
+        const itemQuery = args[1] || "";
+        const quantity = args[2] === undefined ? 1 : Number(args[2]);
+        const result = await buySansItem(user, itemQuery, quantity);
+        if (!result.ok) return send(sock, jid, msg, failed(result));
+        return send(sock, jid, msg, [
+            "🛒 *Compra realizada com Sans!*",
+            `${result.item.name} · ${rarity(result.item.rarity)}`,
+            `Quantidade: x${result.quantity}`,
+            `🪙 Gasto: -${coins(result.spentCoins)} · Saldo: *${coins(result.profile.coins)}*`,
+            `🎒 No inventário: x${result.profile.inventory[result.item.id]}`
+        ].join("\n"));
+    }
+    const shop = getSansShop();
+    const left = Math.max(0, shop.resetsAt - Date.now());
+    const lines = shop.items.map(item =>
+        `• *${item.name}* · ${rarity(item.rarity)} · ${coins(item.price)} moedas\n  ID: ${item.id}\n  ${item.description}`
+    );
+    return send(sock, jid, msg, [
+        "🛒 *LOJA DO SANS*", "Itens disponíveis nesta rotação:", "",
+        ...lines, "",
+        `⏳ A loja muda em ${Math.floor(left / 3600000)}h ${Math.ceil((left % 3600000) / 60000)}min.`,
+        "Compre com .sans comprar ID [quantidade]."
     ].join("\n"));
 }
 
@@ -277,7 +329,8 @@ function battleStatus(battle) {
         `Desafiante · ${name(battle.challengerCharacterId)}: *${battle.challengerHp}/${battle.challengerMaxHp} HP*`,
         `Desafiado · ${name(battle.targetCharacterId)}: *${battle.targetHp}/${battle.targetMaxHp} HP*`, "",
         `🎯 Turno: @${battle.turn.split("@")[0]}`,
-        "Ações: .batalha atacar · habilidade · defender · status · fugir"
+        `💗 Curas grátis: ${Math.max(0, 2 - Number(battle.healUses?.[battle.turn] ?? 0))}/2 para quem estiver no turno`,
+        "Ações: .batalha atacar · habilidade · defender · curar · usar ID · status · fugir"
     ].join("\n");
 }
 
@@ -298,16 +351,24 @@ async function battleCommand(sock, jid, msg, user, args) {
             [b.challenger, b.target]);
         return send(sock, jid, msg, battleStatus(b), [b.challenger, b.target]);
     }
-    if (["atacar", "habilidade", "defender", "fugir"].includes(action)) {
-        const result = await performGachaBattleAction(jid, user, action);
+    if (["atacar", "habilidade", "defender", "curar", "usar", "fugir"].includes(action)) {
+        const itemQuery = action === "usar" ? args.slice(1).join(" ").trim() : "";
+        const result = await performGachaBattleAction(jid, user, action, Date.now(), itemQuery);
         if (!result.ok) return send(sock, jid, msg, failed(result));
         if (result.finished) return send(sock, jid, msg, [
-            "🏁 *BATALHA FINALIZADA!*", `🏆 Vencedor: @${result.winner.split("@")[0]}`,
+            "🏁 *BATALHA FINALIZADA!*",
+            ...(result.dialogue ? [result.dialogue] : []),
+            `🏆 Vencedor: @${result.winner.split("@")[0]}`,
             `🎖️ +${result.winnerReward.coins} moedas e +${result.winnerReward.xp} XP`,
             `💗 Participação: @${result.loser.split("@")[0]} recebe +${result.loserReward.coins} moedas e +${result.loserReward.xp} XP`
         ].join("\n"), [result.winner, result.loser]);
-        const text = action === "defender" ? "🛡️ Guarda preparada." :
-            `💥 ${action === "habilidade" ? "Habilidade" : "Ataque"} causou *${result.damage} de dano*!`;
+        const text = result.dialogue ||
+            (action === "defender" ? "🛡️ Guarda preparada." :
+            action === "curar" ? `💗 Cura gratuita: +${result.healed} HP · ${result.freeHealsLeft} restante(s).` :
+            action === "usar" ? (result.healed
+                ? `💗 ${result.item.name} recuperou +${result.healed} HP.`
+                : `✨ ${result.item.name} ativado!`) :
+            `💥 ${action === "habilidade" ? "Habilidade" : "Ataque"} causou *${result.damage} de dano*!`);
         return send(sock, jid, msg, `${text}\n\n${battleStatus(result.battle)}`, [result.battle.challenger, result.battle.target]);
     }
     const mentions = await mentionedJids(msg, sock);
@@ -346,6 +407,7 @@ export function createGachaCommand(name, action, description) {
                     }
                     case "sell": return await sellCharacter(sock, jid, msg, user, args);
                     case "inventory": return await inventory(sock, jid, msg, user);
+                    case "shop": return await sansShop(sock, jid, msg, user, args);
                     case "daily": return await daily(sock, jid, msg, user);
                     case "train": return await train(sock, jid, msg, user, args);
                     case "leaderboard": return await leaderboard(sock, jid, msg);

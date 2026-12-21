@@ -44,6 +44,39 @@ function cloneProfile(profile) {
     return structuredClone(profile);
 }
 
+export function consumeGachaActionLimitInProfile(profile, action, maxUses, cooldownMs, now = Date.now()) {
+    if (!profile || typeof profile !== "object" || typeof action !== "string") {
+        return { ok: false, reason: "invalid_input" };
+    }
+    const limit = Math.max(1, Math.floor(Number(maxUses) || 1));
+    const duration = Math.max(1, Number(cooldownMs) || 1);
+    const timestamp = Number(now);
+    if (!Number.isFinite(timestamp) || timestamp < 0) return { ok: false, reason: "invalid_time" };
+
+    if (!profile.actionLimits || typeof profile.actionLimits !== "object" || Array.isArray(profile.actionLimits)) {
+        profile.actionLimits = {};
+    }
+    let window = profile.actionLimits[action];
+    const startedAt = Number(window?.startedAt);
+    const active = Number.isFinite(startedAt) && timestamp < startedAt + duration;
+    if (!active) {
+        window = { startedAt: timestamp, used: 0 };
+        profile.actionLimits[action] = window;
+    }
+    const used = Math.max(0, Math.floor(Number(window.used) || 0));
+    if (used >= limit) {
+        return {
+            ok: false, reason: "action_limit", action, limit, used,
+            resetAt: window.startedAt + duration
+        };
+    }
+    window.used = used + 1;
+    return {
+        ok: true, action, limit, used: window.used,
+        resetAt: window.startedAt + duration
+    };
+}
+
 export function calculateCharacterStats(character, owned) {
     if (!character || !owned) return null;
     const level = Math.min(GACHA_MAX_LEVEL, Math.max(1, Math.floor(Number(owned.level) || 1)));
@@ -92,6 +125,15 @@ export async function getGachaProfile(userJid) {
     const existing = await readGachaState(state => state.users[normalized] || null);
     if (existing) return cloneProfile(existing);
     return mutateGachaState(state => cloneProfile(ensureGachaProfile(state, normalized)));
+}
+
+export async function consumeGachaActionLimit(userJid, action, maxUses, cooldownMs, now = Date.now()) {
+    const normalized = normalizeUserJid(userJid);
+    if (!normalized) return { ok: false, reason: "invalid_user" };
+    return mutateGachaState(state => {
+        const profile = ensureGachaProfile(state, normalized);
+        return consumeGachaActionLimitInProfile(profile, action, maxUses, cooldownMs, now);
+    }, { shouldPersist: result => result?.ok === true });
 }
 
 export async function summonGacha(userJid, count = 1, options = {}) {
@@ -211,6 +253,9 @@ export async function sellGachaCharacter(userJid, query, quantity = 1) {
         const pricePerUnit = calculateCharacterSellPrice(character, owned);
         const totalPrice = pricePerUnit * amount;
         if (!Number.isSafeInteger(totalPrice)) return { ok: false, reason: "invalid_value" };
+
+        const saleLimit = consumeGachaActionLimitInProfile(profile, "sell", 20, 2 * 60 * 60 * 1000);
+        if (!saleLimit.ok) return saleLimit;
 
         if (amount === ownedCount) delete profile.characters[character.id];
         else profile.characters[character.id].count = ownedCount - amount;

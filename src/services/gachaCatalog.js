@@ -26,7 +26,19 @@ const characters = [
     { id: "asgore", name: "Asgore", rarity: "Legendary", hp: 215, atk: 36, def: 30, skill: "Tridente Real", skillDescription: "Um golpe pesado e preciso." },
     { id: "frisk", name: "Frisk", rarity: "Mythic", hp: 245, atk: 41, def: 38, skill: "Determinação", skillDescription: "Uma técnica poderosa impulsionada pela determinação." },
     { id: "chara", name: "Chara", rarity: "Mythic", hp: 235, atk: 45, def: 34, skill: "Corte Final", skillDescription: "Um golpe raro de força extraordinária." },
-    { id: "asriel", name: "Asriel", rarity: "Mythic", hp: 255, atk: 43, def: 39, skill: "Luz Estelar", skillDescription: "Uma explosão de energia de grande potência." }
+    { id: "asriel", name: "Asriel", rarity: "Mythic", hp: 255, atk: 43, def: 39, skill: "Chuva de Meteoro", skillDescription: "Uma chuva de meteoros que causa dano crítico." },
+
+    // Elenco de Deltarune integrado ao catálogo clássico do Undertale Gacha.
+    { id: "lancer", name: "Lancer", rarity: "Common", hp: 102, atk: 14, def: 9, skill: "Ataque de Cartas", skillDescription: "Uma investida atrapalhada, mas surpreendentemente eficaz." },
+    { id: "berdly", name: "Berdly", rarity: "Rare", hp: 128, atk: 19, def: 13, skill: "Golpe do Gênio", skillDescription: "Um ataque calculado com precisão." },
+    { id: "kris", name: "Kris", rarity: "Epic", hp: 158, atk: 26, def: 20, skill: "Corte Determinado", skillDescription: "Um golpe firme guiado pela determinação." },
+    { id: "susie", name: "Susie", rarity: "Epic", hp: 170, atk: 29, def: 17, skill: "Rude Buster", skillDescription: "Um ataque físico de grande impacto." },
+    { id: "ralsei", name: "Ralsei", rarity: "Epic", hp: 160, atk: 22, def: 25, skill: "Magia de Cura", skillDescription: "Uma magia que combina energia e proteção." },
+    { id: "noelle", name: "Noelle", rarity: "Epic", hp: 150, atk: 27, def: 19, skill: "Magia de Gelo", skillDescription: "Uma rajada congelante concentrada." },
+    { id: "king", name: "King", rarity: "Legendary", hp: 215, atk: 37, def: 31, skill: "Golpe do Rei", skillDescription: "Um ataque poderoso com a força do rei." },
+    { id: "queen", name: "Queen", rarity: "Legendary", hp: 205, atk: 35, def: 34, skill: "Laser da Rainha", skillDescription: "Um disparo tecnológico de alta potência." },
+    { id: "jevil", name: "Jevil", rarity: "Mythic", hp: 240, atk: 44, def: 35, skill: "Ataque Caótico", skillDescription: "Uma sequência imprevisível de golpes." },
+    { id: "spamton-neo", name: "Spamton NEO", rarity: "Mythic", hp: 250, atk: 46, def: 36, skill: "Fio Gigante", skillDescription: "Um ataque devastador com força máxima." }
 ];
 
 export const GACHA_CHARACTERS = Object.freeze(characters.map(character => Object.freeze(character)));
