@@ -169,7 +169,7 @@ export default class CommandHandler {
 
         // Respostas numéricas sem prefixo são aceitas somente para quem possui
         // uma sessão ativa do Akinator neste chat.
-        if (/^[1-5]$/.test(normalizedText)) {
+        if (/^[1-7]$/.test(normalizedText)) {
             const key = msg?.key || {};
             const isGroup = String(key.remoteJid || "").endsWith("@g.us");
             const candidates = isGroup
