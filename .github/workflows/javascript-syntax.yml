@@ -23,6 +23,9 @@ jobs:
       - name: Test figsom API sticker size limit
         run: node --test tests/figsomSizeLimit.test.js
 
+      - name: Run Akinator session and rate-limit tests
+        run: node --test tests/akinatorService.test.js
+
       - name: Check all JavaScript modules
         shell: bash
         run: |
