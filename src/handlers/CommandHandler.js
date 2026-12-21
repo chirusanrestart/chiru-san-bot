@@ -5,6 +5,7 @@ import { isGroupEnabled } from "../services/groupState.js";
 import { isCommandEnabled } from "../services/commandLimiter.js";
 import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
+import { akinatorService } from "../services/akinator.js";
 import { GroupInactivityManager } from "../services/groupInactivity.js";
 
 const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador", "painel"]);
@@ -161,10 +162,31 @@ export default class CommandHandler {
             msg.message?.videoMessage?.caption;
 
         const normalizedText = text?.trimStart();
-        if (!normalizedText || !normalizedText.startsWith(".")) return;
+        if (!normalizedText) return;
 
-        const args = normalizedText.slice(1).trim().split(/\s+/);
-        const commandName = args.shift()?.toLowerCase();
+        let args;
+        let commandName;
+
+        // Respostas numéricas sem prefixo são aceitas somente para quem possui
+        // uma sessão ativa do Akinator neste chat.
+        if (/^[1-5]$/.test(normalizedText)) {
+            const key = msg?.key || {};
+            const isGroup = String(key.remoteJid || "").endsWith("@g.us");
+            const candidates = isGroup
+                ? [key.participantAlt, msg?.participantAlt, key.participant, msg?.participant]
+                : [key.remoteJidAlt, key.remoteJid, msg?.participantAlt, msg?.participant];
+            const playerJid = candidates.find(value => typeof value === "string" &&
+                (value.endsWith("@s.whatsapp.net") || value.endsWith("@lid")));
+            const chatJid = key.remoteJid;
+            if (!chatJid || !playerJid ||
+                !akinatorService.getSession(chatJid, playerJid)) return;
+            commandName = "aki";
+            args = [normalizedText];
+        } else {
+            if (!normalizedText.startsWith(".")) return;
+            args = normalizedText.slice(1).trim().split(/\\s+/);
+            commandName = args.shift()?.toLowerCase();
+        }
         if (commandName) this.groupInactivity.registerCommand(msg.key?.remoteJid);
         let command = this.commands.get(commandName);
 
