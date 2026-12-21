@@ -55,7 +55,14 @@ function errorMessage(error) {
 }
 
 async function send(sock, jid, msg, text) {
-    await sock.sendMessage(jid, { text }, { quoted: msg });
+    await sock.sendMessage(jid, {
+        text,
+        footer: "Akinator • controles da sua partida",
+        buttons: [
+            { buttonId: "aki_back", buttonText: { displayText: "⬅️ Voltar" }, type: 1 },
+            { buttonId: "aki_exit", buttonText: { displayText: "🚪 Sair" }, type: 1 }
+        ]
+    }, { quoted: msg });
 }
 
 export default {
