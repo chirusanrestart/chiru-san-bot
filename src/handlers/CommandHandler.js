@@ -184,7 +184,7 @@ export default class CommandHandler {
             args = [normalizedText];
         } else {
             if (!normalizedText.startsWith(".")) return;
-            args = normalizedText.slice(1).trim().split(/\\s+/);
+            args = normalizedText.slice(1).trim().split(/\s+/);
             commandName = args.shift()?.toLowerCase();
         }
         if (commandName) this.groupInactivity.registerCommand(msg.key?.remoteJid);
