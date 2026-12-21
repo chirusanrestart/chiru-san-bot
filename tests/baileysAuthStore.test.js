@@ -6,12 +6,14 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BufferJSON, proto } from "@whiskeysockets/baileys";
 
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-baileys-auth-"));
+const databasePath = path.join(directory, "chiru.sqlite");
+const legacyDirectory = path.join(directory, "auth");
+await fs.mkdir(legacyDirectory, { recursive: true });
+process.env.GACHA_DB_FILE = databasePath;
+const { useSQLiteAuthState } = await import("../src/services/baileysAuthStore.js");
+
 test("Baileys auth state migrates legacy JSON once and persists Signal keys as SQLite BLOBs", async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-baileys-auth-"));
-    const databasePath = path.join(directory, "chiru.sqlite");
-    const legacyDirectory = path.join(directory, "auth");
-    await fs.mkdir(legacyDirectory, { recursive: true });
-    process.env.GACHA_DB_FILE = databasePath;
 
     const legacyCreds = {
         registered: true,
@@ -35,7 +37,6 @@ test("Baileys auth state migrates legacy JSON once and persists Signal keys as S
     );
 
     try {
-        const { useSQLiteAuthState } = await import("../src/services/baileysAuthStore.js");
         const first = await useSQLiteAuthState({ sessionId: "test-session", legacyDirectory });
 
         assert.equal(first.state.creds.registered, true);
