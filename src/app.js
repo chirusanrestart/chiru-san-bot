@@ -13,7 +13,6 @@ try {
 }
 
 import makeWASocket, {
-    useMultiFileAuthState,
     fetchLatestBaileysVersion,
     DisconnectReason,
     Browsers,
@@ -43,6 +42,7 @@ import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
 import { isEnabled } from "./services/autoSticker.js";
 import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
+import { useSQLiteAuthState } from "./services/baileysAuthStore.js";
 
 import { downloadMedia } from "./utils/download.js";
 
@@ -666,7 +666,7 @@ async function startBotInternal() {
     await groupMetadataCache.loadFromDisk();
     console.log("💾 Cache de metadados carregado (RAM + disco quando disponível).");
 
-    const { state, saveCreds } = await useMultiFileAuthState("./auth");
+    const { state, saveCreds } = await useSQLiteAuthState({ legacyDirectory: "./auth" });
 
     let version;
     try {
