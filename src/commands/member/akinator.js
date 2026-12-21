@@ -15,7 +15,7 @@ function getPlayerJid(msg) {
 }
 
 function answerGuide() {
-    return "\n\n*Respostas:*\n1️⃣ Sim\n2️⃣ Não\n3️⃣ Não sei\n4️⃣ Provavelmente sim\n5️⃣ Provavelmente não\n\nResponda diretamente com *1* até *5*, sem prefixo. Também aceita *.aki 1* até *.aki 5* ou respostas por texto.\n⬅️ Voltar: retorna à pergunta anterior.\n🚪 Sair: encerra somente sua partida.";
+    return "\n\n*Respostas:*\n1️⃣ Sim\n2️⃣ Não\n3️⃣ Não sei\n4️⃣ Provavelmente sim\n5️⃣ Provavelmente não\n6️⃣ Voltar à pergunta anterior\n7️⃣ Sair da partida\n\nResponda diretamente com um número, sem prefixo. Também aceita *.aki 1* até *.aki 7* ou respostas por texto.";
 }
 
 function formatQuestion(result) {
@@ -58,10 +58,7 @@ async function send(sock, jid, msg, text) {
     await sock.sendMessage(jid, {
         text,
         footer: "Akinator • controles da sua partida",
-        buttons: [
-            { buttonId: "aki_back", buttonText: { displayText: "⬅️ Voltar" }, type: 1 },
-            { buttonId: "aki_exit", buttonText: { displayText: "🚪 Sair" }, type: 1 }
-        ]
+        
     }, { quoted: msg });
 }
 
@@ -78,7 +75,7 @@ export default {
         const input = normalizeAkinatorInput(args.join(" "));
         const session = akinatorService.getSession(chatJid, playerJid);
 
-        if (["cancelar", "cancel", "sair", "parar"].includes(input)) {
+        if (["7", "cancelar", "cancel", "sair", "parar"].includes(input)) {
             const result = akinatorService.cancel(chatJid, playerJid);
             if (result.status === "cancelled") await send(sock, chatJid, msg, "🛑 Sua partida do Akinator foi encerrada.");
             else if (result.status === "busy") await send(sock, chatJid, msg, "⏳ Sua solicitação ainda está em andamento. Aguarde antes de cancelar.");
@@ -112,7 +109,7 @@ export default {
             return;
         }
 
-        if (["voltar", "back"].includes(input)) {
+        if (["6", "voltar", "back"].includes(input)) {
             const result = await akinatorService.back(chatJid, playerJid);
             if (result.status === "error") await send(sock, chatJid, msg, errorMessage(result.error));
             else if (result.status === "ok") await send(sock, chatJid, msg, formatResult(result.result, result.session));
@@ -132,7 +129,7 @@ export default {
                 else if (result.status === "ok") await send(sock, chatJid, msg, formatResult(result.result, result.session));
                 return;
             }
-            await send(sock, chatJid, msg, "Responda *.aki sim* se o palpite estiver certo ou *.aki não* se estiver errado.");
+            await send(sock, chatJid, msg, "Responda *1* se o palpite estiver certo, *2* se estiver errado, *6* para voltar ou *7* para sair.");
             return;
         }
 
