@@ -11,6 +11,18 @@ const databasePath = path.join(directory, "chiru.sqlite");
 const legacyDirectory = path.join(directory, "auth");
 await fs.mkdir(legacyDirectory, { recursive: true });
 process.env.GACHA_DB_FILE = databasePath;
+const { getGachaDatabaseStatus } = await import("../src/services/gachaDatabase.js");
+const databaseStatus = getGachaDatabaseStatus();
+assert.equal(
+    databaseStatus.path,
+    databasePath,
+    "SQLite path mismatch: " + JSON.stringify({ env: process.env.GACHA_DB_FILE, databaseStatus })
+);
+assert.equal(
+    databaseStatus.persistent,
+    true,
+    "SQLite did not open persistently: " + JSON.stringify(databaseStatus)
+);
 const { useSQLiteAuthState } = await import("../src/services/baileysAuthStore.js");
 
 test("Baileys auth state migrates legacy JSON once and persists Signal keys as SQLite BLOBs", async () => {
