@@ -15,7 +15,7 @@ function getPlayerJid(msg) {
 }
 
 function answerGuide() {
-    return "\n\n*Respostas:*\n1️⃣ Sim\n2️⃣ Não\n3️⃣ Não sei\n4️⃣ Provavelmente sim\n5️⃣ Provavelmente não\n\nUse *.aki 1* até *.aki 5* ou responda por texto.";
+    return "\n\n*Respostas:*\n1️⃣ Sim\n2️⃣ Não\n3️⃣ Não sei\n4️⃣ Provavelmente sim\n5️⃣ Provavelmente não\n\nUse *.aki 1* até *.aki 5* ou responda por texto.\n⬅️ Voltar: retorna à pergunta anterior.\n🚪 Sair: encerra somente sua partida.";
 }
 
 function formatQuestion(result) {
