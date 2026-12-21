@@ -16,7 +16,7 @@ export const SANS_ITEMS = Object.freeze([
 ]);
 
 function normalizeItemQuery(value) {
-    return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").trim().toLowerCase();
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 }
 
 export function getSansItem(query) {
@@ -36,7 +36,7 @@ export function getSansShop(now = Date.now()) {
     const startAt = rotation * SANS_SHOP_ROTATION_MS;
     const offset = rotation % SANS_ITEMS.length;
     const items = Array.from({ length: 5 }, (_, index) =>
-        { ...SANS_ITEMS[(offset + index * 2) % SANS_ITEMS.length] }
+        ({ ...SANS_ITEMS[(offset + index * 2) % SANS_ITEMS.length] })
     );
     return { rotation, startedAt: startAt, resetsAt: startAt + SANS_SHOP_ROTATION_MS, items };
 }
