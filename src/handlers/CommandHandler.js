@@ -148,7 +148,13 @@ export default class CommandHandler {
     async handle(msg) {
         if (await handleLoteMessage(this.sock, msg)) return;
 
-        const text =
+        const buttonId =
+            msg.message?.buttonsResponseMessage?.selectedButtonId ||
+            msg.message?.templateButtonReplyMessage?.selectedId;
+        const buttonText = buttonId === "aki_back" ? ".aki voltar"
+            : buttonId === "aki_exit" ? ".aki sair"
+            : null;
+        const text = buttonText ||
             msg.message?.conversation ||
             msg.message?.extendedTextMessage?.text ||
             msg.message?.imageMessage?.caption ||
