@@ -1,5 +1,5 @@
 import path from "node:path";
-import { importLegacyGachaJsonOnce, transactGachaRecords } from "../services/gachaDatabase.js";
+import { importLegacyGachaJsonOnce, readGachaRecord, transactGachaRecords } from "../services/gachaDatabase.js";
 
 const file = path.resolve(process.env.USER_MEMORY_FILE?.trim() || "src/data/memory.json");
 const NAMESPACE = "user-memory";
@@ -23,14 +23,13 @@ function serialize(operation) {
 
 export async function getUserMemory(id) {
     ensureImported();
-    return serialize(() => transactGachaRecords(tx => {
-        let memory = tx.get(NAMESPACE, String(id));
+    return serialize(() => {
+        const memory = readGachaRecord(NAMESPACE, String(id));
         if (!memory || typeof memory !== "object" || Array.isArray(memory)) {
-            memory = { history: [] };
-            tx.set(NAMESPACE, String(id), memory);
+            return { history: [] };
         }
-        return memory;
-    }));
+        return Array.isArray(memory.history) ? memory : { ...memory, history: [] };
+    });
 }
 
 export async function saveUserMessage(id, user, ai) {
