@@ -375,5 +375,6 @@ export function checkpointGachaDatabase() {
 }
 
 export function getGachaDatabaseStatus() {
+    openDatabase();
     return { path: databasePath, persistent: databasePersistent, writable: databaseWritable, schemaReady };
 }
