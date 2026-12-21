@@ -186,6 +186,18 @@ test("imports AI short memory and character conversations without changing backu
     await userMemory.saveUserMessage("user-memory", "novo", "resposta nova");
     assert.equal((await userMemory.getUserMemory("user-memory")).history.length, 2);
 
+    const emptyUserId = "user-without-memory";
+    assert.deepEqual(await userMemory.getUserMemory(emptyUserId), { history: [] });
+    const database = new DatabaseSync(databasePath);
+    try {
+        const emptyRecord = database.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        ).get("user-memory", emptyUserId);
+        assert.equal(emptyRecord, undefined);
+    } finally {
+        database.close();
+    }
+
     assert.equal(await characterStore.getSelectedCharacter("user-a", "chat-a"), "furina");
     const conversation = await characterStore.getConversation("user-a", "chat-a", "furina");
     assert.equal(conversation.conversationId, "legacy-session");
