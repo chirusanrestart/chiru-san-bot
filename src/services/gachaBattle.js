@@ -8,12 +8,17 @@ import {
 import { getSansItem } from "./sansShop.js";
 import { GACHA_CHARACTERS } from "./gachaCatalog.js";
 import { mutateGachaState, readGachaState } from "./gachaStore.js";
+import { createGachaSessionId, findGachaSession, listGachaSessions } from "./gachaSessionManager.js";
 
 export const GACHA_CHALLENGE_TIMEOUT_MS = 5 * 60 * 1000;
 export const GACHA_TURN_TIMEOUT_MS = 15 * 60 * 1000;
 
 function normalizeGroupJid(groupJid) {
     return typeof groupJid === "string" && /^\d+(?:-\d+)?@g\.us$/.test(groupJid) ? groupJid : "";
+}
+
+function getGroupBattles(state, group) {
+    return listGachaSessions(state.battles, { group, groupField: "groupId" });
 }
 
 function getCharacter(profile, characterId) {
@@ -31,7 +36,7 @@ function isExpired(battle, now) {
     return Number(now) - Number(battle.updatedAt) >= timeout;
 }
 
-function finishBattle(state, battle, winner, loser, reason) {
+function finishBattle(state, battle, battleKey, winner, loser, reason) {
     const winnerProfile = ensureGachaProfile(state, winner);
     const loserProfile = ensureGachaProfile(state, loser);
     winnerProfile.coins += 100;
@@ -42,7 +47,7 @@ function finishBattle(state, battle, winner, loser, reason) {
     const loserCharacterId = battle.challenger === loser ? battle.challengerCharacterId : battle.targetCharacterId;
     awardCharacterXp(winnerProfile, winnerCharacterId, 50);
     awardCharacterXp(loserProfile, loserCharacterId, 20);
-    delete state.battles[battle.groupId];
+    delete state.battles[battleKey];
     return {
         ok: true, finished: true, winner, loser, reason,
         winnerReward: { coins: 100, xp: 50 },
@@ -58,23 +63,37 @@ export async function createGachaChallenge(groupJid, challengerJid, targetJid, n
     if (challenger === target) return { ok: false, reason: "self_challenge" };
 
     return mutateGachaState(state => {
-        const existing = state.battles[group];
-        if (existing && isExpired(existing, Number(now))) delete state.battles[group];
-        if (state.battles[group]) return { ok: false, reason: "battle_exists" };
+        let cleaned = false;
+        for (const [key, existing] of getGroupBattles(state, group)) {
+            if (isExpired(existing, Number(now))) {
+                delete state.battles[key];
+                cleaned = true;
+            }
+        }
+
+        const occupied = getGroupBattles(state, group).some(([, existing]) =>
+            existing.challenger === challenger || existing.target === challenger ||
+            existing.challenger === target || existing.target === target
+        );
+        if (occupied) return { ok: false, reason: "player_busy", cleaned };
+
         const challengerProfile = state.users[challenger];
         if (!challengerProfile?.equippedId || !getCharacter(challengerProfile, challengerProfile.equippedId)) {
-            return { ok: false, reason: "challenger_not_equipped" };
+            return { ok: false, reason: "challenger_not_equipped", cleaned };
         }
         const quota = consumeGachaActionLimitInProfile(challengerProfile, "battle", 10, 4 * 60 * 60 * 1000, now);
-        if (!quota.ok) return quota;
+        if (!quota.ok) return { ...quota, cleaned };
+
+        const sessionId = createGachaSessionId("classic");
         const battle = {
+            sessionId,
             groupId: group, status: "pending", challenger, target,
             challengerCharacterId: challengerProfile.equippedId,
             targetCharacterId: null, createdAt: Number(now), updatedAt: Number(now), turn: null
         };
-        state.battles[group] = battle;
+        state.battles[sessionId] = battle;
         return { ok: true, battle: structuredClone(battle) };
-    }, { shouldPersist: result => result?.ok === true });
+    }, { shouldPersist: result => result?.ok === true || result?.cleaned === true });
 }
 
 export async function respondGachaChallenge(groupJid, targetJid, accept, now = Date.now()) {
@@ -82,17 +101,26 @@ export async function respondGachaChallenge(groupJid, targetJid, accept, now = D
     const target = normalizeUserJid(targetJid);
     if (!group || !target || !Number.isFinite(Number(now))) return { ok: false, reason: "invalid_input" };
     return mutateGachaState(state => {
-        const battle = state.battles[group];
-        if (!battle || battle.status !== "pending") return { ok: false, reason: "no_pending_challenge" };
-        if (battle.target !== target) return { ok: false, reason: "not_target" };
+        const entry = findGachaSession(state.battles, {
+            group, groupField: "groupId", player: target, playerFields: ["target"], status: "pending"
+        });
+        if (!entry) {
+            const isChallenger = findGachaSession(state.battles, {
+                group, groupField: "groupId", player: target, playerFields: ["challenger"], status: "pending"
+            });
+            return { ok: false, reason: isChallenger ? "not_target" : "no_pending_challenge" };
+        }
+
+        const { key, session: battle } = entry;
         if (isExpired(battle, Number(now))) {
-            delete state.battles[group];
+            delete state.battles[key];
             return { ok: false, reason: "expired" };
         }
         if (!accept) {
-            delete state.battles[group];
+            delete state.battles[key];
             return { ok: true, rejected: true };
         }
+
         const challengerProfile = state.users[battle.challenger];
         const targetProfile = ensureGachaProfile(state, target);
         const challengerCharacter = getCharacter(challengerProfile, battle.challengerCharacterId);
@@ -101,6 +129,7 @@ export async function respondGachaChallenge(groupJid, targetJid, accept, now = D
         if (!targetCharacter) return { ok: false, reason: "target_not_equipped" };
         const quota = consumeGachaActionLimitInProfile(targetProfile, "battle", 10, 4 * 60 * 60 * 1000, now);
         if (!quota.ok) return quota;
+
         battle.status = "active";
         battle.targetCharacterId = targetProfile.equippedId;
         battle.challengerMaxHp = challengerCharacter.hp;
@@ -122,15 +151,19 @@ export async function performGachaBattleAction(groupJid, actorJid, action, now =
     const actor = normalizeUserJid(actorJid);
     if (!group || !actor || !Number.isFinite(Number(now))) return { ok: false, reason: "invalid_input" };
     return mutateGachaState(state => {
-        const battle = state.battles[group];
-        if (!battle || battle.status !== "active") return { ok: false, reason: "no_active_battle" };
+        const entry = findGachaSession(state.battles, {
+            group, groupField: "groupId", player: actor,
+            playerFields: ["challenger", "target"], status: "active"
+        });
+        if (!entry) return { ok: false, reason: "no_active_battle" };
+        const { key, session: battle } = entry;
         if (actor !== battle.challenger && actor !== battle.target) return { ok: false, reason: "not_participant" };
         if (isExpired(battle, Number(now))) {
-            delete state.battles[group];
+            delete state.battles[key];
             return { ok: false, reason: "expired" };
         }
         if (action === "status") return { ok: true, battle: structuredClone(battle) };
-        if (action === "fugir") return finishBattle(state, battle, getOtherPlayer(battle, actor), actor, "forfeit");
+        if (action === "fugir") return finishBattle(state, battle, key, getOtherPlayer(battle, actor), actor, "forfeit");
         if (!["atacar", "habilidade", "defender", "curar", "usar"].includes(action)) return { ok: false, reason: "invalid_action" };
         if (battle.turn !== actor) return { ok: false, reason: "not_your_turn" };
 
@@ -222,7 +255,7 @@ export async function performGachaBattleAction(groupJid, actorJid, action, now =
         battle.updatedAt = Number(now);
         const dialogue = critical ? "☄️ Asriel usou Chuva de Meteoro, causando dano crítico!" : null;
         if (battle[hpKey] <= 0) {
-            const finished = finishBattle(state, battle, actor, opponent, action);
+            const finished = finishBattle(state, battle, key, actor, opponent, action);
             return dialogue ? { ...finished, critical, dialogue, damage } : finished;
         }
         battle.turn = opponent;
@@ -230,21 +263,38 @@ export async function performGachaBattleAction(groupJid, actorJid, action, now =
             ok: true, damage, action, critical, dialogue,
             battle: structuredClone(battle)
         };
-    }, { shouldPersist: result => result?.ok === true });
+    }, { shouldPersist: result => result?.ok === true || result?.reason === "expired" });
 }
 
-export async function getGachaBattle(groupJid, now = Date.now()) {
+export async function getGachaBattle(groupJid, actorJidOrNow = Date.now(), suppliedNow = Date.now()) {
     const group = normalizeGroupJid(groupJid);
-    if (!group || !Number.isFinite(Number(now))) return null;
-    const battle = await readGachaState(state => state.battles[group] || null);
-    if (!battle) return null;
-    if (isExpired(battle, Number(now))) {
+    const actorRequested = typeof actorJidOrNow === "string";
+    const actor = actorRequested ? normalizeUserJid(actorJidOrNow) : "";
+    const now = typeof actorJidOrNow === "number" ? actorJidOrNow : suppliedNow;
+    if (!group || !Number.isFinite(Number(now)) || (actorRequested && !actor)) return null;
+
+    const entry = await readGachaState(state => {
+        if (actor) {
+            return findGachaSession(state.battles, {
+                group, groupField: "groupId", player: actor,
+                playerFields: ["challenger", "target"]
+            });
+        }
+        const sessions = getGroupBattles(state, group);
+        const latest = sessions.at(-1);
+        return latest ? { key: latest[0], session: latest[1] } : null;
+    });
+    if (!entry) return null;
+
+    if (isExpired(entry.session, Number(now))) {
         await mutateGachaState(state => {
-            const current = state.battles[group];
-            if (current && current.updatedAt === battle.updatedAt && current.status === battle.status) delete state.battles[group];
+            const current = state.battles[entry.key];
+            if (current && current.updatedAt === entry.session.updatedAt && current.status === entry.session.status) {
+                delete state.battles[entry.key];
+            }
             return null;
         });
         return null;
     }
-    return battle;
+    return entry.session;
 }

@@ -101,6 +101,46 @@ test("rejecting a pending challenge gives neither player a reward", async () => 
     assert.equal((await service.getGachaProfile(target)).losses, 0);
 });
 
+
+test("supports independent simultaneous battles in the same group", async () => {
+    const group = "120363000000009999@g.us";
+    const [a, b, c, d] = [
+        "30991@s.whatsapp.net", "30992@s.whatsapp.net",
+        "30993@s.whatsapp.net", "30994@s.whatsapp.net"
+    ];
+    for (const user of [a, b, c, d]) {
+        await service.summonGacha(user, 1, { random: () => 0 });
+        await service.equipGachaCharacter(user, "froggit");
+    }
+
+    const first = await battle.createGachaChallenge(group, a, b, 9000);
+    const second = await battle.createGachaChallenge(group, c, d, 9100);
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.notEqual(first.battle.sessionId, second.battle.sessionId);
+
+    assert.equal((await battle.respondGachaChallenge(group, d, true, 9200)).ok, true);
+    assert.equal((await battle.respondGachaChallenge(group, b, true, 9300)).ok, true);
+
+    const firstHit = await battle.performGachaBattleAction(group, a, "atacar", 9400);
+    const secondGuard = await battle.performGachaBattleAction(group, c, "defender", 9500);
+    assert.equal(firstHit.ok, true);
+    assert.equal(secondGuard.ok, true);
+
+    const firstState = await battle.getGachaBattle(group, a, 9600);
+    const secondState = await battle.getGachaBattle(group, c, 9600);
+    assert.equal(firstState.sessionId, first.battle.sessionId);
+    assert.equal(secondState.sessionId, second.battle.sessionId);
+    assert.equal(firstState.targetHp, 87);
+    assert.equal(secondState.targetHp, 95);
+    assert.equal(firstState.turn, b);
+    assert.equal(secondState.turn, d);
+
+    const occupied = await battle.createGachaChallenge(group, a, d, 9700);
+    assert.equal(occupied.ok, false);
+    assert.equal(occupied.reason, "player_busy");
+});
+
 test.after(async () => {
     await service.flushGachaState();
     await fs.rm(temp, { recursive: true, force: true });

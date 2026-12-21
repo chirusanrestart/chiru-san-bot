@@ -29,7 +29,8 @@ const reasonText = {
     cooldown: "Seu diário ainda está recarregando.",
     challenger_not_equipped: "Equipe um personagem antes de desafiar alguém: .equipar NOME.",
     target_not_equipped: "A pessoa desafiada precisa possuir e equipar um personagem antes de aceitar.",
-    battle_exists: "Já existe um desafio ou batalha ativa neste grupo.",
+    battle_exists: "Já existe um desafio ou batalha envolvendo um dos jogadores neste grupo.",
+    player_busy: "Você ou essa pessoa já participa de outro desafio ou batalha deste gacha neste grupo.",
     self_challenge: "Você não pode desafiar a si mesmo.",
     not_target: "Somente a pessoa marcada pode responder ao desafio.",
     expired: "O desafio ou turno expirou.",
@@ -344,7 +345,7 @@ async function battleCommand(sock, jid, msg, user, args) {
         return send(sock, jid, msg, `${battleStatus(result.battle)}\n\n⚔️ O desafiante joga primeiro.`, [result.battle.challenger, result.battle.target]);
     }
     if (action === "status") {
-        const b = await getGachaBattle(jid);
+        const b = await getGachaBattle(jid, user);
         if (!b) return send(sock, jid, msg, "⚔️ Não há desafio ou batalha ativa.");
         if (b.status === "pending") return send(sock, jid, msg,
             `⏳ @${b.challenger.split("@")[0]} desafiou @${b.target.split("@")[0]}. Use .batalha aceitar ou .batalha recusar.`,

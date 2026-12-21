@@ -152,6 +152,38 @@ test("concurrent character purchases and sales cannot duplicate coins or invento
   assert.equal(finalProfile.coins, 100 + sales.find(result => result.ok).totalPrice);
 });
 
+
+test("supports independent simultaneous battles in one group and world", async () => {
+  const group = "123456789@g.us";
+  const [a, b, c, d] = [
+    "18181@s.whatsapp.net", "18182@s.whatsapp.net",
+    "18183@s.whatsapp.net", "18184@s.whatsapp.net"
+  ];
+  for (const user of [a, b, c, d]) {
+    await service.unlockCharacter("genshin", user, "Amber");
+    await service.equip("genshin", user, "Amber");
+  }
+
+  const first = await service.createChallenge("genshin", group, a, b);
+  const second = await service.createChallenge("genshin", group, c, d);
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.notEqual(first.sessionId, second.sessionId);
+
+  assert.equal((await service.respondChallenge("genshin", group, d, true)).ok, true);
+  assert.equal((await service.respondChallenge("genshin", group, b, true)).ok, true);
+  const firstAction = await service.battleAction("genshin", group, a, "atacar");
+  const secondAction = await service.battleAction("genshin", group, c, "defender");
+  assert.equal(firstAction.ok, true);
+  assert.equal(secondAction.ok, true);
+  assert.equal(firstAction.battle.turn, b);
+  assert.equal(secondAction.battle.turn, d);
+
+  const occupied = await service.createChallenge("genshin", group, a, d);
+  assert.equal(occupied.ok, false);
+  assert.equal(occupied.reason, "busy");
+});
+
 test.after(async () => {
   await service.flush();
   await fs.rm(tmp, { recursive: true, force: true });

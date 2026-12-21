@@ -193,7 +193,7 @@ Saldo: ${money(r.profile.coins)}.`);
           const target = mentions.map(normalizeUserJid).find(x => x && x !== user);
           if (!target) return send(sock, jid, msg, `Use .${worldId} batalha @pessoa para desafiar.`);
           const r = await createChallenge(worldId, jid, user, target);
-          return send(sock, jid, msg, r.ok ? `⚔️ Desafio enviado para @${target.split("@")[0]}! Responda com .${worldId} batalha aceitar.` : "Equipe um personagem e verifique se não há outra batalha nesse grupo.", [target]);
+          return send(sock, jid, msg, r.ok ? `⚔️ Desafio enviado para @${target.split("@")[0]}! Responda com .${worldId} batalha aceitar.` : (r.reason === "busy" ? "Você ou essa pessoa já participa de outra batalha deste gacha neste grupo." : "Equipe um personagem antes de desafiar."), [target]);
         }
         return send(sock, jid, msg, `Comando não reconhecido. Use .${worldId} para ver o menu.`);
       } catch (e) {
