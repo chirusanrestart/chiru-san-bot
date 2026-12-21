@@ -138,6 +138,6 @@ test("remove sessões inativas e permite cancelar uma partida", async () => {
     await service.start("group@g.us", "alice@s.whatsapp.net");
     clock = 101;
     assert.equal(service.getSession("group@g.us", "alice@s.whatsapp.net"), null);
-    await service.start("group@g.us", "bob@s.whatsappapp.net");
-    assert.equal(service.cancel("group@g.us", "bob@s.whatsappapp.net").status, "cancelled");
+    await service.start("group@g.us", "bob@s.whatsapp.net");
+    assert.equal(service.cancel("group@g.us", "bob@s.whatsapp.net").status, "cancelled");
 });
