@@ -22,7 +22,7 @@
     "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js tests/gachaMigration.test.js",
     "test:multirpg": "node --test tests/multigacha.test.js",
     "test:relationships": "node --test tests/relationshipStore.test.js",
-    "test:state": "node --test tests/sqliteState.test.js tests/aiModelPreferences.test.js tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/groupRanking.test.js tests/groupRankCommand.test.js tests/groupWelcome.test.js tests/rankCommandLimiter.test.js tests/relationshipStore.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js"
+    "test:state": "node --test tests/sqliteState.test.js tests/baileysAuthStore.test.js tests/aiModelPreferences.test.js tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/groupRanking.test.js tests/groupRankCommand.test.js tests/groupWelcome.test.js tests/rankCommandLimiter.test.js tests/relationshipStore.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
