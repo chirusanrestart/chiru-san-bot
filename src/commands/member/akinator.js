@@ -29,11 +29,12 @@ function formatQuestion(result) {
 
 function formatGuess(result, session) {
     const guess = result?.guess || session?.client?.winResult;
-    if (!guess?.name) return "🧞‍♂️ O Akinator chegou a um palpite, mas não retornou o nome. Responda *.aki não* para tentar outro.";
+    if (!guess?.name) return "🧞‍♂️ O Akinator chegou a um palpite, mas não retornou o nome. Responda *2* para continuar tentando.";
+
     const description = String(guess.description || "").trim().slice(0, 450);
     return "🧞‍♂️ *Meu palpite é: " + guess.name + "*"
         + (description ? "\n\n" + description : "")
-        + "\n\nAcertei?\n✅ Responda *.aki sim*\n❌ Responda *.aki não*";
+        + "\n\nAcertei?\n1️⃣ Sim\n2️⃣ Não\n6️⃣ Voltar\n7️⃣ Sair";
 }
 
 function formatResult(result, session) {
