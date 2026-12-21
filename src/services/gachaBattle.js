@@ -220,11 +220,14 @@ export async function performGachaBattleAction(groupJid, actorJid, action, now =
         const hpKey = battle.challenger === opponent ? "challengerHp" : "targetHp";
         battle[hpKey] = Math.max(0, battle[hpKey] - damage);
         battle.updatedAt = Number(now);
-        if (battle[hpKey] <= 0) return finishBattle(state, battle, actor, opponent, action);
+        const dialogue = critical ? "☄️ Asriel usou Chuva de Meteoro, causando dano crítico!" : null;
+        if (battle[hpKey] <= 0) {
+            const finished = finishBattle(state, battle, actor, opponent, action);
+            return dialogue ? { ...finished, critical, dialogue, damage } : finished;
+        }
         battle.turn = opponent;
         return {
-            ok: true, damage, action, critical,
-            dialogue: critical ? "☄️ Asriel usou Chuva de Meteoro, causando dano crítico!" : null,
+            ok: true, damage, action, critical, dialogue,
             battle: structuredClone(battle)
         };
     }, { shouldPersist: result => result?.ok === true });
