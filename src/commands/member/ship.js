@@ -1,3 +1,5 @@
+import { consumeGachaActionLimit, normalizeUserJid } from "../../services/gachaService.js";
+
 function normalizeName(value) {
     return String(value || "")
         .normalize("NFKD")
@@ -116,6 +118,20 @@ export default {
                     text: "💗 Preciso de dois nomes para calcular o ship!"
                 }, { quoted: msg });
                 return;
+            }
+
+            const actor = normalizeUserJid(msg?.key?.participant || msg?.participant || jid);
+            if (actor) {
+                const quota = await consumeGachaActionLimit(actor, "ship", 20, 4 * 60 * 60 * 1000);
+                if (!quota.ok) {
+                    const left = Math.max(0, Number(quota.resetAt) - Date.now());
+                    const hours = Math.floor(left / 3600000);
+                    const minutes = Math.ceil((left % 3600000) / 60000);
+                    await sock.sendMessage(jid, {
+                        text: `⏳ Você já usou os 20 ships permitidos. Tente novamente em ${hours}h ${minutes}min.`
+                    }, { quoted: msg });
+                    return;
+                }
             }
 
             const score = hashPair(personA, personB);
