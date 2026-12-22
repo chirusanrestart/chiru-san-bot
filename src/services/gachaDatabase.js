@@ -365,6 +365,32 @@ export function clearBaileysAuthKeys(sessionId) {
     }
 }
 
+// Explicit full logout reset. Unlike Baileys' keys.clear(), this also removes creds.
+export function clearBaileysAuthSession(sessionId) {
+    if (typeof sessionId !== "string" || !sessionId.trim()) {
+        throw new TypeError("Identificador da sessão Baileys inválido.");
+    }
+    const target = openDatabase();
+    if (!databasePersistent || !databaseWritable) {
+        throw new Error("O banco SQLite persistente não está gravável; sessão do WhatsApp não foi apagada.");
+    }
+    target.exec("BEGIN IMMEDIATE;");
+    try {
+        const result = target.prepare(
+            "DELETE FROM baileys_auth_records WHERE session_id = ?"
+        ).run(sessionId);
+        target.exec("COMMIT;");
+        return Number(result.changes || 0);
+    } catch (error) {
+        try { target.exec("ROLLBACK;"); } catch {}
+        if (isStorageUnavailable(error)) {
+            databaseWritable = false;
+            warnPersistence("⚠️ SQLite não conseguiu apagar a sessão do WhatsApp.", error);
+        }
+        throw error;
+    }
+}
+
 export function checkpointGachaDatabase() {
     if (!database || !databasePersistent || !databaseWritable) return;
     try {
