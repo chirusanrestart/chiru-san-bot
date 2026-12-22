@@ -3,7 +3,7 @@ import path from "node:path";
 import {
     clearBaileysAuthSession,
     getGachaDatabaseStatus
-} from "./src/services/gachaDatabase.js";
+} from "../src/services/gachaDatabase.js";
 
 const sessionId = String(
     process.env.BAILEYS_AUTH_SESSION_ID ?? "default"
