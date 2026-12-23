@@ -62,7 +62,7 @@ jobs:
 
       - name: Install Node.js dependencies
         working-directory: .
-        run: npm ci --ignore-scripts
+        run: npm install --ignore-scripts --no-save --package-lock=false --no-audit --no-fund
 
       - name: Set up Go
         uses: actions/setup-go@v5
