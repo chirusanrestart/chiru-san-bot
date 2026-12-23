@@ -43,8 +43,11 @@ type runtimeCommand struct {
 	Action      string `json:"action"`
 	PhoneNumber string `json:"phoneNumber,omitempty"`
 	To          string `json:"to,omitempty"`
-	Text         string          `json:"text,omitempty"`
-	MediaPath    string          `json:"mediaPath,omitempty"`
+	Text               string          `json:"text,omitempty"`
+	MessageID          string          `json:"messageId,omitempty"`
+	MessageFromMe      bool            `json:"messageFromMe,omitempty"`
+	MessageParticipant string          `json:"messageParticipant,omitempty"`
+	MediaPath          string          `json:"mediaPath,omitempty"`
 	MediaKind    string          `json:"mediaKind,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
 	MediaMessage json.RawMessage `json:"mediaMessage,omitempty"`
@@ -508,6 +511,75 @@ func handleCommand(
 		})
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp text message: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "edit_text":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if strings.TrimSpace(command.MessageID) == "" {
+			return nil, errors.New("ID da mensagem original não informado para edição")
+		}
+		if strings.TrimSpace(command.Text) == "" {
+			return nil, errors.New("o texto da edição está vazio")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+
+		edited := client.BuildEdit(
+			to,
+			types.MessageID(command.MessageID),
+			&waE2E.Message{Conversation: proto.String(command.Text)},
+		)
+		response, err := client.SendMessage(ctx, to, edited)
+		if err != nil {
+			return nil, fmt.Errorf("edit WhatsApp text message: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_reaction":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if strings.TrimSpace(command.MessageID) == "" {
+			return nil, errors.New("ID da mensagem original não informado para reação")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+
+		sender := to
+		if command.MessageFromMe {
+			if client.Store.ID == nil {
+				return nil, errors.New("identidade da sessão WhatsApp indisponível para reagir à própria mensagem")
+			}
+			sender = *client.Store.ID
+		} else if strings.TrimSpace(command.MessageParticipant) != "" {
+			sender, err = types.ParseJID(strings.TrimSpace(command.MessageParticipant))
+			if err != nil {
+				return nil, fmt.Errorf("remetente da mensagem original inválido: %w", err)
+			}
+		}
+
+		reaction := client.BuildReaction(
+			to,
+			sender,
+			types.MessageID(command.MessageID),
+			command.Text,
+		)
+		response, err := client.SendMessage(ctx, to, reaction)
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp reaction: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
 
