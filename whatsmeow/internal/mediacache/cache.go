@@ -77,7 +77,7 @@ type Cache struct {
 	now     func() time.Time
 
 	lockMu sync.Mutex
-	locks  map[string]*sync.Mutex
+	locks  map[string]*keyedMutex
 	store  recordStore
 }
 
@@ -91,7 +91,7 @@ func Open(path string) (*Cache, error) {
 		path:    path,
 		entries: make(map[string]uploadRecord),
 		now:     time.Now,
-		locks:   make(map[string]*sync.Mutex),
+		locks:   make(map[string]*keyedMutex),
 	}
 
 	data, err := os.ReadFile(path)
@@ -136,15 +136,33 @@ func validateKey(key string) error {
 	return nil
 }
 
-func (c *Cache) lockFor(key string) *sync.Mutex {
+type keyedMutex struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockFor reference-counts per-key locks so the lock registry does not grow
+// forever when the cache handles thousands of distinct media files.
+func (c *Cache) lockFor(key string) func() {
 	c.lockMu.Lock()
-	defer c.lockMu.Unlock()
 	lock := c.locks[key]
 	if lock == nil {
-		lock = &sync.Mutex{}
+		lock = &keyedMutex{}
 		c.locks[key] = lock
 	}
-	return lock
+	lock.refs++
+	c.lockMu.Unlock()
+
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		c.lockMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(c.locks, key)
+		}
+		c.lockMu.Unlock()
+	}
 }
 
 // GetVideoMessage reconstructs a fresh protobuf message without accessing the
@@ -190,9 +208,8 @@ func (c *Cache) UploadVideo(
 		return nil, errors.New("uploader cannot be nil")
 	}
 
-	keyLock := c.lockFor(key)
-	keyLock.Lock()
-	defer keyLock.Unlock()
+	unlock := c.lockFor(key)
+	defer unlock()
 
 	if message, err := c.GetVideoMessage(key, options); err == nil {
 		return message, nil
