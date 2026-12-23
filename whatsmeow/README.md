@@ -1,70 +1,103 @@
 # Whatsmeow media upload cache
 
-This package adds an isolated, persistent cache for uploaded WhatsApp videos.
-It does not replace or alter the existing Baileys transport.
+This package caches WhatsApp CDN upload metadata so the same processed media
+does not need to be encrypted and uploaded again for every recipient. The
+existing Baileys runtime is not changed.
 
-## What is cached
+## Supported message kinds
 
-The cache stores the upload reference and all cryptographic metadata needed to
-reconstruct a `waE2E.VideoMessage`:
+The shared cache reconstructs message protobufs for:
 
-- URL and DirectPath
-- MediaKey
-- FileEncSHA256 and FileSHA256
-- FileLength
-- StreamingSidecar (required for normal video streaming)
+- Images and photos (`ImageMessage`)
+- Videos (`VideoMessage`, including `StreamingSidecar`)
+- Audio and voice notes (`AudioMessage`, including PTT, duration and waveform)
+- Documents (`DocumentMessage`, including title and filename)
+- Static or animated stickers (`StickerMessage`, using WhatsApp's image-key family)
+- Sticker-pack payloads (`StickerPackMessage`, using the sticker-pack upload-key family)
 
-The byte slices are encoded as base64 by Go's JSON encoder. This is important:
-whatsmeow's `UploadResponse` intentionally excludes several byte fields from
-default JSON serialization, so the cache uses its own explicit record.
+A sticker pack's individual sticker files remain separately cacheable as
+stickers. Each sticker's final WebP/Lottie bytes get their own key. The pack
+payload has its own entry and metadata; it does not replace the individual
+sticker media references.
+
+## Account-scoped keys
+
+Use `KeyFor(sessionScope, kind, processedBytes)` for the shared cache. The
+scope should identify the WhatsApp account/session (for example, its own
+logged-in JID). The scope is hashed before it is stored in the cache key, so
+the account identifier is not written as plaintext. Different accounts and
+different message kinds cannot accidentally reuse the same entry.
+
+Hash the exact bytes that will be uploaded. For stickers, hash the converted
+WebP/Lottie output, not the original source image. For videos and audio, hash
+the final encoded media bytes.
 
 ## Example
 
 ```go
-cache, err := mediacache.Open("data/whatsmeow-video-cache.json")
+cache, err := mediacache.Open("data/whatsmeow-media-cache.json")
 if err != nil {
     return err
 }
 
-// Read the source once. Keep the resulting key alongside the media reference.
-videoBytes, err := os.ReadFile(videoPath)
+scope := ownJID.String()
+key := mediacache.KeyFor(scope, mediacache.KindSticker, webpBytes)
+options := mediacache.MediaOptions{
+    Mimetype: "image/webp",
+    Width: 512,
+    Height: 512,
+    StickerAnimated: false,
+}
+
+// First send: upload once, cache the reference, then send.
+_, err = cache.SendMedia(ctx, client, firstJID, scope,
+    mediacache.KindSticker, key, webpBytes, options)
 if err != nil {
     return err
 }
-key := mediacache.Key(videoBytes)
 
-options := mediacache.VideoOptions{
-    Mimetype: "video/mp4",
-    Caption:  "Hello!",
-}
-
-// First recipient: uploads and stores the metadata.
-_, err = cache.SendVideo(ctx, client, firstJID, key, videoBytes, options)
-if err != nil {
-    return err
-}
-
-// Later recipients: no source file read, no second encryption, no second upload.
-_, err = cache.SendVideo(ctx, client, secondJID, key, nil, options)
+// Later recipients: no source read and no second upload while the reference is valid.
+_, err = cache.SendMedia(ctx, client, secondJID, scope,
+    mediacache.KindSticker, key, nil, options)
 if err != nil {
     return err
 }
 ```
 
-Use the same SHA-256 key for every recipient of the exact same bytes. Message
-presentation fields such as caption can differ per recipient.
+`UploadMedia` can also be used when the caller wants to compose or inspect
+the returned `waE2E.Message` before sending. Message-specific fields such as
+captions, filenames, durations and sticker metadata are supplied per send and
+are not frozen into the cached upload record.
 
-## Expiration and refresh
+The original `Key(data)`, `UploadVideo`, `GetVideoMessage` and `SendVideo`
+functions remain available for the earlier video-only API. New code should use
+the account-scoped `KeyFor` and the generic media methods.
 
-If WhatsApp returns an `oe` expiry parameter, the cache parses it and expires
-the entry five minutes early. If no parseable expiry is present, it uses a
-conservative 24-hour lifetime. An expired entry is not reused. The next upload
-requires the original bytes again, so the caller can re-read the source only
-when a refresh is actually needed.
+## Cache behavior and refresh
+
+The cache stores only upload metadata, never the original media bytes. On a
+valid hit, a fresh protobuf message is reconstructed from the saved URL,
+DirectPath, MediaKey, hashes, length and (when returned) StreamingSidecar.
+When the signed CDN reference expires, the next upload requires the original
+processed bytes again. The expiry parser uses the signed URL's `oe` parameter
+when available and otherwise falls back to a conservative 24-hour lifetime.
+
+The current persistent backend is a single JSON file. It is intentionally
+simple for this migration stage; the file is rewritten atomically on updates.
+The metadata is small compared with media blobs, but cache size and write cost
+should be measured on-device before raising retention to very large libraries.
 
 ## Security
 
-The JSON contains MediaKey values, which are decryption keys. Keep the cache
-outside version control, protect it with filesystem permissions, and do not
-share it publicly. The file is written atomically with mode `0600`, and its
-parent directory is created with mode `0700`.
+The JSON contains MediaKey values, which are decryption keys. Keep the file
+outside version control and do not share it publicly. The file is written
+atomically with mode `0600`, and its parent directory is created with mode
+`0700`. Keep separate session scopes even when multiple WhatsApp accounts
+share the same cache file.
+
+## Validation
+
+Unit tests use a fake uploader to verify media-type mapping, protobuf
+reconstruction, key isolation, and reuse without source bytes. A linked test
+device is still required to validate real WhatsApp CDN expiry behavior and
+successful delivery for every media kind.
