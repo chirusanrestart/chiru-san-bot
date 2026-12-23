@@ -96,21 +96,12 @@ func TestWhatsmeowSessionStoreCreatesOnlyItsDedicatedDatabase(t *testing.T) {
 		t.Fatalf("close Whatsmeow SQLStore: %v", err)
 	}
 
-	header := make([]byte, 16)
-	file, err := os.Open(whatsmeowPath)
+	header, err := os.ReadFile(whatsmeowPath)
 	if err != nil {
-		t.Fatalf("open dedicated Whatsmeow database: %v", err)
+		t.Fatalf("read dedicated Whatsmeow database: %v", err)
 	}
-	_, readErr := file.Read(header)
-	closeErr := file.Close()
-	if readErr != nil {
-		t.Fatalf("read SQLite header: %v", readErr)
-	}
-	if closeErr != nil {
-		t.Fatalf("close dedicated database file: %v", closeErr)
-	}
-	if string(header) != "SQLite format 3\\x00" {
-		t.Fatalf("Whatsmeow SQLStore did not create a SQLite database; header: %q", header)
+	if len(header) < 16 || string(header[:16]) != "SQLite format 3\x00" {
+		t.Fatalf("Whatsmeow SQLStore did not create a SQLite database; header: %q", header[:min(len(header), 16)])
 	}
 
 	if _, err := os.Stat(baileysPath); !os.IsNotExist(err) {
