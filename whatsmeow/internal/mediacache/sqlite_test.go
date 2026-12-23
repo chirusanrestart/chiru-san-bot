@@ -3,13 +3,10 @@ package mediacache
 import (
 	"context"
 	"database/sql"
-	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"go.mau.fi/whatsmeow"
 )
 
 func TestSQLiteBackendSharesBotGachaRecordsTable(t *testing.T) {
@@ -127,6 +124,9 @@ func cacheEntryIDForTest(scope string, kind MediaKind, key string) string {
 
 func TestSQLiteBackendDoesNotOverwriteOtherNamespaces(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "gacha.sqlite")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
@@ -186,6 +186,4 @@ func TestSQLiteBackendDoesNotOverwriteOtherNamespaces(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	_ = sha256.Size
-	_ = whatsmeow.MediaImage
 }
