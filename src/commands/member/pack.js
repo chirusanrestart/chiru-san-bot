@@ -515,7 +515,7 @@ export default {
                 }
 
                 const stickerCount = stickers.length;
-                await sendStickerPack(sock, from, stickers, {
+                const stickerDelivery = await sendStickerPack(sock, from, stickers, {
                     // O título do pack é identidade do bot + quem pediu.
                     // A pesquisa continua sendo usada apenas para encontrar as imagens.
                     name: `Chiru-san-bot • ${requester}`,
@@ -528,11 +528,14 @@ export default {
                 stickers.length = 0;
                 stickers = [];
                 if (!msg.packBatch) {
-                    await updateSingleStatus(`✅ Pack de *${query}* concluído com ${stickerCount} figurinhas!`);
+                    const deliveryMessage = stickerDelivery?.mode === "individual"
+                        ? `✅ ${stickerCount} figurinhas de *${query}* enviadas individualmente!`
+                        : `✅ Pack de *${query}* concluído com ${stickerCount} figurinhas!`;
+                    await updateSingleStatus(deliveryMessage);
                     await sock.sendMessage(from, { react: { text: "✅", key: msg.key } });
                 }
 
-                console.log(`✅ [pack ${id}] Concluído "${query}" (${stickerCount} stickers)`);
+                console.log(`✅ [pack ${id}] Concluído "${query}" (${stickerCount} stickers; envio: ${stickerDelivery?.mode || "unknown"})`);
             } catch (e) {
                 console.error(`❌ [pack ${id}] Erro em "${query}":`, e);
 
