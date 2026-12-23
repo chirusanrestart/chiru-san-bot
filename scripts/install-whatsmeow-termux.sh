@@ -37,6 +37,7 @@ need_command unzip unzip
 need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
+need_command sha256sum coreutils
 
 node -e '
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -53,11 +54,9 @@ fi
 ARCH="$(dpkg --print-architecture)"
 case "$ARCH" in
   aarch64|arm64)
-    ARTIFACT="whatsmeow-android-arm64"
     BINARY_NAME="whatsmeow-android-arm64"
     ;;
   arm|armv7|armv7l)
-    ARTIFACT="whatsmeow-android-armv7"
     BINARY_NAME="whatsmeow-android-armv7"
     ;;
   *)
@@ -88,21 +87,34 @@ IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
 printf 'Execução Android selecionada: %s\n' "$RUN_ID"
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
-ARTIFACTS_JSON="$TMP_DIR/artifacts.json"
-api_get "$API/actions/runs/$RUN_ID/artifacts?per_page=100" "$ARTIFACTS_JSON"
+RELEASE_TAG="whatsmeow-test-$COMMIT"
+RELEASE_JSON="$TMP_DIR/release.json"
+printf 'Consultando a publicação pública da compilação...\n'
+api_get "$API/releases/tags/$RELEASE_TAG" "$RELEASE_JSON"
 
-ARTIFACT_URL="$(jq -er --arg name "$ARTIFACT" '
-  .artifacts[]
-  | select(.name == $name and .expired == false)
-  | .archive_download_url
-' "$ARTIFACTS_JSON" 2>/dev/null | head -n 1)" ||
-  fail "O artefato $ARTIFACT não existe ou já expirou. Aguarde uma nova compilação Android bem-sucedida."
+BINARY_URL="$(jq -er --arg name "$BINARY_NAME" '
+  .assets[] | select(.name == $name) | .browser_download_url
+' "$RELEASE_JSON" 2>/dev/null)" ||
+  fail "A compilação foi encontrada, mas o binário ainda não foi publicado. Aguarde o job 'Publish public Termux test binaries' terminar e execute novamente."
 
-[ -n "$ARTIFACT_URL" ] || fail "Não foi possível obter o endereço público do artefato $ARTIFACT."
+CHECKSUM_URL="$(jq -er '
+  .assets[] | select(.name == "SHA256SUMS") | .browser_download_url
+' "$RELEASE_JSON" 2>/dev/null)" ||
+  fail "A publicação não contém o arquivo de checksums. Não vou instalar um binário sem validação."
 
-printf 'Baixando o artefato público %s...\n' "$ARTIFACT"
-curl -fLsS -L "${API_HEADERS[@]}" "$ARTIFACT_URL" -o "$TMP_DIR/artifact.zip" ||
-  fail "Não foi possível baixar o artefato. Ele pode ter expirado ou o GitHub pode estar temporariamente indisponível."
+printf 'Baixando o binário público %s...\n' "$BINARY_NAME"
+curl -fLsS "$BINARY_URL" -o "$TMP_DIR/$BINARY_NAME" ||
+  fail "Não foi possível baixar o binário público da release."
+
+curl -fLsS "$CHECKSUM_URL" -o "$TMP_DIR/SHA256SUMS" ||
+  fail "Não foi possível baixar o arquivo de checksums."
+
+grep -E "  $BINARY_NAME$" "$TMP_DIR/SHA256SUMS" > "$TMP_DIR/binary-checksum.txt" ||
+  fail "O checksum do binário $BINARY_NAME não foi encontrado."
+
+(cd "$TMP_DIR" && sha256sum -c binary-checksum.txt) ||
+  fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
+
 
 unzip -tq "$TMP_DIR/artifact.zip" >/dev/null ||
   fail "O download recebido não é um ZIP válido."
@@ -117,7 +129,7 @@ git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$T
 git -C "$TARGET" checkout --detach "$COMMIT"
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/data"
-install -m 700 "$BINARY_SOURCE" "$TARGET/whatsmeow/dist/whatsmeow"
+install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"
