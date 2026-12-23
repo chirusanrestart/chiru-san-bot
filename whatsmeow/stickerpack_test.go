@@ -211,3 +211,19 @@ func TestValidateStickerPackArchiveRejectsUndeclaredEntry(t *testing.T) {
 		t.Fatal("expected undeclared ZIP entry to be rejected")
 	}
 }
+
+
+func TestDecodeDownloadableStickerPackMessage(t *testing.T) {
+	raw := json.RawMessage(`{"stickerPackID":"incoming-pack","directPath":"/mms/sticker-pack/test"}`)
+	message, err := decodeDownloadableMessage("sticker_pack", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack, ok := message.(*waE2E.StickerPackMessage)
+	if !ok {
+		t.Fatalf("expected StickerPackMessage, got %T", message)
+	}
+	if pack.GetStickerPackID() != "incoming-pack" || pack.GetDirectPath() != "/mms/sticker-pack/test" {
+		t.Fatalf("unexpected decoded sticker pack: %s", pack)
+	}
+}
