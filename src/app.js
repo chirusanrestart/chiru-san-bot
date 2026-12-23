@@ -768,6 +768,13 @@ async function startWhatsmeowBotInternal() {
     let shuttingDown = false;
 
     const sock = {
+        async sendStickerPackPayload(jid, stickerPack) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendStickerPackPayload(jid, stickerPack);
+        },
+
         async sendMessage(jid, content) {
             if (!content || typeof content !== "object") {
                 throw new TypeError("Conteúdo de mensagem Whatsmeow inválido.");
