@@ -2,6 +2,7 @@ package mediacache
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,7 +26,11 @@ func (f *fakeUploader) Upload(_ context.Context, data []byte, mediaType whatsmeo
 	if len(data) == 0 {
 		return whatsmeow.UploadResponse{}, errors.New("empty upload data")
 	}
-	return f.response, f.err
+	response := f.response
+	response.FileLength = uint64(len(data))
+	plainHash := sha256.Sum256(data)
+	response.FileSHA256 = plainHash[:]
+	return response, f.err
 }
 
 func testResponse() whatsmeow.UploadResponse {
@@ -33,9 +38,9 @@ func testResponse() whatsmeow.UploadResponse {
 		URL:              "https://mmg.whatsapp.net/video.enc",
 		DirectPath:       "/v/t62/video.enc",
 		MediaKey:         []byte("01234567890123456789012345678901"),
-		FileEncSHA256:    []byte("encrypted-sha256"),
-		FileSHA256:       []byte("plain-sha256"),
-		FileLength:       1234,
+		FileEncSHA256:    make([]byte, 32),
+		FileSHA256:       make([]byte, 32),
+		FileLength:       13,
 		StreamingSidecar: []byte("streaming-sidecar"),
 	}
 }
