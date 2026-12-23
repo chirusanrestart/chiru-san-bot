@@ -164,6 +164,14 @@ export async function startWhatsmeowRuntime({
         pairPhone: phoneNumber => sendCommand("pair_phone", { phoneNumber }),
         refreshPairingCode: () => sendCommand("refresh_pairing_code"),
         sendText: (to, text) => sendCommand("send_text", { to, text }),
+        editText: (to, text, messageId) => sendCommand("edit_text", { to, text, messageId }),
+        sendReaction: (to, text, key = {}) => sendCommand("send_reaction", {
+            to,
+            text,
+            messageId: key.id,
+            messageFromMe: Boolean(key.fromMe),
+            messageParticipant: key.participant || ""
+        }),
         sendMedia: (to, mediaPath, mediaKind, mediaOptions = {}) =>
             sendCommand("send_media", { to, mediaPath, mediaKind, mediaOptions }, MEDIA_COMMAND_TIMEOUT_MS),
         downloadMedia: async (mediaMessage, mediaKind) => {
