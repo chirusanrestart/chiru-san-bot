@@ -46,6 +46,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Validate Termux installer syntax
+        run: bash -n scripts/install-whatsmeow-termux.sh
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
