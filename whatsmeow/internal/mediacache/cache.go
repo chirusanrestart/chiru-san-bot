@@ -25,8 +25,8 @@ import (
 )
 
 var (
-	ErrCacheMiss     = errors.New("video upload metadata not found or expired")
-	ErrSourceRequired = errors.New("video source bytes are required to upload or refresh this cache entry")
+	ErrCacheMiss     = errors.New("media upload metadata not found or expired")
+	ErrSourceRequired = errors.New("source media bytes are required to upload or refresh this cache entry")
 )
 
 const (
@@ -68,7 +68,7 @@ type diskFile struct {
 	Entries map[string]uploadRecord `json:"entries"`
 }
 
-// Cache persists upload metadata by SHA-256 of the original video bytes.
+// Cache persists reusable media upload metadata in a private JSON file.
 type Cache struct {
 	path string
 
