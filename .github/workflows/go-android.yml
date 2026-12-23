@@ -148,3 +148,32 @@ jobs:
           path: whatsmeow/dist/whatsmeow-linux-amd64
           if-no-files-found: error
           retention-days: 14
+
+
+  publish-test-release:
+    name: Publish public Termux test binaries
+    if: github.event_name == 'push' && github.ref == 'refs/heads/migration/video-media-cache'
+    needs:
+      - build
+      - build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: whatsmeow-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish unauthenticated download release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: whatsmeow-test-${{ github.sha }}
+          name: Whatsmeow Termux test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
