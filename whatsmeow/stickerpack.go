@@ -165,6 +165,9 @@ func readStickerPackThumbnail(filePath string) ([]byte, uint32, uint32, error) {
 	if config.Width != 252 || config.Height != 252 {
 		return nil, 0, 0, fmt.Errorf("miniatura do pacote precisa ter 252x252 pixels; recebida %dx%d", config.Width, config.Height)
 	}
+	if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+		return nil, 0, 0, fmt.Errorf("miniatura do pacote JPEG está incompleta ou corrompida: %w", err)
+	}
 	return data, uint32(config.Width), uint32(config.Height), nil
 }
 
