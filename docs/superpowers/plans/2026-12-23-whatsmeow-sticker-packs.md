@@ -171,7 +171,7 @@ Expected: PASS for metadata, shared media key, media mappings, and failure clean
 
 **Interfaces:**
 - Node bridge request: `send_sticker_pack` with ZIP file reference, thumbnail file reference, and pack metadata/sticker entries.
-- Socket method: `sendStickerPack(jid, packFiles, metadata)`.
+- Socket methods: `generateMessageID()` delegates to Go `Client.GenerateMessageID()` for the protocol pack ID; `sendStickerPack(jid, packFiles, metadata)` sends the ZIP, thumbnail, and plain metadata. Temporary filenames use Node's `randomUUID()`.
 - Preserve the existing `sendStickerPack(sock, jid, stickers, options)` service contract used by `app.js`, `loteCollector.js`, and the `.pack` command.
 
 - [ ] **Step 1: Write a failing Node contract test**
@@ -184,7 +184,7 @@ Map the request to `UploadStickerPack` and `SendStickerPack` using the transport
 
 - [ ] **Step 3: Adapt the Node service with the smallest change**
 
-Keep ZIP construction, sticker deduplication, cover handling, metadata, and pack-size limits intact. Write the generated thumbnail Buffer to a temporary file with a bounded, collision-safe name and clean it in a finally block. Remove Baileys-specific imports and helpers (`proto`, `getMediaKeys`, media-path/HKDF maps, `waUploadToServer`, and Node-side pack encryption); pass only plain metadata and file references to Go.
+Keep ZIP construction, sticker deduplication, cover handling, metadata, and pack-size limits intact. Write the generated thumbnail Buffer to a temporary file with a bounded, collision-safe name and clean it in a finally block. Remove Baileys-specific imports and helpers (`proto`, `getMediaKeys`, media-path/HKDF maps, `generateMessageIDV2`, `waUploadToServer`, and Node-side pack encryption). Get the protocol pack ID from the Go client's `GenerateMessageID()`; use Node `randomUUID()` only for local temp filenames. Pass only plain metadata and file references to Go.
 
 - [ ] **Step 4: Run all pack-related Node tests**
 
