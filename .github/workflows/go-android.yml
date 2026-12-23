@@ -53,11 +53,20 @@ jobs:
           cache: true
           cache-dependency-path: whatsmeow/go.sum
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        shell: bash
+        run: |
+          if [ -z "$ANDROID_HOME" ] || [ ! -x "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" ]; then
+            echo "Android SDK command-line tools were not found in the runner image."
+            exit 1
+          fi
+          echo "$ANDROID_HOME/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
 
-      - name: Install Android NDK
-        run: sdkmanager --install "ndk;27.2.12479018"
+      - name: Accept Android SDK licenses and install NDK
+        shell: bash
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;27.2.12479018"
 
       - name: Compile Android Go packages
         working-directory: whatsmeow
