@@ -48,17 +48,22 @@ function createSchema(target) {
 
 function migrateLegacyAuthRecords(target) {
     if (legacyMigrationDone) return;
-    legacyMigrationDone = true;
 
     const sourceStatus = getGachaDatabaseStatus();
-    if (!sourceStatus.persistent || sourceStatus.path === ":memory:") return;
+    if (!sourceStatus.persistent || sourceStatus.path === ":memory:") {
+        legacyMigrationDone = true;
+        return;
+    }
     const legacyPath = path.resolve(sourceStatus.path);
     if (legacyPath === databasePath) {
         throw new Error("O banco de autenticação não pode ser o mesmo arquivo do gacha.");
     }
 
     const records = readLegacyBaileysAuthRecords();
-    if (records.length === 0) return;
+    if (records.length === 0) {
+        legacyMigrationDone = true;
+        return;
+    }
 
     const insert = target.prepare(
         "INSERT OR IGNORE INTO baileys_auth_records " +
@@ -93,6 +98,7 @@ function migrateLegacyAuthRecords(target) {
     } else {
         warnLegacyMigration(new Error("gacha.sqlite está somente para leitura."));
     }
+    legacyMigrationDone = true;
 }
 
 function openDatabase() {
