@@ -113,8 +113,7 @@ BINARY_SOURCE="$(find "$TMP_DIR/artifact" -type f -name "$BINARY_NAME" -print -q
 [ -n "$BINARY_SOURCE" ] || fail "O artefato foi baixado, mas o executável $BINARY_NAME não foi encontrado dentro dele."
 
 printf 'Baixando o código-fonte do mesmo commit...\n'
-git clone --filter=blob:none --no-checkout "$CLONE_URL" "$TARGET"
-git -C "$TARGET" fetch --depth 1 origin "$COMMIT"
+git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
 git -C "$TARGET" checkout --detach "$COMMIT"
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/data"
