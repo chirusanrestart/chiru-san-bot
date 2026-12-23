@@ -165,6 +165,15 @@ export async function startWhatsmeowRuntime({
         pairPhone: phoneNumber => sendCommand("pair_phone", { phoneNumber }),
         refreshPairingCode: () => sendCommand("refresh_pairing_code"),
         sendText: (to, text) => sendCommand("send_text", { to, text }),
+        sendRawMessage: (to, rawMessage) =>
+            sendCommand("send_raw_message", { to, rawMessage }, MEDIA_COMMAND_TIMEOUT_MS),
+        sendPollCreation: (to, pollName, pollOptions, selectableCount = 1) =>
+            sendCommand("send_poll", { to, pollName, pollOptions, selectableCount }),
+        sendPresence: presence => sendCommand("send_presence", { presence }),
+        sendChatPresence: (to, chatPresence, chatPresenceMedia = "") =>
+            sendCommand("send_chat_presence", { to, chatPresence, chatPresenceMedia }),
+        getGroupInfo: jid => sendCommand("get_group_info", { to: jid }),
+        getJoinedGroups: () => sendCommand("get_joined_groups"),
         editText: (to, text, messageId) => sendCommand("edit_text", { to, text, messageId }),
         sendReaction: (to, text, key = {}) => sendCommand("send_reaction", {
             to,
