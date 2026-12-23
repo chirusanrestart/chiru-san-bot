@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.mau.fi/whatsmeow/store/sqlstore"
 )
 
 func TestResolveWhatsmeowDatabasePathUsesDedicatedDefault(t *testing.T) {
