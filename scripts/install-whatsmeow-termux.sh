@@ -57,11 +57,7 @@ esac
 printf 'Arquitetura detectada: %s\n' "$ARCH"
 printf 'Artefato escolhido: %s\n' "$ARTIFACT"
 
-git clone --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
-COMMIT="$(git -C "$TARGET" rev-parse HEAD)"
-printf 'Código baixado no commit: %s\n' "$COMMIT"
-
-RUN_ID="$(
+RUN_DATA="$(
   gh run list \
     --repo "$REPO" \
     --workflow "$WORKFLOW" \
@@ -69,13 +65,19 @@ RUN_ID="$(
     --status success \
     --limit 100 \
     --json databaseId,headSha \
-    --jq "map(select(.headSha == \"$COMMIT\")) | .[0].databaseId // empty"
+    --jq ".[0] | [.databaseId, .headSha] | @tsv"
 )"
 
-if [ -z "$RUN_ID" ]; then
-  rm -rf "$TARGET"
-  fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW para o commit $COMMIT. A pasta temporária foi removida; tente novamente quando o GitHub Actions terminar."
-fi
+[ -n "$RUN_DATA" ] || fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW na branch $BRANCH."
+
+IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
+[ -n "$RUN_ID" ] && [ -n "$COMMIT" ] || fail "O GitHub não retornou o ID da execução e o commit correspondente."
+
+printf 'Execução Android selecionada: %s\n' "$RUN_ID"
+printf 'Commit do código e do binário: %s\n' "$COMMIT"
+
+git clone --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
+git -C "$TARGET" checkout --detach "$COMMIT"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
