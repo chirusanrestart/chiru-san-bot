@@ -114,3 +114,37 @@ jobs:
           path: whatsmeow/dist/whatsmeow-${{ matrix.artifact }}
           if-no-files-found: error
           retention-days: 14
+
+  build-linux:
+    name: Linux AMD64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: whatsmeow/go.sum
+
+      - name: Resolve Go dependencies
+        working-directory: whatsmeow
+        run: go mod tidy
+
+      - name: Build Linux executable
+        working-directory: whatsmeow
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/whatsmeow-linux-amd64 .
+
+      - name: Upload Linux executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatsmeow-linux-amd64
+          path: whatsmeow/dist/whatsmeow-linux-amd64
+          if-no-files-found: error
+          retention-days: 14
