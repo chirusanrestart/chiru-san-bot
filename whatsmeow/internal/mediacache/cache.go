@@ -343,22 +343,35 @@ func buildVideoMessage(record uploadRecord, options VideoOptions) *waE2E.VideoMe
 }
 
 func uploadExpiry(response whatsmeow.UploadResponse, now time.Time) time.Time {
+	// WhatsApp's signed CDN URLs expose their Unix expiry in the hexadecimal
+	// "oe" query parameter. Check both fields because protocol versions may
+	// carry the signed query on URL or DirectPath.
+	var earliest time.Time
 	for _, raw := range []string{response.URL, response.DirectPath} {
 		parsed, err := url.Parse(raw)
 		if err != nil {
 			continue
 		}
-		encoded := parsed.Query().Get("oe")
-		if encoded == "" {
-			continue
-		}
-		unix, err := strconv.ParseInt(encoded, 16, 64)
-		if err == nil {
-			return time.Unix(unix, 0).Add(-expirySafety)
+		for _, encoded := range parsed.Query()["oe"] {
+			encoded = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(encoded), "0x"))
+			if encoded == "" {
+				continue
+			}
+			unix, err := strconv.ParseInt(encoded, 16, 64)
+			if err != nil || unix <= 0 {
+				continue
+			}
+			expiresAt := time.Unix(unix, 0).Add(-expirySafety)
+			if earliest.IsZero() || expiresAt.Before(earliest) {
+				earliest = expiresAt
+			}
 		}
 	}
-	// The server's URL did not expose a parseable expiry. Keep it briefly and
-	// force a refresh rather than assuming a signed media URL lasts forever.
+	if !earliest.IsZero() {
+		return earliest
+	}
+	// Some legacy upload responses omit the signed expiry. Keep those entries
+	// only for a bounded fallback period; never treat them as permanent.
 	return now.Add(fallbackTTL)
 }
 
