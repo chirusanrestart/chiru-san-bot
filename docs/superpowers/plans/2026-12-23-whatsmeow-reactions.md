@@ -74,7 +74,7 @@ Expected: PASS.
 - Create or modify: `whatsmeow/internal/chiru/reactions_test.go`
 
 **Interfaces:**
-- Create `type ReactionEvent struct` with explicit chat JID, sender JID, target message ID, text, timestamp, and from-me state.
+- Create `type ReactionEvent struct` with reaction event ID, chat JID, sender JID, target message ID, text, timestamp, and from-me state.
 - Create `func (e *Engine) NormalizeReaction(ctx context.Context, event *events.Message) (*ReactionEvent, error)`.
 
 - [ ] **Step 1: Write tests for an ordinary incoming reaction event**
@@ -115,7 +115,7 @@ Verify one valid reaction request maps to Go once, returns the send receipt, and
 
 - [ ] **Step 2: Write failing event normalization tests**
 
-Cover private chats, groups, missing target IDs, empty removal text, and malformed payloads.
+Cover private chats, groups, missing target IDs, empty removal text, malformed payloads, repeated event IDs, and out-of-order timestamps. Preserve the event ID and timestamp so the existing queue can deduplicate without losing updates.
 
 - [ ] **Step 3: Implement bridge dispatch and Node normalization**
 
