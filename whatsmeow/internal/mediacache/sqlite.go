@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -89,7 +88,7 @@ func OpenSQLite(databasePath string) (*Cache, error) {
 	cache := &Cache{
 		entries: make(map[string]uploadRecord),
 		now:     time.Now,
-		locks:   make(map[string]*sync.Mutex),
+		locks:   make(map[string]*keyedMutex),
 		store:   &sqliteRecordStore{db: db},
 	}
 	rows, err := db.Query(
