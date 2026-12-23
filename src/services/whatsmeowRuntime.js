@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import path from "node:path";
+import { readFile, unlink } from "node:fs/promises";
 import { attachWhatsmeowSQLiteBridge } from "./whatsmeowSQLiteBridge.js";
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
+const MEDIA_COMMAND_TIMEOUT_MS = 5 * 60_000;
 
 export async function startWhatsmeowRuntime({
     binaryPath = process.env.WHATSAPP_GO_BINARY || "whatsmeow/dist/whatsmeow",
@@ -124,7 +126,7 @@ export async function startWhatsmeowRuntime({
         rejectPending(new Error(`Falha no processo Whatsmeow: ${error.message}`, { cause: error }));
     });
 
-    function sendCommand(action, fields = {}) {
+    function sendCommand(action, fields = {}, timeoutMs = commandTimeoutMs) {
         if (closed || child.exitCode !== null || child.killed) {
             return Promise.reject(new Error("O processo Whatsmeow não está em execução."));
         }
@@ -141,7 +143,7 @@ export async function startWhatsmeowRuntime({
             const timer = setTimeout(() => {
                 pending.delete(id);
                 reject(new Error(`O comando Whatsmeow "${action}" excedeu o tempo limite.`));
-            }, commandTimeoutMs);
+            }, timeoutMs);
             timer.unref?.();
             pending.set(id, { resolve, reject, timer });
 
@@ -162,6 +164,23 @@ export async function startWhatsmeowRuntime({
         pairPhone: phoneNumber => sendCommand("pair_phone", { phoneNumber }),
         refreshPairingCode: () => sendCommand("refresh_pairing_code"),
         sendText: (to, text) => sendCommand("send_text", { to, text }),
+        sendMedia: (to, mediaPath, mediaKind, mediaOptions = {}) =>
+            sendCommand("send_media", { to, mediaPath, mediaKind, mediaOptions }, MEDIA_COMMAND_TIMEOUT_MS),
+        downloadMedia: async (mediaMessage, mediaKind) => {
+            const result = await sendCommand(
+                "download_media",
+                { mediaKind, mediaMessage },
+                MEDIA_COMMAND_TIMEOUT_MS
+            );
+            if (typeof result?.mediaPath !== "string" || !result.mediaPath) {
+                throw new Error("O runtime Whatsmeow não retornou o arquivo de mídia baixado.");
+            }
+            try {
+                return await readFile(result.mediaPath);
+            } finally {
+                await unlink(result.mediaPath).catch(() => {});
+            }
+        },
         close: async () => {
             if (!closed && child.exitCode === null) {
                 child.kill("SIGTERM");

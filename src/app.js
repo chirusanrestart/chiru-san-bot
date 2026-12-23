@@ -32,6 +32,8 @@ import { Boom } from "@hapi/boom";
 
 import readline from "node:readline";
 import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 import CommandHandler from "./handlers/CommandHandler.js";
@@ -656,6 +658,109 @@ async function createAutoSticker(sock, msg) {
     }
 }
 
+const WHATSMEOW_DOWNLOAD_FIELDS = {
+    imageMessage: "image",
+    videoMessage: "video",
+    audioMessage: "audio",
+    documentMessage: "document",
+    stickerMessage: "sticker"
+};
+
+function attachWhatsmeowMediaDownloads(message, runtime, seen = new WeakSet()) {
+    if (!message || typeof message !== "object" || seen.has(message)) return;
+    seen.add(message);
+
+    for (const [field, mediaKind] of Object.entries(WHATSMEOW_DOWNLOAD_FIELDS)) {
+        const media = message[field];
+        if (!media || typeof media !== "object") continue;
+        Object.defineProperty(media, "__whatsmeowDownload", {
+            configurable: true,
+            enumerable: false,
+            value: () => runtime.downloadMedia(media, mediaKind)
+        });
+    }
+
+    for (const value of Object.values(message)) {
+        if (value && typeof value === "object") {
+            attachWhatsmeowMediaDownloads(value, runtime, seen);
+        }
+    }
+}
+
+async function prepareWhatsmeowMediaFile(source) {
+    let value = source;
+    if (value && typeof value === "object" &&
+        !Buffer.isBuffer(value) && !(value instanceof Uint8Array)) {
+        value = value.url ?? value.data ?? value.buffer ?? value;
+    }
+    if (value instanceof ArrayBuffer) value = new Uint8Array(value);
+
+    const makeTemporaryFile = async data => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-whatsmeow-send-"));
+        const mediaPath = path.join(directory, "media.bin");
+        try {
+            await fs.writeFile(mediaPath, data, { mode: 0o600 });
+        } catch (error) {
+            await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+            throw error;
+        }
+        return {
+            mediaPath,
+            cleanup: () => fs.rm(directory, { recursive: true, force: true })
+        };
+    };
+
+    if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+        return makeTemporaryFile(value);
+    }
+
+    if (typeof value !== "string" || !value.trim()) {
+        throw new TypeError("O conteúdo da mídia precisa ser Buffer, Uint8Array, caminho local ou URL HTTP(S).");
+    }
+
+    let parsed;
+    try {
+        parsed = new URL(value);
+    } catch {
+        parsed = null;
+    }
+
+    if (parsed && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+        const response = await fetch(parsed, {
+            signal: AbortSignal.timeout(5 * 60_000),
+            redirect: "follow"
+        });
+        if (!response.ok) {
+            throw new Error(`Falha ao buscar mídia (${response.status} ${response.statusText}).`);
+        }
+        return makeTemporaryFile(Buffer.from(await response.arrayBuffer()));
+    }
+
+    const mediaPath = path.resolve(value);
+    const metadata = await fs.stat(mediaPath);
+    if (!metadata.isFile()) throw new Error("O caminho informado não é um arquivo regular.");
+    return { mediaPath, cleanup: async () => {} };
+}
+
+function uint32Option(...values) {
+    for (const value of values) {
+        const number = Number(value);
+        if (Number.isSafeInteger(number) && number > 0 && number <= 0xffffffff) {
+            return number;
+        }
+    }
+    return 0;
+}
+
+function base64Option(...values) {
+    for (const value of values) {
+        if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+            return Buffer.from(value).toString("base64");
+        }
+    }
+    return undefined;
+}
+
 async function startWhatsmeowBotInternal() {
     let runtime = null;
     let pairingPromptActive = false;
@@ -664,12 +769,74 @@ async function startWhatsmeowBotInternal() {
 
     const sock = {
         async sendMessage(jid, content) {
-            if (!content || typeof content.text !== "string") {
-                throw new Error(
-                    "O runtime Whatsmeow inicial aceita somente mensagens de texto; o envio de mídia ainda não foi conectado."
-                );
+            if (!content || typeof content !== "object") {
+                throw new TypeError("Conteúdo de mensagem Whatsmeow inválido.");
             }
-            const result = await runtime.sendText(jid, content.text);
+
+            const mediaFields = ["image", "video", "audio", "document", "sticker"];
+            const selectedMedia = mediaFields.filter(field => content[field] != null);
+
+            let result;
+            if (selectedMedia.length === 0) {
+                if (typeof content.text !== "string") {
+                    throw new Error("O conteúdo Whatsmeow precisa ser texto ou uma mídia suportada.");
+                }
+                result = await runtime.sendText(jid, content.text);
+            } else {
+                if (selectedMedia.length !== 1) {
+                    throw new Error("Envie somente um tipo de mídia por mensagem Whatsmeow.");
+                }
+
+                const mediaKind = selectedMedia[0];
+                const media = content[mediaKind];
+                const prepared = await prepareWhatsmeowMediaFile(media);
+                try {
+                    const defaults = {
+                        image: "image/jpeg",
+                        video: "video/mp4",
+                        audio: "audio/mpeg",
+                        document: "application/octet-stream",
+                        sticker: "image/webp"
+                    };
+                    const mediaOptions = {
+                        Mimetype: String(content.mimetype || media?.mimetype || defaults[mediaKind]),
+                        Caption: typeof content.caption === "string"
+                            ? content.caption
+                            : (typeof content.text === "string" ? content.text : ""),
+                        Seconds: uint32Option(content.seconds, media?.seconds),
+                        Width: uint32Option(content.width, media?.width),
+                        Height: uint32Option(content.height, media?.height),
+                        GIFPlayback: Boolean(content.gifPlayback),
+                        PushToTalk: Boolean(content.ptt),
+                        Title: String(content.title || media?.title || ""),
+                        FileName: String(content.fileName || media?.fileName || media?.filename || ""),
+                        PageCount: uint32Option(content.pageCount, media?.pageCount),
+                        StickerAnimated: Boolean(content.isAnimated || media?.isAnimated),
+                        StickerAvatar: Boolean(content.isAvatar || media?.isAvatar),
+                        StickerAI: Boolean(content.isAiSticker || media?.isAiSticker),
+                        StickerLottie: Boolean(content.isLottie || media?.isLottie),
+                        StickerEmojis: String(content.emojis || media?.emojis || "")
+                    };
+
+                    const jpegThumbnail = base64Option(content.jpegThumbnail, media?.jpegThumbnail);
+                    const waveform = base64Option(content.waveform, media?.waveform);
+                    const firstFrameSidecar = base64Option(content.firstFrameSidecar, media?.firstFrameSidecar);
+                    const pngThumbnail = base64Option(content.pngThumbnail, media?.pngThumbnail);
+                    if (jpegThumbnail) mediaOptions.JPEGThumbnail = jpegThumbnail;
+                    if (waveform) mediaOptions.Waveform = waveform;
+                    if (firstFrameSidecar) mediaOptions.StickerFirstFrameSidecar = firstFrameSidecar;
+                    if (pngThumbnail) mediaOptions.StickerPNGThumbnail = pngThumbnail;
+                    mediaOptions.StickerFirstFrameLength = uint32Option(
+                        content.firstFrameLength,
+                        media?.firstFrameLength
+                    );
+
+                    result = await runtime.sendMedia(jid, prepared.mediaPath, mediaKind, mediaOptions);
+                } finally {
+                    await prepared.cleanup().catch(() => {});
+                }
+            }
+
             return {
                 key: {
                     remoteJid: jid,
@@ -753,10 +920,13 @@ async function startWhatsmeowBotInternal() {
                 pushName: incoming.pushName || "",
                 messageTimestamp: incoming.messageTimestamp || 0
             };
+            attachWhatsmeowMediaDownloads(msg.message, runtime);
             const text = msg.message?.conversation ||
                 msg.message?.extendedTextMessage?.text ||
                 "";
-            if (typeof text !== "string" || !text.trim()) return;
+            const hasMedia = Object.keys(WHATSMEOW_DOWNLOAD_FIELDS)
+                .some(field => Boolean(msg.message?.[field]));
+            if ((!text || !text.trim()) && !hasMedia) return;
 
             rememberMessage(msg);
             performanceMonitor.measure("ranking", () => recordGroupMessage(msg)).catch(error => {

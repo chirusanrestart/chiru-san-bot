@@ -43,7 +43,11 @@ type runtimeCommand struct {
 	Action      string `json:"action"`
 	PhoneNumber string `json:"phoneNumber,omitempty"`
 	To          string `json:"to,omitempty"`
-	Text        string `json:"text,omitempty"`
+	Text         string          `json:"text,omitempty"`
+	MediaPath    string          `json:"mediaPath,omitempty"`
+	MediaKind    string          `json:"mediaKind,omitempty"`
+	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
+	MediaMessage json.RawMessage `json:"mediaMessage,omitempty"`
 }
 
 type commandResult struct {
@@ -356,7 +360,7 @@ func run(ctx context.Context) error {
 		}()
 	}
 
-	go readCommands(ctx, client, generatePairingCode)
+	go readCommands(ctx, client, mediaCache, generatePairingCode)
 
 	if err := client.Connect(); err != nil {
 		return fmt.Errorf("connect whatsmeow client: %w", err)
@@ -376,6 +380,7 @@ func run(ctx context.Context) error {
 func readCommands(
 	ctx context.Context,
 	client *whatsmeow.Client,
+	mediaCache *mediacache.Cache,
 	generatePairingCode func(string, bool, bool) (string, error),
 ) {
 	scanner := bufio.NewScanner(os.Stdin)
@@ -398,7 +403,7 @@ func readCommands(
 		}
 
 		go func(command runtimeCommand) {
-			result, err := handleCommand(ctx, client, command, generatePairingCode)
+			result, err := handleCommand(ctx, client, mediaCache, command, generatePairingCode)
 			response := commandResult{
 				Type: "command_result",
 				ID:   command.ID,
@@ -417,9 +422,51 @@ func readCommands(
 	}
 }
 
+func decodeDownloadableMessage(kind string, raw json.RawMessage) (whatsmeow.DownloadableMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, errors.New("mensagem de mídia ausente")
+	}
+
+	switch kind {
+	case "image":
+		var message waE2E.ImageMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode image message: %w", err)
+		}
+		return &message, nil
+	case "video":
+		var message waE2E.VideoMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode video message: %w", err)
+		}
+		return &message, nil
+	case "audio":
+		var message waE2E.AudioMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode audio message: %w", err)
+		}
+		return &message, nil
+	case "document":
+		var message waE2E.DocumentMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode document message: %w", err)
+		}
+		return &message, nil
+	case "sticker":
+		var message waE2E.StickerMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode sticker message: %w", err)
+		}
+		return &message, nil
+	default:
+		return nil, fmt.Errorf("tipo de mídia recebida não suportado: %q", kind)
+	}
+}
+
 func handleCommand(
 	ctx context.Context,
 	client *whatsmeow.Client,
+	mediaCache *mediacache.Cache,
 	command runtimeCommand,
 	generatePairingCode func(string, bool, bool) (string, error),
 ) (any, error) {
@@ -463,6 +510,95 @@ func handleCommand(
 			return nil, fmt.Errorf("send WhatsApp text message: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_media":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if mediaCache == nil {
+			return nil, errors.New("cache de mídia Whatsmeow indisponível")
+		}
+		if strings.TrimSpace(command.MediaPath) == "" {
+			return nil, errors.New("caminho temporário da mídia não informado")
+		}
+
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+		if client.Store.ID == nil {
+			return nil, errors.New("identidade da sessão WhatsApp indisponível")
+		}
+
+		data, err := os.ReadFile(command.MediaPath)
+		if err != nil {
+			return nil, fmt.Errorf("read media file for upload: %w", err)
+		}
+		if len(data) == 0 {
+			return nil, errors.New("arquivo de mídia vazio")
+		}
+
+		var options mediacache.MediaOptions
+		if len(command.MediaOptions) > 0 && string(command.MediaOptions) != "null" {
+			if err := json.Unmarshal(command.MediaOptions, &options); err != nil {
+				return nil, fmt.Errorf("decode media send options: %w", err)
+			}
+		}
+
+		sessionScope := client.Store.ID.String()
+		kind := mediacache.MediaKind(strings.TrimSpace(command.MediaKind))
+		cacheKey := mediacache.KeyFor(sessionScope, kind, data)
+		response, err := mediaCache.SendMedia(
+			ctx, client, to, sessionScope, kind, cacheKey, data, options,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp %s: %w", kind, err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "download_media":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		downloadable, err := decodeDownloadableMessage(command.MediaKind, command.MediaMessage)
+		if err != nil {
+			return nil, err
+		}
+		data, err := client.Download(ctx, downloadable)
+		if err != nil {
+			return nil, fmt.Errorf("download WhatsApp %s: %w", command.MediaKind, err)
+		}
+		if len(data) == 0 {
+			return nil, errors.New("WhatsApp retornou uma mídia vazia")
+		}
+
+		file, err := os.CreateTemp("", "whatsmeow-download-*")
+		if err != nil {
+			return nil, fmt.Errorf("create temporary media download: %w", err)
+		}
+		mediaPath := file.Name()
+		removeTemporaryFile := true
+		defer func() {
+			if removeTemporaryFile {
+				_ = os.Remove(mediaPath)
+			}
+		}()
+		if _, err := file.Write(data); err != nil {
+			_ = file.Close()
+			return nil, fmt.Errorf("write temporary media download: %w", err)
+		}
+		if err := file.Sync(); err != nil {
+			_ = file.Close()
+			return nil, fmt.Errorf("sync temporary media download: %w", err)
+		}
+		if err := file.Close(); err != nil {
+			return nil, fmt.Errorf("close temporary media download: %w", err)
+		}
+		removeTemporaryFile = false
+		return map[string]any{"mediaPath": mediaPath}, nil
 
 	default:
 		return nil, fmt.Errorf("ação Whatsmeow não suportada: %q", command.Action)

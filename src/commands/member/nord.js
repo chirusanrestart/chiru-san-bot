@@ -1,6 +1,6 @@
 import { exec } from "child_process";
 import { promisify } from "util";
-import { downloadMediaMessage } from "@whiskeysockets/baileys";
+import { downloadMedia } from "../../utils/download.js";
 import fs from "fs/promises";
 import crypto from "crypto";
 import { processFfmpegFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
@@ -34,21 +34,7 @@ export default {
                 return;
             }
 
-            const target = quoted
-                ? {
-                    key: {
-                        remoteJid: msg.key.remoteJid,
-                        id: msg.message.extendedTextMessage.contextInfo.stanzaId
-                    },
-                    message: quoted
-                }
-                : msg;
-
-            const buffer = await downloadMediaMessage(
-                target,
-                "buffer",
-                {}
-            );
+            const buffer = await downloadMedia(image, "image");
 
             const id = crypto.randomBytes(5).toString("hex");
             input = `./temp/${id}.jpg`;
