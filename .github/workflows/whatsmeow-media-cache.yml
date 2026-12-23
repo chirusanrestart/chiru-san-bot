@@ -77,7 +77,7 @@ jobs:
           assert.ok(media, "Go media cache row was not visible to Node SQLite");
           const record = JSON.parse(media.data_json);
           assert.equal(typeof record.url, "string");
-          assert.equal(record.mediaKey.length, 32);
+          assert.equal(Buffer.from(record.mediaKey, "base64").length, 32);
           db.close();
           NODE
 
