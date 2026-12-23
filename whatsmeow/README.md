@@ -4,6 +4,64 @@ This package caches WhatsApp CDN upload metadata so the same processed media
 does not need to be encrypted and uploaded again for every recipient. The
 existing Baileys runtime is not changed.
 
+## Experimental Whatsmeow runtime
+
+The Go runtime can be enabled without replacing or deleting the Baileys
+runtime. Baileys remains the default. Set `WHATSAPP_ENGINE=whatsmeow` and
+point `WHATSAPP_GO_BINARY` to the compiled executable.
+
+### Build for Linux AMD64
+
+From the repository root:
+
+```sh
+mkdir -p whatsmeow/dist
+cd whatsmeow
+go mod tidy
+CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o dist/whatsmeow .
+```
+
+### Build for Android
+
+The `Build Whatsmeow Android` GitHub Actions workflow builds ARMv7 and
+ARM64 executables with the Android NDK. Download the matching artifact and
+place the executable at the path configured in `WHATSAPP_GO_BINARY`, or
+change that variable to its actual path. The same workflow also builds a
+Linux AMD64 executable for server hosts.
+
+### Pair using a phone number
+
+Set `WHATSAPP_ENGINE=whatsmeow`. On first start, the runtime waits for the
+WhatsApp connection and then asks for the phone number in international
+format, including country code and area code. Enter digits only. The
+Whatsmeow process generates and prints the temporary pairing code. On the
+phone, open **Linked devices**, choose **Link a device**, then choose the
+phone-number pairing option and enter the code shown in the terminal.
+
+For unattended startup, `WHATSAPP_PHONE_NUMBER` can contain the
+international phone number. Keep it private and leave it blank when the
+terminal prompt is preferred. The pairing code is temporary, so enter it
+promptly.
+
+The linked-device session is stored by Whatsmeow's SQL store in
+`AUTH_DB_FILE` (default `data/auth.sqlite`). It uses Whatsmeow's own tables
+in that database; the Node-managed Baileys records remain in their separate
+table. The media cache continues to use the Node-owned
+`MEDIA_CACHE_DB_FILE` over the dedicated file-descriptor bridge.
+
+### Current runtime scope
+
+This first runtime stage forwards incoming text messages to the existing
+`CommandHandler` and sends text replies through Whatsmeow. Baileys remains
+the default engine unless `WHATSAPP_ENGINE=whatsmeow` is explicitly set.
+
+**Not connected yet:** media download/decryption, sending images, videos,
+audio, documents and stickers, sticker-pack sending, and routing the
+generic media-cache uploader into the bot's media commands. Those must be
+implemented and tested before treating the migration as feature-complete.
+Commands that try to send non-text content report that the Whatsmeow media
+path is not connected instead of silently pretending to send it.
+
 ## Supported message kinds
 
 The shared cache reconstructs message protobufs for:
