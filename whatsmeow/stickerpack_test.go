@@ -1,10 +1,18 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestDecodeStickerPackMetadata(t *testing.T) {
@@ -80,5 +88,126 @@ func TestStickerPackMetadataMatchesWhatsmeowProtoJSON(t *testing.T) {
 	}
 	if len(roundTrip) == 0 {
 		t.Fatal("expected protojson to encode sticker pack metadata")
+	}
+}
+
+
+func TestReadStickerPackThumbnailRequires252JPEG(t *testing.T) {
+	var buffer bytes.Buffer
+	if err := jpeg.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 252, 252)), &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+
+	filePath := filepath.Join(t.TempDir(), "thumbnail.jpg")
+	if err := os.WriteFile(filePath, buffer.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	data, width, height, err := readStickerPackThumbnail(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 || width != 252 || height != 252 {
+		t.Fatalf("unexpected thumbnail result: bytes=%d dimensions=%dx%d", len(data), width, height)
+	}
+}
+
+func TestReadStickerPackThumbnailRejectsWrongDimensions(t *testing.T) {
+	var buffer bytes.Buffer
+	if err := jpeg.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 250, 252)), &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+
+	filePath := filepath.Join(t.TempDir(), "thumbnail.jpg")
+	if err := os.WriteFile(filePath, buffer.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, _, err := readStickerPackThumbnail(filePath); err == nil {
+		t.Fatal("expected a non-252x252 JPEG thumbnail to be rejected")
+	}
+}
+
+func TestReadStickerPackThumbnailRejectsNonJPEG(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "thumbnail.jpg")
+	if err := os.WriteFile(filePath, []byte("not a JPEG image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, _, err := readStickerPackThumbnail(filePath); err == nil {
+		t.Fatal("expected invalid JPEG data to be rejected")
+	}
+}
+
+func TestValidateStickerPackArchiveMatchesMetadata(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "pack.zip")
+	file, err := os.Create(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	archive := zip.NewWriter(file)
+	for name, content := range map[string]string{
+		"tray.webp":    "tray image",
+		"sticker.webp": "sticker image",
+	} {
+		entry, createErr := archive.Create(name)
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		if _, writeErr := entry.Write([]byte(content)); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	pack := &waE2E.StickerPackMessage{
+		TrayIconFileName: proto.String("tray.webp"),
+		Stickers: []*waE2E.StickerPackMessage_Sticker{
+			{FileName: proto.String("sticker.webp"), Mimetype: proto.String("image/webp")},
+		},
+	}
+	if err := validateStickerPackArchive(filePath, pack); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateStickerPackArchiveRejectsUndeclaredEntry(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "pack.zip")
+	file, err := os.Create(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	archive := zip.NewWriter(file)
+	for _, name := range []string{"tray.webp", "sticker.webp", "extra.webp"} {
+		entry, createErr := archive.Create(name)
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		if _, writeErr := entry.Write([]byte("image")); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	pack := &waE2E.StickerPackMessage{
+		TrayIconFileName: proto.String("tray.webp"),
+		Stickers: []*waE2E.StickerPackMessage_Sticker{
+			{FileName: proto.String("sticker.webp"), Mimetype: proto.String("image/webp")},
+		},
+	}
+	if err := validateStickerPackArchive(filePath, pack); err == nil {
+		t.Fatal("expected undeclared ZIP entry to be rejected")
 	}
 }
