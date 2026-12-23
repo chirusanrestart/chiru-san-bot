@@ -78,6 +78,7 @@ type Cache struct {
 
 	lockMu sync.Mutex
 	locks  map[string]*sync.Mutex
+	store  recordStore
 }
 
 // Open loads the JSON cache. Missing files are treated as an empty cache.
@@ -161,7 +162,7 @@ func (c *Cache) GetVideoMessage(key string, options VideoOptions) (*waE2E.VideoM
 	}
 	if !record.ExpiresAt.After(c.now()) {
 		delete(c.entries, key)
-		err := c.saveLocked()
+		err := c.deleteEntryLocked(key)
 		c.mu.Unlock()
 		if err != nil {
 			return nil, err
@@ -239,7 +240,7 @@ func (c *Cache) UploadVideo(
 
 	c.mu.Lock()
 	c.entries[key] = record
-	err = c.saveLocked()
+	err = c.saveEntryLocked(key, record)
 	if err != nil {
 		delete(c.entries, key)
 	}
@@ -342,6 +343,28 @@ func uploadExpiry(response whatsmeow.UploadResponse, now time.Time) time.Time {
 	// The server's URL did not expose a parseable expiry. Keep it briefly and
 	// force a refresh rather than assuming a signed media URL lasts forever.
 	return now.Add(fallbackTTL)
+}
+
+func (c *Cache) saveEntryLocked(key string, record uploadRecord) error {
+	if c.store != nil {
+		return c.store.saveEntry(key, record)
+	}
+	return c.saveLocked()
+}
+
+func (c *Cache) deleteEntryLocked(key string) error {
+	if c.store != nil {
+		return c.store.deleteEntry(key)
+	}
+	return c.saveLocked()
+}
+
+// Close releases an optional persistent backend. JSON-backed caches need no close.
+func (c *Cache) Close() error {
+	if c.store == nil {
+		return nil
+	}
+	return c.store.close()
 }
 
 func (c *Cache) saveLocked() error {
