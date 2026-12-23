@@ -5,11 +5,13 @@ export async function sendStickerBatch(sock, jid, stickers, options = {}, sendAs
     if (stickers.length === 0) return { mode: "empty", sent: 0 };
 
     const count = stickers.length;
-    const supportsNativePacks =
+    const supportsWhatsmeowNativePacks =
+        typeof sock?.sendStickerPackPayload === "function";
+    const supportsBaileysNativePacks =
         typeof sock?.waUploadToServer === "function" &&
         typeof sock?.relayMessage === "function";
 
-    if (supportsNativePacks) {
+    if (supportsWhatsmeowNativePacks || supportsBaileysNativePacks) {
         if (typeof sendAsPack !== "function") {
             throw new TypeError("A função de envio nativo de pacotes não foi informada.");
         }
