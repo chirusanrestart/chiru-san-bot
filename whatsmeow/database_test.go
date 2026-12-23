@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -65,7 +67,53 @@ func TestResolveWhatsmeowDatabasePathCreatesParentDirectory(t *testing.T) {
 	if got != whatsmeowPath {
 		t.Fatalf("unexpected custom database path: got %q, want %q", got, whatsmeowPath)
 	}
-	if _, err := filepath.Glob(filepath.Dir(got)); err != nil {
-		t.Fatalf("inspect Whatsmeow database directory: %v", err)
+	info, err := os.Stat(filepath.Dir(got))
+	if err != nil {
+		t.Fatalf("stat Whatsmeow database directory: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("Whatsmeow database parent is not a directory: %q", filepath.Dir(got))
+	}
+}
+
+func TestWhatsmeowSessionStoreCreatesOnlyItsDedicatedDatabase(t *testing.T) {
+	root := t.TempDir()
+	whatsmeowPath := filepath.Join(root, "whatsmeow", "session.sqlite")
+	baileysPath := filepath.Join(root, "baileys", "auth.sqlite")
+	t.Setenv("WHATSMEOW_DB_FILE", whatsmeowPath)
+	t.Setenv("AUTH_DB_FILE", baileysPath)
+
+	databasePath, err := resolveWhatsmeowDatabasePath()
+	if err != nil {
+		t.Fatalf("resolve Whatsmeow database path: %v", err)
+	}
+
+	container, err := sqlstore.New(context.Background(), "sqlite3", sqliteDSN(databasePath), nil)
+	if err != nil {
+		t.Fatalf("initialize Whatsmeow SQLStore: %v", err)
+	}
+	if err := container.Close(); err != nil {
+		t.Fatalf("close Whatsmeow SQLStore: %v", err)
+	}
+
+	header := make([]byte, 16)
+	file, err := os.Open(whatsmeowPath)
+	if err != nil {
+		t.Fatalf("open dedicated Whatsmeow database: %v", err)
+	}
+	_, readErr := file.Read(header)
+	closeErr := file.Close()
+	if readErr != nil {
+		t.Fatalf("read SQLite header: %v", readErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close dedicated database file: %v", closeErr)
+	}
+	if string(header) != "SQLite format 3\\x00" {
+		t.Fatalf("Whatsmeow SQLStore did not create a SQLite database; header: %q", header)
+	}
+
+	if _, err := os.Stat(baileysPath); !os.IsNotExist(err) {
+		t.Fatalf("Whatsmeow must not create or modify the Baileys database at %q (stat error: %v)", baileysPath, err)
 	}
 }
