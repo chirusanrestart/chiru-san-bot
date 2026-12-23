@@ -8,6 +8,7 @@ on:
       - "whatsmeow/**"
       - ".github/workflows/go-android.yml"
       - "docs/termux-whatsmeow.md"
+      - "scripts/install-whatsmeow-termux.sh"
   workflow_dispatch:
   push:
     branches:
