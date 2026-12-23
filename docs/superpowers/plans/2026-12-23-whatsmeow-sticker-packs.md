@@ -137,7 +137,7 @@ Expected: PASS for both generated-key and caller-supplied-key paths.
 
 - [ ] **Step 1: Write failing tests for returned pack fields**
 
-Test empty ZIP input, empty thumbnail input, an empty sticker list, and the pack-size boundary before upload. Test that the helper fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus the thumbnail direct path, hashes, height/width, and image-data hash.
+Test empty ZIP input, empty thumbnail input, an empty sticker list, and the pack-size boundary before upload. Test that Go constructs the protobuf from plain metadata and fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus thumbnail direct path/hashes, 252x252 dimensions, media-key timestamp, user-created origin, tray icon filename, and image-data hash.
 
 - [ ] **Step 2: Write a test that proves shared-key use**
 
@@ -149,7 +149,7 @@ Simulate thumbnail upload failure after ZIP upload and assert no StickerPackMess
 
 - [ ] **Step 4: Implement UploadStickerPack**
 
-Upload the ZIP with `MediaStickerPack`, then upload the thumbnail with `UploadReaderWithMediaKey` and `MediaStickerPackThumbnail`. Populate the supplied protobuf message from the two UploadResponse values. Do not mutate or overwrite the sticker metadata supplied by Node.
+Generate the StickerPackMessage from the plain request metadata in Go. Upload the ZIP with `MediaStickerPack`, then upload the thumbnail with `UploadReaderWithMediaKey` and `MediaStickerPackThumbnail`. Populate every media field from the two UploadResponse values. Generate each nested sticker protobuf from `StickerMetadata`; Node must not serialize a Baileys protobuf.
 
 - [ ] **Step 5: Implement SendStickerPack**
 
@@ -176,7 +176,7 @@ Expected: PASS for metadata, shared media key, media mappings, and failure clean
 
 - [ ] **Step 1: Write a failing Node contract test**
 
-Assert the existing pack service sends the ZIP/thumbnail as file references, forwards metadata, and does not serialize large buffers as base64.
+Assert the existing pack service sends the ZIP/thumbnail as file references, forwards plain metadata, and does not serialize protobuf objects or large buffers as base64.
 
 - [ ] **Step 2: Adapt the Go bridge dispatcher**
 
@@ -184,7 +184,7 @@ Map the request to `UploadStickerPack` and `SendStickerPack` using the transport
 
 - [ ] **Step 3: Adapt the Node service with the smallest change**
 
-Keep ZIP construction, sticker deduplication, cover handling, metadata, and pack-size limits intact. Replace only Baileys-specific upload and relay calls.
+Keep ZIP construction, sticker deduplication, cover handling, metadata, and pack-size limits intact. Write the generated thumbnail Buffer to a temporary file with a bounded, collision-safe name and clean it in a finally block. Remove Baileys-specific imports and helpers (`proto`, `getMediaKeys`, media-path/HKDF maps, `waUploadToServer`, and Node-side pack encryption); pass only plain metadata and file references to Go.
 
 - [ ] **Step 4: Run all pack-related Node tests**
 
