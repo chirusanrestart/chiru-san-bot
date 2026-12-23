@@ -334,9 +334,17 @@ async function createThumbnail(
 ) {
     if (isMelissaApiConfigured()) {
         try {
-            const remote = await processMedia("thumbnail", webpBuffer);
-            if (remote.data.length > 0) return remote.data;
-            throw new Error("A API retornou uma miniatura vazia.");
+            const remote = await processMedia("thumbnail", webpBuffer, {
+                width: 252,
+                height: 252
+            });
+            if (
+                remote.data.length > 0 &&
+                String(remote.contentType || "").toLowerCase().startsWith("image/jpeg")
+            ) {
+                return remote.data;
+            }
+            throw new Error("A API não retornou uma miniatura JPEG válida.");
         } catch (error) {
             console.warn("[Melissa API/Pack thumbnail] Falhou; usando fallback local:", error.message);
         }
