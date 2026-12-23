@@ -79,7 +79,21 @@ printf 'Commit do código e do binário: %s\n' "$COMMIT"
 RELEASE_TAG="whatsmeow-test-$COMMIT"
 RELEASE_JSON="$TMP_DIR/release.json"
 printf 'Consultando a publicação pública da compilação...\n'
-api_get "$API/releases/tags/$RELEASE_TAG" "$RELEASE_JSON"
+RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RELEASE_TAG")" ||
+  fail "Falha de rede ao consultar a API pública do GitHub."
+
+if [ "$RELEASE_STATUS" = "404" ]; then
+  # GitHub pode retornar 404 no endpoint por tag mesmo quando a release já
+  # aparece na listagem pública. Tenta localizar a mesma tag pela coleção.
+  printf 'Endpoint por tag retornou 404; procurando a mesma tag na lista pública...\n'
+  api_get "$API/releases?per_page=100" "$TMP_DIR/releases.json"
+  jq -e --arg tag "$RELEASE_TAG" '
+    .[] | select(.tag_name == $tag)
+  ' "$TMP_DIR/releases.json" > "$RELEASE_JSON" ||
+    fail "A compilação $RELEASE_TAG não aparece na lista pública de releases."
+elif [ "$RELEASE_STATUS" != "200" ]; then
+  fail "A API pública do GitHub respondeu HTTP $RELEASE_STATUS ao consultar a release."
+fi
 
 BINARY_URL="$(jq -er --arg name "$BINARY_NAME" '
   .assets[] | select(.name == $name) | .browser_download_url
