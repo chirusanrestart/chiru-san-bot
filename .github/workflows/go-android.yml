@@ -53,6 +53,10 @@ jobs:
           cache: true
           cache-dependency-path: whatsmeow/go.sum
 
+      - name: Resolve Go dependencies
+        working-directory: whatsmeow
+        run: go mod tidy
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
