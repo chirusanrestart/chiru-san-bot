@@ -8,7 +8,7 @@ No Termux, instale Git, curl, jq, unzip e Node.js:
 
 ```bash
 pkg update
-pkg install git curl jq unzip nodejs-lts -y
+pkg install git curl jq coreutils nodejs-lts -y
 ```
 
 O projeto exige Node.js 22.13 ou superior; Node.js 24 LTS é recomendado.
