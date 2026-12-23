@@ -203,6 +203,21 @@ export async function startWhatsmeowRuntime({
                 await unlink(result.mediaPath).catch(() => {});
             }
         },
+        downloadStickerPackThumbnail: async mediaMessage => {
+            const result = await sendCommand(
+                "download_sticker_pack_thumbnail",
+                { mediaMessage },
+                MEDIA_COMMAND_TIMEOUT_MS
+            );
+            if (typeof result?.mediaPath !== "string" || !result.mediaPath) {
+                throw new Error("O runtime Whatsmeow não retornou a capa do pacote de figurinhas.");
+            }
+            try {
+                return await readFile(result.mediaPath);
+            } finally {
+                await unlink(result.mediaPath).catch(() => {});
+            }
+        },
         close: async () => {
             if (!closed && child.exitCode === null) {
                 child.kill("SIGTERM");
