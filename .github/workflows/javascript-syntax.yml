@@ -26,6 +26,9 @@ jobs:
       - name: Run Akinator session and rate-limit tests
         run: node --test tests/akinatorService.test.js
 
+      - name: Run Whatsmeow compatibility tests
+        run: node --test tests/whatsmeowCompat.test.js
+
       - name: Check all JavaScript modules
         shell: bash
         run: |
