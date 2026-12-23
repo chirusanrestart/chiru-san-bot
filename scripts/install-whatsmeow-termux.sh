@@ -7,6 +7,7 @@ CLONE_URL="https://github.com/${REPO}.git"
 BRANCH="migration/video-media-cache"
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+UPDATE_MODE=0
 
 fail() {
   printf '\nERRO: %s\n' "$*" >&2
@@ -27,6 +28,32 @@ api_get() {
     fail "A API pública do GitHub respondeu HTTP $status. Verifique a conexão e tente novamente mais tarde."
 }
 
+usage() {
+  cat <<'EOF'
+Uso:
+  bash install-whatsmeow-termux.sh
+  bash install-whatsmeow-termux.sh --update
+
+Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
+Com --update, atualiza uma cópia criada por este instalador, preservando .env,
+bancos SQLite e outros arquivos locais não rastreados pelo Git.
+Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever.
+EOF
+}
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+  usage
+  exit 0
+fi
+if [ "${1:-}" = "--update" ]; then
+  UPDATE_MODE=1
+  shift
+fi
+[ "$#" -eq 0 ] || {
+  usage >&2
+  fail "Argumento desconhecido."
+}
+
 printf '== Preparando teste do Chiru com Whatsmeow no Termux ==\n'
 
 need_command git git
@@ -45,8 +72,28 @@ node -e '
   }
 ' || fail "Atualize o Node.js para a versão 22.13 ou superior (Node.js 24 LTS recomendado)."
 
+EXISTING_TARGET=0
 if [ -e "$TARGET" ]; then
-  fail "A pasta $TARGET já existe. Nada foi sobrescrito. Renomeie ou remova essa pasta manualmente se quiser uma instalação limpa."
+  [ "$UPDATE_MODE" -eq 1 ] ||
+    fail "A pasta $TARGET já existe. Para atualizar sem apagar .env e bancos locais, execute: bash install-whatsmeow-termux.sh --update"
+  [ -d "$TARGET/.git" ] ||
+    fail "A pasta existente não é um clone Git reconhecido. Não vou sobrescrever uma instalação desconhecida."
+  ORIGIN="$(git -C "$TARGET" remote get-url origin 2>/dev/null)" ||
+    fail "Não foi possível identificar o repositório remoto da instalação existente."
+  case "$ORIGIN" in
+    "$CLONE_URL"|"https://github.com/${REPO}"|"git@github.com:${REPO}.git")
+      ;;
+    *)
+      fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
+      ;;
+  esac
+  if ! git -C "$TARGET" diff --quiet -- || ! git -C "$TARGET" diff --cached --quiet --; then
+    fail "Há alterações locais em arquivos rastreados pelo Git. Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  fi
+  EXISTING_TARGET=1
+  printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
+elif [ "$UPDATE_MODE" -eq 1 ]; then
+  printf 'A cópia de teste ainda não existe; --update fará uma instalação inicial.\n'
 fi
 
 ARCH="$(dpkg --print-architecture)"
@@ -136,9 +183,41 @@ ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
   fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
 
 
-printf 'Baixando o código-fonte do mesmo commit...\n'
-git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
-git -C "$TARGET" checkout --detach "$COMMIT"
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  ENV_BACKUP=""
+  if [ -f "$TARGET/.env" ]; then
+    ENV_BACKUP="$TMP_DIR/user.env"
+    cp -p "$TARGET/.env" "$ENV_BACKUP"
+  fi
+
+  printf 'Buscando o commit exato da branch remota...\n'
+  git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
+    fail "Não foi possível buscar a branch remota. A instalação existente foi mantida."
+
+  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse FETCH_HEAD)"
+  [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
+    fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
+
+  CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
+  if ! git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
+    fail "A instalação contém commits locais fora da branch de teste. Não vou descartar esse histórico."
+  fi
+
+  printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
+  git -C "$TARGET" checkout --detach "$COMMIT" ||
+    fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
+
+  if [ -n "$ENV_BACKUP" ]; then
+    cp -p "$ENV_BACKUP" "$TARGET/.env"
+  fi
+else
+  printf 'Baixando o código-fonte do mesmo commit...\n'
+  git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
+  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse HEAD)"
+  [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
+    fail "A branch avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
+  git -C "$TARGET" checkout --detach "$COMMIT"
+fi
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
@@ -172,10 +251,14 @@ npm run check:syntax
 printf '\nExecutando testes de estado e SQLite...\n'
 npm run test:state
 
-printf '\nInstalação preparada com sucesso!\n'
+printf '\nInstalação/atualização preparada com sucesso!\n'
 printf 'Código e executável estão juntos em: %s\n' "$TARGET"
+printf 'Commit sincronizado: %s\n' "$COMMIT"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
 printf '  npm start\n'
 printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
