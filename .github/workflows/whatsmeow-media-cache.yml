@@ -23,6 +23,7 @@ on:
       - "tests/whatsmeowSQLiteBridge.test.js"
       - "tests/**"
       - "src/app.js"
+      - "scripts/patch-whatsmeow-sticker-pack.mjs"
       - "scripts/check-syntax.mjs"
       - "package.json"
       - "package-lock.json"
@@ -93,6 +94,9 @@ jobs:
 
       - name: Resolve Go dependencies
         run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
 
       - name: Check JavaScript syntax
         working-directory: .
