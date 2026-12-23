@@ -20,6 +20,7 @@ export default {
     let url = input.match(/https?:\/\/[^\s<>]+/i)?.[0]?.replace(/[),.!?]+$/, "");
     let searchedTitle = "";
     let downloadedFile = null;
+    let cachePersistent = false;
     try {
       if (!url) {
         await sock.sendMessage(jid, { text: "🔎 Pesquisando o vídeo no YouTube..." }, { quoted: msg });
@@ -30,8 +31,9 @@ export default {
       }
 
       await sock.sendMessage(jid, { text: "🎬 Preparando o vídeo..." }, { quoted: msg });
-      const result = await Downloader.download(url, { type: "video" });
+      const result = await Downloader.downloadCached(url, { type: "video" });
       downloadedFile = result.file;
+      cachePersistent = result.cachePersistent === true;
       if (!downloadedFile) throw new Error("O servidor não retornou o vídeo.");
 
       const title = String(result.title || searchedTitle || "Vídeo").replace(/\.(mp4|webm|mov|mkv)$/i, "");
@@ -52,7 +54,7 @@ export default {
       console.error("[mp4]", err);
       await sock.sendMessage(jid, { text: `❌ Não consegui baixar esse vídeo: ${String(err.message || "").slice(0, 300)}` }, { quoted: msg });
     } finally {
-      if (downloadedFile) await fs.unlink(downloadedFile).catch(() => {});
+      if (downloadedFile && !cachePersistent) await fs.unlink(downloadedFile).catch(() => {});
     }
   }
 };
