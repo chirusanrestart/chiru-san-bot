@@ -665,7 +665,8 @@ const WHATSMEOW_DOWNLOAD_FIELDS = {
     videoMessage: "video",
     audioMessage: "audio",
     documentMessage: "document",
-    stickerMessage: "sticker"
+    stickerMessage: "sticker",
+    stickerPackMessage: "sticker_pack"
 };
 
 function attachWhatsmeowMediaDownloads(message, runtime, seen = new WeakSet()) {
@@ -680,6 +681,13 @@ function attachWhatsmeowMediaDownloads(message, runtime, seen = new WeakSet()) {
             enumerable: false,
             value: () => runtime.downloadMedia(media, mediaKind)
         });
+        if (field === "stickerPackMessage") {
+            Object.defineProperty(media, "__whatsmeowDownloadThumbnail", {
+                configurable: true,
+                enumerable: false,
+                value: () => runtime.downloadStickerPackThumbnail(media)
+            });
+        }
     }
 
     for (const value of Object.values(message)) {
