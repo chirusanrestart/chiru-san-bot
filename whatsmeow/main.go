@@ -361,6 +361,11 @@ func run(ctx context.Context) error {
 	client.AddEventHandler(func(rawEvent any) {
 		switch evt := rawEvent.(type) {
 		case *events.Connected:
+			go func() {
+				if err := client.SendPresence(ctx, types.PresenceUnavailable); err != nil && ctx.Err() == nil {
+					fmt.Fprintln(os.Stderr, "whatsmeow: could not set offline presence after connection:", err)
+				}
+			}()
 			emitEvent("connected", map[string]any{
 				"jid": func() string {
 					if client.Store.ID == nil {
