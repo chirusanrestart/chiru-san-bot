@@ -777,6 +777,49 @@ async function startWhatsmeowBotInternal() {
             return runtime.sendStickerPackPayload(jid, stickerPack);
         },
 
+        async sendRawMessage(jid, message) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendRawMessage(jid, message);
+        },
+
+        async sendPresenceUpdate(state) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendPresence(state);
+        },
+
+        async sendChatPresenceUpdate(jid, state, media = "") {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendChatPresence(jid, state, media);
+        },
+
+        async groupMetadata(jid) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.getGroupInfo(jid);
+        },
+
+        async groupFetchAllParticipating() {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            const groups = await runtime.getJoinedGroups();
+            return Object.fromEntries((groups || []).filter(group => group?.id).map(group => [group.id, group]));
+        },
+
+        async sendPollCreation(jid, name, options, selectableCount = 1) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendPollCreation(jid, name, options, selectableCount);
+        },
+
         async sendAudioSticker(jid, sticker, audio) {
             if (!runtime) {
                 throw new Error("O runtime Whatsmeow ainda não está inicializado.");
@@ -796,7 +839,7 @@ async function startWhatsmeowBotInternal() {
             }
         },
 
-        async sendMessage(jid, content) {
+        async sendMessage(jid, content, options = {}) {
             if (!content || typeof content !== "object") {
                 throw new TypeError("Conteúdo de mensagem Whatsmeow inválido.");
             }
@@ -827,7 +870,29 @@ async function startWhatsmeowBotInternal() {
                     }
                     result = await runtime.editText(jid, content.text, editId);
                 } else {
-                    result = await runtime.sendText(jid, content.text);
+                    const quoted = options?.quoted;
+                    const quotedKey = quoted?.key;
+                    const mentions = Array.isArray(content.mentions)
+                        ? content.mentions.filter(value => typeof value === "string" && value.trim())
+                        : [];
+                    if ((quotedKey?.id && quoted?.message) || mentions.length > 0) {
+                        const contextInfo = {};
+                        if (quotedKey?.id && quoted?.message) {
+                            contextInfo.stanzaID = quotedKey.id;
+                            contextInfo.remoteJID = quotedKey.remoteJid || jid;
+                            contextInfo.quotedMessage = quoted.message;
+                            if (quotedKey.participant) contextInfo.participant = quotedKey.participant;
+                        }
+                        if (mentions.length) contextInfo.mentionedJID = mentions;
+                        result = await runtime.sendRawMessage(jid, {
+                            extendedTextMessage: {
+                                text: content.text,
+                                contextInfo
+                            }
+                        });
+                    } else {
+                        result = await runtime.sendText(jid, content.text);
+                    }
                 }
             } else {
                 if (selectedMedia.length !== 1) {
