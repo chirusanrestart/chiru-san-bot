@@ -88,6 +88,41 @@ test("redownloads after the cached source file expires", async () => {
     assert.equal(second.title, "Vídeo 2");
 });
 
+test("deduplicates concurrent downloads for the same URL", async () => {
+    const cacheDirectory = path.join(root, "concurrent-cache");
+    const sourceDirectory = path.join(root, "concurrent-source");
+    await mkdir(sourceDirectory, { recursive: true });
+    let downloads = 0;
+    let releaseDownload;
+    const downloadGate = new Promise(resolve => { releaseDownload = resolve; });
+
+    const download = async () => {
+        downloads += 1;
+        await downloadGate;
+        const file = path.join(sourceDirectory, "shared.mp4");
+        await writeFile(file, Buffer.from("one shared download"));
+        return { success: true, file, title: "Conteúdo compartilhado" };
+    };
+
+    const options = {
+        type: "video",
+        download,
+        cacheDirectory,
+        ttlMs: 60_000,
+        maxCacheBytes: 1024
+    };
+    const firstPromise = downloadWithContentCache("https://example.test/video?id=concurrent", options);
+    const secondPromise = downloadWithContentCache("https://example.test/video?id=concurrent", options);
+
+    await new Promise(resolve => setImmediate(resolve));
+    releaseDownload();
+    const [first, second] = await Promise.all([firstPromise, secondPromise]);
+
+    assert.equal(downloads, 1);
+    assert.equal(first.file, second.file);
+    assert.equal((await readFile(second.file)).toString(), "one shared download");
+});
+
 test.after(async () => {
     await rm(root, { recursive: true, force: true });
 });
