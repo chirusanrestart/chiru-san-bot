@@ -43,6 +43,7 @@ import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 import { isEnabled } from "./services/autoSticker.js";
 import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
 import { useSQLiteAuthState } from "./services/baileysAuthStore.js";
+import { startWhatsmeowRuntime } from "./services/whatsmeowRuntime.js";
 
 import { downloadMedia } from "./utils/download.js";
 
@@ -655,6 +656,142 @@ async function createAutoSticker(sock, msg) {
     }
 }
 
+async function startWhatsmeowBotInternal() {
+    let runtime = null;
+    let pairingPromptActive = false;
+    let pairingPromptPending = false;
+    let shuttingDown = false;
+
+    const sock = {
+        async sendMessage(jid, content) {
+            if (!content || typeof content.text !== "string") {
+                throw new Error(
+                    "O runtime Whatsmeow inicial aceita somente mensagens de texto; o envio de mídia ainda não foi conectado."
+                );
+            }
+            const result = await runtime.sendText(jid, content.text);
+            return {
+                key: {
+                    remoteJid: jid,
+                    id: result?.messageId || randomUUID(),
+                    fromMe: true
+                }
+            };
+        }
+    };
+
+    const commandHandler = new CommandHandler(sock);
+    await commandHandler.loadCommands();
+
+    const askForPairingPhone = () => {
+        if (pairingPromptActive || shuttingDown) return;
+        if (!runtime) {
+            pairingPromptPending = true;
+            return;
+        }
+
+        pairingPromptActive = true;
+        getReadline().question(
+            "Digite o número do WhatsApp com código do país e DDD (somente dígitos): ",
+            async phoneNumber => {
+                pairingPromptActive = false;
+                if (shuttingDown) return;
+                try {
+                    await runtime.pairPhone(phoneNumber);
+                } catch (error) {
+                    console.error("❌ Não foi possível solicitar o código de pareamento:", error?.message || error);
+                    askForPairingPhone();
+                }
+            }
+        );
+    };
+
+    runtime = await startWhatsmeowRuntime({
+        onEvent: event => {
+            switch (event.event) {
+                case "pairing_required":
+                    console.log("📱 Whatsmeow conectado. É necessário vincular o aparelho pelo código.");
+                    askForPairingPhone();
+                    break;
+                case "pairing_code":
+                    console.log("\n🔐 Código de pareamento WhatsApp:");
+                    console.log(event.code);
+                    console.log("No celular: Dispositivos conectados > Conectar dispositivo > Conectar com número.");
+                    console.log("O código é temporário. Use-o logo após aparecer.\n");
+                    break;
+                case "pairing_code_refresh_required":
+                    runtime?.refreshPairingCode().catch(error => {
+                        console.error("❌ Falha atualizando o código de pareamento:", error?.message || error);
+                    });
+                    break;
+                case "pairing_success":
+                    console.log("✅ Pareamento aceito pelo WhatsApp. Aguardando a conexão autenticada...");
+                    break;
+                case "connected":
+                    console.log("🟢 Whatsmeow conectado!" + (event.jid ? " Conta: " + event.jid : ""));
+                    break;
+                case "disconnected":
+                    console.warn("⚠️ Whatsmeow desconectado. A biblioteca tentará reconectar.");
+                    break;
+                case "pairing_timeout":
+                    console.warn("⌛ A janela de pareamento expirou. Reinicie o processo para tentar novamente.");
+                    break;
+                case "pairing_error":
+                    console.error("❌ Erro no pareamento WhatsApp:", event.error || "erro desconhecido");
+                    break;
+                case "fatal":
+                    console.error("💥 Falha fatal no runtime Whatsmeow:", event.error || "erro desconhecido");
+                    break;
+                default:
+                    console.log("ℹ️ Evento Whatsmeow:", event.event || "desconhecido");
+            }
+        },
+        onMessage: async incoming => {
+            const msg = {
+                key: incoming.key,
+                message: incoming.message,
+                pushName: incoming.pushName || "",
+                messageTimestamp: incoming.messageTimestamp || 0
+            };
+            const text = msg.message?.conversation ||
+                msg.message?.extendedTextMessage?.text ||
+                "";
+            if (typeof text !== "string" || !text.trim()) return;
+
+            rememberMessage(msg);
+            performanceMonitor.measure("ranking", () => recordGroupMessage(msg)).catch(error => {
+                console.error("❌ Falha registrando mensagem no ranking:", error);
+            });
+            scheduleMessage(sock, commandHandler, msg);
+        },
+        onExit: ({ code, signal }) => {
+            const unexpectedExit = !shuttingDown;
+            shuttingDown = true;
+            if (activeSocket === sock) activeSocket = null;
+            commandHandler.groupInactivity.clear();
+            if (unexpectedExit) {
+                console.error("❌ Processo Whatsmeow encerrado (código " + (code ?? "null") +
+                    ", sinal " + (signal ?? "null") + ").");
+            }
+        }
+    });
+
+    activeSocket = sock;
+    process.once("exit", () => {
+        if (runtime?.child && runtime.child.exitCode === null) {
+            runtime.child.kill("SIGTERM");
+        }
+    });
+
+    if (pairingPromptPending) {
+        pairingPromptPending = false;
+        askForPairingPhone();
+    }
+
+    console.log("🚀 Runtime Whatsmeow iniciado. Baileys permanece inalterado e é o padrão.");
+    return runtime;
+}
+
 async function startBotInternal() {
     try {
         const initialPacks = await getMegapackHistory();
@@ -665,6 +802,11 @@ async function startBotInternal() {
 
     await groupMetadataCache.loadFromDisk();
     console.log("💾 Cache de metadados carregado (RAM + disco quando disponível).");
+
+    if (String(process.env.WHATSAPP_ENGINE || "baileys").trim().toLowerCase() === "whatsmeow") {
+        await startWhatsmeowBotInternal();
+        return;
+    }
 
     const { state, saveCreds } = await useSQLiteAuthState({ legacyDirectory: "./auth" });
 
