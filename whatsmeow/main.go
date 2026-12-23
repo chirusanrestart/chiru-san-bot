@@ -1,0 +1,475 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/chirusanrestart/chiru-san-bot/whatsmeow/internal/mediacache"
+)
+
+const (
+	nodeSQLiteInputFD  = uintptr(4)
+	nodeSQLiteOutputFD = uintptr(3)
+)
+
+var (
+	stdoutMu    sync.Mutex
+	phoneDigits = regexp.MustCompile(`[^0-9]`)
+)
+
+type runtimeCommand struct {
+	Type        string `json:"type"`
+	ID          uint64 `json:"id"`
+	Action      string `json:"action"`
+	PhoneNumber string `json:"phoneNumber,omitempty"`
+	To          string `json:"to,omitempty"`
+	Text        string `json:"text,omitempty"`
+}
+
+type commandResult struct {
+	Type   string `json:"type"`
+	ID     uint64 `json:"id"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+	Result any    `json:"result,omitempty"`
+}
+
+func emit(payload any) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsmeow: could not encode runtime event:", err)
+		return
+	}
+
+	stdoutMu.Lock()
+	_, _ = fmt.Fprintln(os.Stdout, string(encoded))
+	stdoutMu.Unlock()
+}
+
+func emitEvent(name string, fields map[string]any) {
+	payload := map[string]any{
+		"type":  "event",
+		"event": name,
+	}
+	for key, value := range fields {
+		payload[key] = value
+	}
+	emit(payload)
+}
+
+func sqliteDSN(databasePath string) string {
+	query := url.Values{}
+	query.Set("_foreign_keys", "on")
+	query.Set("_busy_timeout", "5000")
+	query.Set("_journal_mode", "WAL")
+	return (&url.URL{
+		Scheme:   "file",
+		Path:     filepath.ToSlash(databasePath),
+		RawQuery: query.Encode(),
+	}).String()
+}
+
+func resolveAuthDatabasePath() (string, error) {
+	configured := strings.TrimSpace(os.Getenv("AUTH_DB_FILE"))
+	if configured == "" {
+		configured = filepath.Join("data", "auth.sqlite")
+	}
+	absolute, err := filepath.Abs(configured)
+	if err != nil {
+		return "", fmt.Errorf("resolve AUTH_DB_FILE: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(absolute), 0o700); err != nil {
+		return "", fmt.Errorf("create auth database directory: %w", err)
+	}
+	return absolute, nil
+}
+
+func secureSQLiteFile(path string) {
+	for _, candidate := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(candidate, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(os.Stderr, "whatsmeow: could not restrict SQLite file permissions:", err)
+		}
+	}
+}
+
+func startMediaCacheBridge() (*mediacache.Cache, error) {
+	input := os.NewFile(nodeSQLiteInputFD, "node-sqlite-input")
+	output := os.NewFile(nodeSQLiteOutputFD, "node-sqlite-output")
+	if input == nil || output == nil {
+		return nil, errors.New("Node SQLite bridge file descriptors 3 and 4 are unavailable")
+	}
+
+	cache, err := mediacache.OpenNodeSQLite(input, output)
+	if err != nil {
+		return nil, fmt.Errorf("open media cache through Node SQLite bridge: %w", err)
+	}
+	return cache, nil
+}
+
+func normalizePhoneNumber(value string) (string, error) {
+	phone := phoneDigits.ReplaceAllString(value, "")
+	if len(phone) < 8 || len(phone) > 15 {
+		return "", errors.New("informe o número internacional com código do país, entre 8 e 15 dígitos")
+	}
+	if strings.HasPrefix(phone, "0") {
+		return "", errors.New("o número precisa incluir o código do país e não pode começar com zero")
+	}
+	return phone, nil
+}
+
+func messageToNode(evt *events.Message) (map[string]any, error) {
+	if evt == nil || evt.Info.IsFromMe {
+		return nil, nil
+	}
+
+	unwrapped := evt.UnwrapRaw()
+	if unwrapped == nil || unwrapped.Message == nil {
+		return nil, nil
+	}
+
+	chat := evt.Info.Chat.String()
+	if chat == "" || chat == "status@broadcast" ||
+		strings.HasSuffix(chat, "@newsletter") ||
+		strings.HasSuffix(chat, "@broadcast") {
+		return nil, nil
+	}
+
+	rawMessage, err := protojson.Marshal(unwrapped.Message)
+	if err != nil {
+		return nil, fmt.Errorf("encode incoming WhatsApp message: %w", err)
+	}
+
+	message := make(map[string]any)
+	if err := json.Unmarshal(rawMessage, &message); err != nil {
+		return nil, fmt.Errorf("decode incoming WhatsApp message: %w", err)
+	}
+
+	key := map[string]any{
+		"remoteJid": chat,
+		"id":        string(evt.Info.ID),
+		"fromMe":    false,
+	}
+	if evt.Info.IsGroup {
+		key["participant"] = evt.Info.Sender.String()
+		participantAlt := evt.Info.SenderAlt.String()
+		if participantAlt != "" {
+			key["participantAlt"] = participantAlt
+		}
+	}
+
+	timestamp := evt.Info.Timestamp.Unix()
+	if timestamp < 0 {
+		timestamp = 0
+	}
+
+	return map[string]any{
+		"type":             "message",
+		"key":              key,
+		"message":          message,
+		"pushName":          evt.Info.PushName,
+		"messageTimestamp": timestamp,
+	}, nil
+}
+
+func run(ctx context.Context) error {
+	authDatabasePath, err := resolveAuthDatabasePath()
+	if err != nil {
+		return err
+	}
+
+	database, err := sql.Open("sqlite3", sqliteDSN(authDatabasePath))
+	if err != nil {
+		return fmt.Errorf("open WhatsApp auth SQLite database: %w", err)
+	}
+	database.SetMaxOpenConns(1)
+	database.SetMaxIdleConns(1)
+	database.SetConnMaxLifetime(0)
+	database.SetConnMaxIdleTime(0)
+	database.SetConnMaxLifetime(0)
+	if err := database.PingContext(ctx); err != nil {
+		_ = database.Close()
+		return fmt.Errorf("ping WhatsApp auth SQLite database: %w", err)
+	}
+
+	container, err := sqlstore.New(ctx, "sqlite3", sqliteDSN(authDatabasePath), waLog.Noop)
+	if err != nil {
+		_ = database.Close()
+		return fmt.Errorf("initialize whatsmeow session store: %w", err)
+	}
+	secureSQLiteFile(authDatabasePath)
+
+	device, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		_ = database.Close()
+		return fmt.Errorf("load whatsmeow device session: %w", err)
+	}
+
+	mediaCache, err := startMediaCacheBridge()
+	if err != nil {
+		_ = database.Close()
+		return err
+	}
+	defer func() {
+		_ = mediaCache.Close()
+		_ = database.Close()
+	}()
+
+	client := whatsmeow.NewClient(device, waLog.Noop)
+	var pairMu sync.Mutex
+	pairCodeRequested := false
+	pairPhoneNumber := ""
+
+	generatePairingCode := func(rawPhone string, showPushNotification bool, refresh bool) (string, error) {
+		phone, err := normalizePhoneNumber(rawPhone)
+		if err != nil {
+			return "", err
+		}
+
+		pairMu.Lock()
+		if pairCodeRequested && !refresh {
+			pairMu.Unlock()
+			return "", errors.New("um código de pareamento já foi solicitado nesta conexão")
+		}
+		pairCodeRequested = true
+		pairPhoneNumber = phone
+		pairMu.Unlock()
+
+		code, err := client.PairPhone(
+			ctx,
+			phone,
+			showPushNotification,
+			whatsmeow.PairClientChrome,
+			"Chrome (Linux)",
+		)
+		if err != nil {
+			pairMu.Lock()
+			pairCodeRequested = false
+			pairMu.Unlock()
+			return "", fmt.Errorf("generate WhatsApp pairing code: %w", err)
+		}
+
+		emitEvent("pairing_code", map[string]any{"code": code})
+		return code, nil
+	}
+
+	client.AddEventHandler(func(rawEvent any) {
+		switch evt := rawEvent.(type) {
+		case *events.Connected:
+			emitEvent("connected", map[string]any{
+				"jid": func() string {
+					if client.Store.ID == nil {
+						return ""
+					}
+					return client.Store.ID.String()
+				}(),
+			})
+		case *events.Disconnected:
+			emitEvent("disconnected", nil)
+		case *events.PairSuccess:
+			emitEvent("pairing_success", map[string]any{"jid": evt.ID.String()})
+		case *events.PairError:
+			message := "falha ao concluir o pareamento"
+			if evt.Error != nil {
+				message = evt.Error.Error()
+			}
+			emitEvent("pairing_error", map[string]any{"error": message})
+		case *events.PairCodeRefresh:
+			pairMu.Lock()
+			phone := pairPhoneNumber
+			pairMu.Unlock()
+			if phone != "" {
+				go func() {
+					if _, err := generatePairingCode(phone, false, true); err != nil {
+						emitEvent("pairing_error", map[string]any{"error": err.Error()})
+					}
+				}()
+			}
+		case *events.Message:
+			message, err := messageToNode(evt)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "whatsmeow: failed to adapt incoming message:", err)
+				return
+			}
+			if message != nil {
+				emit(message)
+			}
+		}
+	})
+
+	var qrChannel <-chan whatsmeow.QRChannelItem
+	if device.ID == nil {
+		qrChannel, err = client.GetQRChannel(ctx)
+		if err != nil {
+			return fmt.Errorf("prepare WhatsApp pairing channel: %w", err)
+		}
+
+		go func() {
+			pairingPromptSent := false
+			for item := range qrChannel {
+				switch item.Event {
+				case "code":
+					configuredPhone := strings.TrimSpace(os.Getenv("WHATSAPP_PHONE_NUMBER"))
+					if configuredPhone != "" {
+						go func() {
+							if _, err := generatePairingCode(configuredPhone, true, false); err != nil {
+								emitEvent("pairing_error", map[string]any{"error": err.Error()})
+							}
+						}()
+					} else if !pairingPromptSent {
+						pairingPromptSent = true
+						emitEvent("pairing_required", nil)
+					}
+				case "success":
+					emitEvent("pairing_success", nil)
+				case "timeout":
+					emitEvent("pairing_timeout", nil)
+				case "error":
+					message := "WhatsApp encerrou a tentativa de pareamento"
+					if item.Error != nil {
+						message = item.Error.Error()
+					}
+					emitEvent("pairing_error", map[string]any{"error": message})
+				}
+			}
+		}()
+	}
+
+	go readCommands(ctx, client, generatePairingCode)
+
+	if err := client.Connect(); err != nil {
+		return fmt.Errorf("connect whatsmeow client: %w", err)
+	}
+
+	if device.ID == nil {
+		emitEvent("pairing_waiting", nil)
+	} else {
+		emitEvent("connecting", nil)
+	}
+
+	<-ctx.Done()
+	client.Disconnect()
+	return nil
+}
+
+func readCommands(
+	ctx context.Context,
+	client *whatsmeow.Client,
+	generatePairingCode func(string, bool, bool) (string, error),
+) {
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		var command runtimeCommand
+		if err := json.Unmarshal(scanner.Bytes(), &command); err != nil {
+			fmt.Fprintln(os.Stderr, "whatsmeow: invalid command from Node:", err)
+			continue
+		}
+		if command.Type != "command" || command.ID == 0 {
+			continue
+		}
+
+		go func(command runtimeCommand) {
+			result, err := handleCommand(ctx, client, command, generatePairingCode)
+			response := commandResult{
+				Type: "command_result",
+				ID:   command.ID,
+				OK:   err == nil,
+				Result: result,
+			}
+			if err != nil {
+				response.Error = err.Error()
+			}
+			emit(response)
+		}(command)
+	}
+
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "whatsmeow: Node command input ended with an error:", err)
+	}
+}
+
+func handleCommand(
+	ctx context.Context,
+	client *whatsmeow.Client,
+	command runtimeCommand,
+	generatePairingCode func(string, bool, bool) (string, error),
+) (any, error) {
+	switch command.Action {
+	case "pair_phone":
+		code, err := generatePairingCode(command.PhoneNumber, true, false)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"pairingCode": code}, nil
+
+	case "send_text":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if strings.TrimSpace(command.Text) == "" {
+			return nil, errors.New("a mensagem de texto está vazia")
+		}
+		if len(command.Text) > 65536 {
+			return nil, errors.New("a mensagem excede o limite interno de 65536 bytes")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+
+		response, err := client.SendMessage(ctx, to, &waE2E.Message{
+			Conversation: proto.String(command.Text),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp text message: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	default:
+		return nil, fmt.Errorf("ação Whatsmeow não suportada: %q", command.Action)
+	}
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx); err != nil {
+		emitEvent("fatal", map[string]any{"error": err.Error()})
+		fmt.Fprintln(os.Stderr, "whatsmeow:", err)
+		os.Exit(1)
+	}
+}
