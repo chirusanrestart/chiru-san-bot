@@ -27,10 +27,12 @@ jobs:
           - name: ARMv7
             goarch: arm
             goarm: "7"
+            ndk_target: armv7a-linux-androideabi24
             artifact: android-armv7
           - name: ARM64
             goarch: arm64
             goarm: ""
+            ndk_target: aarch64-linux-android24
             artifact: android-arm64
 
     steps:
@@ -43,6 +45,12 @@ jobs:
           go-version: stable
           cache: true
           cache-dependency-path: whatsmeow/go.sum
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
 
       - name: Check Go bridge source
         id: source
@@ -62,8 +70,12 @@ jobs:
           GOOS: android
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+          export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/whatsmeow-${{ matrix.artifact }}" .
 
