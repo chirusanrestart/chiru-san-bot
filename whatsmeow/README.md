@@ -18,14 +18,16 @@ From the repository root:
 mkdir -p whatsmeow/dist
 cd whatsmeow
 go mod tidy
+node ../scripts/patch-whatsmeow-sticker-pack.mjs
 CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o dist/whatsmeow .
 ```
 
 ### Build for Android
 
-The `Build Whatsmeow Android` GitHub Actions workflow builds ARMv7 and
-ARM64 executables with the Android NDK. Download the matching artifact and
-place the executable at the path configured in `WHATSAPP_GO_BINARY`, or
+The `Build Whatsmeow Android` GitHub Actions workflow applies the pinned
+sticker-pack compatibility patch after resolving Go dependencies, then builds
+ARMv7 and ARM64 executables with the Android NDK. Download the matching artifact
+and place the executable at the path configured in `WHATSAPP_GO_BINARY`, or
 change that variable to its actual path. The same workflow also builds a
 Linux AMD64 executable for server hosts.
 
@@ -52,23 +54,28 @@ table. The media cache continues to use the Node-owned
 ### Current runtime scope
 
 The experimental Node compatibility socket currently supports text messages,
-media sends (images, videos, audio, documents and individual stickers), media
-downloads, message reactions and text edits through Whatsmeow. The Go media
-cache is connected to those uploads: it reuses account-scoped upload metadata
-while the signed WhatsApp CDN reference is valid, and refreshes it after expiry
-when the processed source bytes are still available.
+media sends (images, videos, audio, documents and individual stickers), native
+installable sticker-pack messages (ZIP plus pack thumbnail), media downloads,
+message reactions and text edits through Whatsmeow. Native pack creation keeps
+the existing Node ZIP/encryption pipeline and passes the encrypted files to
+the Go runtime, which uploads them through Whatsmeow's authenticated media
+transport before sending `StickerPackMessage`. The pack-thumbnail media route
+and message classification are applied to the exact Whatsmeow version pinned
+in `go.mod` by `scripts/patch-whatsmeow-sticker-pack.mjs`. The Go media cache
+is connected to regular media uploads: it reuses account-scoped upload
+metadata while the signed WhatsApp CDN reference is valid, and refreshes it
+after expiry when the processed source bytes are still available.
 
 Baileys remains the default engine unless `WHATSAPP_ENGINE=whatsmeow` is
 explicitly set. Keep the migration branch as a test environment; this is not
 yet full Baileys feature parity.
 
-**Still not supported:** native installable `StickerPackMessage` delivery,
-including the ZIP and pack-thumbnail upload flow. When `sendStickerPack` runs
-under Whatsmeow, the compatibility layer sends the prepared stickers as
-individual sticker messages instead of calling Baileys' private
-`waUploadToServer` API. Group administration, quoted replies, mentions,
-deletions, privacy settings and the remaining Baileys-only socket methods
-also need their own compatibility implementations and real-device tests.
+**Still not supported:** group administration, quoted replies, mentions,
+deletions, privacy settings and the remaining Baileys-only socket methods.
+Native sticker-pack delivery has compile/unit-test coverage, but still needs
+a real linked-device test to verify installability and the displayed cover in
+WhatsApp. The individual-sticker fallback remains available for sockets that
+do not expose native pack support.
 
 ## Supported message kinds
 
