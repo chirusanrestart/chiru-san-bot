@@ -134,7 +134,7 @@ func (c *Cache) GetMediaMessage(
 	}
 	if !record.ExpiresAt.After(c.now()) {
 		delete(c.entries, entryID)
-		err := c.saveLocked()
+		err := c.deleteEntryLocked(entryID)
 		c.mu.Unlock()
 		if err != nil {
 			return nil, err
@@ -213,7 +213,7 @@ func (c *Cache) UploadMedia(
 
 	c.mu.Lock()
 	c.entries[entryID] = record
-	err = c.saveLocked()
+	err = c.saveEntryLocked(entryID, record)
 	if err != nil {
 		delete(c.entries, entryID)
 	}
