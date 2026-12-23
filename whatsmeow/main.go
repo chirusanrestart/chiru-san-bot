@@ -48,6 +48,8 @@ type runtimeCommand struct {
 	MessageFromMe      bool            `json:"messageFromMe,omitempty"`
 	MessageParticipant string          `json:"messageParticipant,omitempty"`
 	MediaPath          string          `json:"mediaPath,omitempty"`
+	StickerPath        string          `json:"stickerPath,omitempty"`
+	AudioPath          string          `json:"audioPath,omitempty"`
 	MediaKind    string          `json:"mediaKind,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
 	MediaMessage   json.RawMessage `json:"mediaMessage,omitempty"`
@@ -598,6 +600,30 @@ func handleCommand(
 		response, err := sendStickerPack(ctx, client, to, command.StickerPack)
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp sticker pack: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_audio_sticker":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+		response, err := sendAudioSticker(
+			ctx,
+			client,
+			mediaCache,
+			to,
+			command.StickerPath,
+			command.AudioPath,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp audio sticker: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
 
