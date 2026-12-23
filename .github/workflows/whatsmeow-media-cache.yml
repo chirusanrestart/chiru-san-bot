@@ -26,7 +26,16 @@ on:
       - "whatsmeow/**"
       - "src/services/whatsmeowSQLiteBridge.js"
       - "src/services/gachaDatabase.js"
+      - "src/services/authDatabase.js"
+      - "src/services/mediaCacheDatabase.js"
+      - "src/services/baileysAuthStore.js"
+      - "scripts/reset-baileys-auth.js"
+      - "tests/baileysAuthStore.test.js"
       - "tests/whatsmeowSQLiteBridge.test.js"
+      - "package-lock.json"
+      - ".env.example"
+      - ".gitignore"
+      - "README.md"
       - ".github/workflows/whatsmeow-media-cache.yml"
 
 permissions:
