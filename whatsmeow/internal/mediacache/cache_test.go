@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,5 +147,43 @@ func TestRejectsMismatchedKey(t *testing.T) {
 	}
 	if uploader.calls != 0 {
 		t.Fatalf("uploader should not be called, got %d calls", uploader.calls)
+	}
+}
+
+
+func TestUploadExpiryUsesEarliestSignedCDNExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	later := now.Add(2 * time.Hour).Unix()
+	earliest := now.Add(75 * time.Minute).Unix()
+
+	response := whatsmeow.UploadResponse{
+		URL:        "https://mmg.whatsapp.net/video.enc?oe=" + strconv.FormatInt(later, 16),
+		DirectPath: "/v/t62/video.enc?oe=0x" + strconv.FormatInt(earliest, 16),
+	}
+	got := uploadExpiry(response, now)
+	want := time.Unix(earliest, 0).Add(-expirySafety)
+	if !got.Equal(want) {
+		t.Fatalf("uploadExpiry() = %s, want earliest signed expiry minus safety window %s", got, want)
+	}
+}
+
+func TestUploadVideoRejectsAlreadyExpiredCDNURL(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	response := testResponse()
+	response.URL += "?oe=" + strconv.FormatInt(now.Add(2*time.Minute).Unix(), 16)
+
+	cache, err := Open(filepath.Join(t.TempDir(), "videos.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.now = func() time.Time { return now }
+	uploader := &fakeUploader{response: response}
+
+	_, err = cache.UploadVideo(context.Background(), uploader, Key([]byte("video payload")), []byte("video payload"), VideoOptions{})
+	if err == nil || !strings.Contains(err.Error(), "already-expired") {
+		t.Fatalf("expected already-expired CDN URL error, got %v", err)
+	}
+	if uploader.calls != 1 {
+		t.Fatalf("expected one upload attempt, got %d", uploader.calls)
 	}
 }
