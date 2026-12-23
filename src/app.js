@@ -777,11 +777,30 @@ async function startWhatsmeowBotInternal() {
             const selectedMedia = mediaFields.filter(field => content[field] != null);
 
             let result;
-            if (selectedMedia.length === 0) {
-                if (typeof content.text !== "string") {
-                    throw new Error("O conteúdo Whatsmeow precisa ser texto ou uma mídia suportada.");
+            if (content.react != null) {
+                const reaction = content.react;
+                if (!reaction?.key?.id || typeof reaction.text !== "string") {
+                    throw new TypeError("A reação Whatsmeow precisa de texto e da chave da mensagem original.");
                 }
-                result = await runtime.sendText(jid, content.text);
+                result = await runtime.sendReaction(
+                    reaction.key.remoteJid || jid,
+                    reaction.text,
+                    reaction.key
+                );
+            } else if (selectedMedia.length === 0) {
+                if (typeof content.text !== "string") {
+                    throw new Error("O conteúdo Whatsmeow precisa ser texto, uma reação ou uma mídia suportada.");
+                }
+                if (content.edit != null) {
+                    const editId = typeof content.edit === "string" ? content.edit : content.edit.id;
+                    if (!editId) throw new TypeError("A edição Whatsmeow precisa do ID da mensagem original.");
+                    if (typeof content.edit === "object" && content.edit.fromMe === false) {
+                        throw new Error("O Whatsmeow só pode editar mensagens enviadas pelo próprio bot.");
+                    }
+                    result = await runtime.editText(jid, content.text, editId);
+                } else {
+                    result = await runtime.sendText(jid, content.text);
+                }
             } else {
                 if (selectedMedia.length !== 1) {
                     throw new Error("Envie somente um tipo de mídia por mensagem Whatsmeow.");
