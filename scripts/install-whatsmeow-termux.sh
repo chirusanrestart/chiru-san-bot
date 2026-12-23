@@ -5,7 +5,6 @@ REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
 BRANCH="migration/video-media-cache"
-WORKFLOW="go-android.yml"
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 
@@ -33,7 +32,6 @@ printf '== Preparando teste do Chiru com Whatsmeow no Termux ==\n'
 need_command git git
 need_command curl curl
 need_command jq jq
-need_command unzip unzip
 need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
@@ -65,26 +63,17 @@ case "$ARCH" in
 esac
 
 printf 'Arquitetura detectada: %s\n' "$ARCH"
-printf 'Artefato escolhido: %s\n' "$ARTIFACT"
+printf 'Binário escolhido: %s\n' "$BINARY_NAME"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-RUNS_JSON="$TMP_DIR/runs.json"
-RUNS_URL="$API/actions/workflows/$WORKFLOW/runs?branch=$BRANCH&status=success&per_page=20"
-printf 'Consultando execuções públicas do GitHub Actions...\n'
-api_get "$RUNS_URL" "$RUNS_JSON"
+printf 'Consultando o commit atual da branch de teste...\n'
+COMMIT="$(git ls-remote "$CLONE_URL" "refs/heads/$BRANCH" | cut -f1)" ||
+  fail "Não foi possível consultar a branch pública $BRANCH."
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "O GitHub não retornou um commit válido para a branch $BRANCH."
 
-RUN_DATA="$(jq -er '
-  [.workflow_runs[] | select(.conclusion == "success")][0]
-  | [.id, .head_sha] | @tsv
-' "$RUNS_JSON" 2>/dev/null)" ||
-  fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW na branch $BRANCH."
-
-IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
-[ -n "$RUN_ID" ] && [ -n "$COMMIT" ] || fail "O GitHub não retornou o ID da execução e o commit correspondente."
-
-printf 'Execução Android selecionada: %s\n' "$RUN_ID"
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
 RELEASE_TAG="whatsmeow-test-$COMMIT"
@@ -115,14 +104,6 @@ grep -E "  $BINARY_NAME$" "$TMP_DIR/SHA256SUMS" > "$TMP_DIR/binary-checksum.txt"
 (cd "$TMP_DIR" && sha256sum -c binary-checksum.txt) ||
   fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
 
-
-unzip -tq "$TMP_DIR/artifact.zip" >/dev/null ||
-  fail "O download recebido não é um ZIP válido."
-mkdir -p "$TMP_DIR/artifact"
-unzip -q "$TMP_DIR/artifact.zip" -d "$TMP_DIR/artifact"
-
-BINARY_SOURCE="$(find "$TMP_DIR/artifact" -type f -name "$BINARY_NAME" -print -quit)"
-[ -n "$BINARY_SOURCE" ] || fail "O artefato foi baixado, mas o executável $BINARY_NAME não foi encontrado dentro dele."
 
 printf 'Baixando o código-fonte do mesmo commit...\n'
 git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
