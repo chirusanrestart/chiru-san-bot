@@ -58,6 +58,11 @@ export async function extractStickerAudio(input, output, duration = 5) {
 
 export async function sendStickerWithAudio(sock, jid, sticker, audio) {
     assertFigSomPayloadSizes(sticker?.length, audio?.length);
+
+    if (typeof sock?.sendAudioSticker === "function") {
+        return sock.sendAudioSticker(jid, sticker, audio);
+    }
+
     patchStickerAudioProto();
 
     const stickerContent = await generateWAMessageContent(
