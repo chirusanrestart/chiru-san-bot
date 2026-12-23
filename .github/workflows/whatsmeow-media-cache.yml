@@ -38,6 +38,9 @@ jobs:
           cache: true
           cache-dependency-path: whatsmeow/go.mod
 
+      - name: Resolve Go dependencies
+        run: go mod tidy
+
       - name: Test
         run: go test -race ./...
 
