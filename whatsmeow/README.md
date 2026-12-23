@@ -51,16 +51,24 @@ table. The media cache continues to use the Node-owned
 
 ### Current runtime scope
 
-This first runtime stage forwards incoming text messages to the existing
-`CommandHandler` and sends text replies through Whatsmeow. Baileys remains
-the default engine unless `WHATSAPP_ENGINE=whatsmeow` is explicitly set.
+The experimental Node compatibility socket currently supports text messages,
+media sends (images, videos, audio, documents and individual stickers), media
+downloads, message reactions and text edits through Whatsmeow. The Go media
+cache is connected to those uploads: it reuses account-scoped upload metadata
+while the signed WhatsApp CDN reference is valid, and refreshes it after expiry
+when the processed source bytes are still available.
 
-**Not connected yet:** media download/decryption, sending images, videos,
-audio, documents and stickers, sticker-pack sending, and routing the
-generic media-cache uploader into the bot's media commands. Those must be
-implemented and tested before treating the migration as feature-complete.
-Commands that try to send non-text content report that the Whatsmeow media
-path is not connected instead of silently pretending to send it.
+Baileys remains the default engine unless `WHATSAPP_ENGINE=whatsmeow` is
+explicitly set. Keep the migration branch as a test environment; this is not
+yet full Baileys feature parity.
+
+**Still not supported:** native installable `StickerPackMessage` delivery,
+including the ZIP and pack-thumbnail upload flow. When `sendStickerPack` runs
+under Whatsmeow, the compatibility layer sends the prepared stickers as
+individual sticker messages instead of calling Baileys' private
+`waUploadToServer` API. Group administration, quoted replies, mentions,
+deletions, privacy settings and the remaining Baileys-only socket methods
+also need their own compatibility implementations and real-device tests.
 
 ## Supported message kinds
 
