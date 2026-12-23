@@ -31,6 +31,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Seed the existing Node bot SQLite database
+        env:
+          CHIRU_SHARED_SQLITE_TEST_PATH: ${{ runner.temp }}/chiru-shared.sqlite
+        run: |
+          node --input-type=module <<'NODE'
+          import { DatabaseSync } from "node:sqlite";
+          const db = new DatabaseSync(process.env.CHIRU_SHARED_SQLITE_TEST_PATH);
+          db.exec("CREATE TABLE gacha_records (namespace TEXT NOT NULL, record_key TEXT NOT NULL, data_json TEXT NOT NULL, PRIMARY KEY (namespace, record_key)) WITHOUT ROWID");
+          db.prepare("INSERT INTO gacha_records (namespace, record_key, data_json) VALUES (?, ?, ?)").run("gacha", "existing-node-record", JSON.stringify({ owner: "node" }));
+          db.close();
+          NODE
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -42,7 +59,27 @@ jobs:
         run: go mod tidy
 
       - name: Test
+        env:
+          CHIRU_SHARED_SQLITE_TEST_PATH: ${{ runner.temp }}/chiru-shared.sqlite
         run: go test -race ./...
+
+      - name: Verify Go writes are visible through Node SQLite
+        env:
+          CHIRU_SHARED_SQLITE_TEST_PATH: ${{ runner.temp }}/chiru-shared.sqlite
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { DatabaseSync } from "node:sqlite";
+          const db = new DatabaseSync(process.env.CHIRU_SHARED_SQLITE_TEST_PATH, { readOnly: true });
+          const existing = db.prepare("SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?").get("gacha", "existing-node-record");
+          assert.deepEqual(JSON.parse(existing.data_json), { owner: "node" });
+          const media = db.prepare("SELECT data_json FROM gacha_records WHERE namespace = ? LIMIT 1").get("whatsmeow-media-cache:v1");
+          assert.ok(media, "Go media cache row was not visible to Node SQLite");
+          const record = JSON.parse(media.data_json);
+          assert.equal(typeof record.url, "string");
+          assert.equal(record.mediaKey.length, 32);
+          db.close();
+          NODE
 
       - name: Build
         run: go build ./...
