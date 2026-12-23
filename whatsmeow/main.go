@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,7 +22,6 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
-	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -200,41 +198,28 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	database, err := sql.Open("sqlite3", sqliteDSN(authDatabasePath))
+	container, err := sqlstore.New(ctx, "sqlite3", sqliteDSN(authDatabasePath), nil)
 	if err != nil {
-		return fmt.Errorf("open WhatsApp auth SQLite database: %w", err)
-	}
-	database.SetMaxOpenConns(1)
-	database.SetMaxIdleConns(1)
-	database.SetConnMaxLifetime(0)
-	database.SetConnMaxIdleTime(0)
-	database.SetConnMaxLifetime(0)
-	if err := database.PingContext(ctx); err != nil {
-		_ = database.Close()
-		return fmt.Errorf("ping WhatsApp auth SQLite database: %w", err)
-	}
-
-	container, err := sqlstore.New(ctx, "sqlite3", sqliteDSN(authDatabasePath), waLog.Noop)
-	if err != nil {
-		_ = database.Close()
 		return fmt.Errorf("initialize whatsmeow session store: %w", err)
 	}
+	defer func() {
+		if err := container.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "whatsmeow: failed to close session database:", err)
+		}
+	}()
 	secureSQLiteFile(authDatabasePath)
 
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
-		_ = database.Close()
 		return fmt.Errorf("load whatsmeow device session: %w", err)
 	}
 
 	mediaCache, err := startMediaCacheBridge()
 	if err != nil {
-		_ = database.Close()
 		return err
 	}
 	defer func() {
 		_ = mediaCache.Close()
-		_ = database.Close()
 	}()
 
 	client := whatsmeow.NewClient(device, waLog.Noop)
@@ -243,9 +228,20 @@ func run(ctx context.Context) error {
 	pairPhoneNumber := ""
 
 	generatePairingCode := func(rawPhone string, showPushNotification bool, refresh bool) (string, error) {
-		phone, err := normalizePhoneNumber(rawPhone)
-		if err != nil {
-			return "", err
+		phone := ""
+		var err error
+		if strings.TrimSpace(rawPhone) == "" {
+			pairMu.Lock()
+			phone = pairPhoneNumber
+			pairMu.Unlock()
+			if phone == "" {
+				return "", errors.New("nenhum número foi informado para o pareamento")
+			}
+		} else {
+			phone, err = normalizePhoneNumber(rawPhone)
+			if err != nil {
+				return "", err
+			}
 		}
 
 		pairMu.Lock()
@@ -297,6 +293,10 @@ func run(ctx context.Context) error {
 			}
 			emitEvent("pairing_error", map[string]any{"error": message})
 		case *events.PairCodeRefresh:
+			if evt.ForceManualRefresh {
+				emitEvent("pairing_code_refresh_required", nil)
+				return
+			}
 			pairMu.Lock()
 			phone := pairPhoneNumber
 			pairMu.Unlock()
@@ -426,7 +426,14 @@ func handleCommand(
 ) (any, error) {
 	switch command.Action {
 	case "pair_phone":
-		code, err := generatePairingCode(command.PhoneNumber, true, false)
+		code, err := generatePairingCode(command.PhoneNumber, true, true)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"pairingCode": code}, nil
+
+	case "refresh_pairing_code":
+		code, err := generatePairingCode("", false, true)
 		if err != nil {
 			return nil, err
 		}
