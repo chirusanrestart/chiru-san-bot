@@ -1,0 +1,383 @@
+// Package mediacache stores reusable WhatsApp media upload metadata.
+// The cache contains decryption keys, so its file is written with mode 0600.
+package mediacache
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+)
+
+var (
+	ErrCacheMiss     = errors.New("video upload metadata not found or expired")
+	ErrSourceRequired = errors.New("video source bytes are required to upload or refresh this cache entry")
+)
+
+const (
+	cacheVersion  = 1
+	fallbackTTL   = 24 * time.Hour
+	expirySafety  = 5 * time.Minute
+)
+
+// Uploader is implemented by *whatsmeow.Client and makes upload behavior testable.
+type Uploader interface {
+	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+}
+
+// VideoOptions contains message-specific fields. Upload metadata itself is shared.
+type VideoOptions struct {
+	Mimetype      string
+	Caption       string
+	Seconds       uint32
+	Width         uint32
+	Height        uint32
+	GIFPlayback   bool
+	JPEGThumbnail []byte
+}
+
+type uploadRecord struct {
+	URL              string    `json:"url"`
+	DirectPath        string    `json:"directPath"`
+	MediaKey          []byte    `json:"mediaKey"`
+	FileEncSHA256     []byte    `json:"fileEncSHA256"`
+	FileSHA256        []byte    `json:"fileSHA256"`
+	FileLength        uint64    `json:"fileLength"`
+	StreamingSidecar  []byte    `json:"streamingSidecar"`
+	UploadedAt        time.Time `json:"uploadedAt"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+}
+
+type diskFile struct {
+	Version int                     `json:"version"`
+	Entries map[string]uploadRecord `json:"entries"`
+}
+
+// Cache persists upload metadata by SHA-256 of the original video bytes.
+type Cache struct {
+	path string
+
+	mu      sync.RWMutex
+	entries map[string]uploadRecord
+	now     func() time.Time
+
+	lockMu sync.Mutex
+	locks  map[string]*sync.Mutex
+}
+
+// Open loads the JSON cache. Missing files are treated as an empty cache.
+func Open(path string) (*Cache, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("cache path cannot be empty")
+	}
+
+	cache := &Cache{
+		path:    path,
+		entries: make(map[string]uploadRecord),
+		now:     time.Now,
+		locks:   make(map[string]*sync.Mutex),
+	}
+
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return cache, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read media cache: %w", err)
+	}
+
+	var stored diskFile
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return nil, fmt.Errorf("decode media cache: %w", err)
+	}
+	if stored.Version != cacheVersion {
+		return nil, fmt.Errorf("unsupported media cache version %d", stored.Version)
+	}
+	if stored.Entries != nil {
+		cache.entries = stored.Entries
+	}
+
+	// The JSON includes MediaKey, which is sufficient to decrypt cached media.
+	if err := os.Chmod(path, 0o600); err != nil {
+		return nil, fmt.Errorf("secure media cache permissions: %w", err)
+	}
+
+	return cache, nil
+}
+
+// Key returns the stable cache key for a video already held in memory.
+// Keep this key with the media reference so later recipients need no disk read.
+func Key(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func validateKey(key string) error {
+	decoded, err := hex.DecodeString(key)
+	if err != nil || len(decoded) != sha256.Size || strings.ToLower(key) != key {
+		return errors.New("cache key must be a lowercase SHA-256 hex digest")
+	}
+	return nil
+}
+
+func (c *Cache) lockFor(key string) *sync.Mutex {
+	c.lockMu.Lock()
+	defer c.lockMu.Unlock()
+	lock := c.locks[key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		c.locks[key] = lock
+	}
+	return lock
+}
+
+// GetVideoMessage reconstructs a fresh protobuf message without accessing the
+// original video file. Caption and other presentation fields are supplied per send.
+func (c *Cache) GetVideoMessage(key string, options VideoOptions) (*waE2E.VideoMessage, error) {
+	if err := validateKey(key); err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	record, ok := c.entries[key]
+	if !ok {
+		c.mu.Unlock()
+		return nil, ErrCacheMiss
+	}
+	if !record.ExpiresAt.After(c.now()) {
+		delete(c.entries, key)
+		err := c.saveLocked()
+		c.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrCacheMiss
+	}
+	c.mu.Unlock()
+
+	return buildVideoMessage(record, options), nil
+}
+
+// UploadVideo reuses cached metadata when available. Pass data=nil on cache hits.
+// On a miss or expiry, the original bytes are required to upload again.
+func (c *Cache) UploadVideo(
+	ctx context.Context,
+	uploader Uploader,
+	key string,
+	data []byte,
+	options VideoOptions,
+) (*waE2E.VideoMessage, error) {
+	if err := validateKey(key); err != nil {
+		return nil, err
+	}
+	if uploader == nil {
+		return nil, errors.New("uploader cannot be nil")
+	}
+
+	keyLock := c.lockFor(key)
+	keyLock.Lock()
+	defer keyLock.Unlock()
+
+	if message, err := c.GetVideoMessage(key, options); err == nil {
+		return message, nil
+	} else if !errors.Is(err, ErrCacheMiss) {
+		return nil, err
+	}
+
+	if len(data) == 0 {
+		return nil, ErrSourceRequired
+	}
+	if Key(data) != key {
+		return nil, errors.New("video bytes do not match the supplied SHA-256 cache key")
+	}
+
+	response, err := uploader.Upload(ctx, data, whatsmeow.MediaVideo)
+	if err != nil {
+		return nil, fmt.Errorf("upload video: %w", err)
+	}
+	if err := validateUploadResponse(response); err != nil {
+		return nil, err
+	}
+
+	now := c.now()
+	record := uploadRecord{
+		URL:             response.URL,
+		DirectPath:       response.DirectPath,
+		MediaKey:         cloneBytes(response.MediaKey),
+		FileEncSHA256:    cloneBytes(response.FileEncSHA256),
+		FileSHA256:       cloneBytes(response.FileSHA256),
+		FileLength:       response.FileLength,
+		StreamingSidecar: cloneBytes(response.StreamingSidecar),
+		UploadedAt:       now,
+		ExpiresAt:        uploadExpiry(response, now),
+	}
+	if !record.ExpiresAt.After(now) {
+		return nil, errors.New("WhatsApp returned an already-expired media URL")
+	}
+
+	c.mu.Lock()
+	c.entries[key] = record
+	err = c.saveLocked()
+	if err != nil {
+		delete(c.entries, key)
+	}
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	return buildVideoMessage(record, options), nil
+}
+
+// SendVideo uploads once, then sends the same encrypted media reference to any
+// number of recipients. After the first send, call with data=nil and the same key.
+func (c *Cache) SendVideo(
+	ctx context.Context,
+	client *whatsmeow.Client,
+	to types.JID,
+	key string,
+	data []byte,
+	options VideoOptions,
+) (whatsmeow.SendResponse, error) {
+	video, err := c.UploadVideo(ctx, client, key, data, options)
+	if err != nil {
+		return whatsmeow.SendResponse{}, err
+	}
+	return client.SendMessage(ctx, to, &waE2E.Message{VideoMessage: video})
+}
+
+func validateUploadResponse(response whatsmeow.UploadResponse) error {
+	switch {
+	case response.URL == "":
+		return errors.New("WhatsApp upload response has an empty URL")
+	case response.DirectPath == "":
+		return errors.New("WhatsApp upload response has an empty DirectPath")
+	case len(response.MediaKey) == 0:
+		return errors.New("WhatsApp upload response has an empty MediaKey")
+	case len(response.FileEncSHA256) == 0:
+		return errors.New("WhatsApp upload response has an empty FileEncSHA256")
+	case len(response.FileSHA256) == 0:
+		return errors.New("WhatsApp upload response has an empty FileSHA256")
+	case response.FileLength == 0:
+		return errors.New("WhatsApp upload response has an empty FileLength")
+	case len(response.StreamingSidecar) == 0:
+		return errors.New("WhatsApp video upload response has an empty StreamingSidecar")
+	default:
+		return nil
+	}
+}
+
+func buildVideoMessage(record uploadRecord, options VideoOptions) *waE2E.VideoMessage {
+	mimetype := options.Mimetype
+	if mimetype == "" {
+		mimetype = "video/mp4"
+	}
+
+	message := &waE2E.VideoMessage{
+		URL:             proto.String(record.URL),
+		DirectPath:       proto.String(record.DirectPath),
+		MediaKey:         cloneBytes(record.MediaKey),
+		FileEncSHA256:    cloneBytes(record.FileEncSHA256),
+		FileSHA256:       cloneBytes(record.FileSHA256),
+		FileLength:       proto.Uint64(record.FileLength),
+		StreamingSidecar: cloneBytes(record.StreamingSidecar),
+		Mimetype:         proto.String(mimetype),
+		GifPlayback:      proto.Bool(options.GIFPlayback),
+	}
+	if options.Caption != "" {
+		message.Caption = proto.String(options.Caption)
+	}
+	if options.Seconds > 0 {
+		message.Seconds = proto.Uint32(options.Seconds)
+	}
+	if options.Width > 0 {
+		message.Width = proto.Uint32(options.Width)
+	}
+	if options.Height > 0 {
+		message.Height = proto.Uint32(options.Height)
+	}
+	if len(options.JPEGThumbnail) > 0 {
+		message.JPEGThumbnail = cloneBytes(options.JPEGThumbnail)
+	}
+	return message
+}
+
+func uploadExpiry(response whatsmeow.UploadResponse, now time.Time) time.Time {
+	for _, raw := range []string{response.URL, response.DirectPath} {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		encoded := parsed.Query().Get("oe")
+		if encoded == "" {
+			continue
+		}
+		unix, err := strconv.ParseInt(encoded, 16, 64)
+		if err == nil {
+			return time.Unix(unix, 0).Add(-expirySafety)
+		}
+	}
+	// The server's URL did not expose a parseable expiry. Keep it briefly and
+	// force a refresh rather than assuming a signed media URL lasts forever.
+	return now.Add(fallbackTTL)
+}
+
+func (c *Cache) saveLocked() error {
+	dir := filepath.Dir(c.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create media cache directory: %w", err)
+	}
+
+	data, err := json.MarshalIndent(diskFile{Version: cacheVersion, Entries: c.entries}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode media cache: %w", err)
+	}
+
+	file, err := os.CreateTemp(dir, ".media-cache-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create media cache temp file: %w", err)
+	}
+	tempPath := file.Name()
+	defer os.Remove(tempPath)
+
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("secure media cache temp file: %w", err)
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("write media cache: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("sync media cache: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close media cache: %w", err)
+	}
+	if err := os.Rename(tempPath, c.path); err != nil {
+		return fmt.Errorf("replace media cache: %w", err)
+	}
+	return nil
+}
+
+func cloneBytes(data []byte) []byte {
+	if data == nil {
+		return nil
+	}
+	return append([]byte(nil), data...)
+}
