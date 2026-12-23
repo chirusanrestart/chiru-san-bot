@@ -137,7 +137,7 @@ Expected: PASS for both generated-key and caller-supplied-key paths.
 
 - [ ] **Step 1: Write failing tests for returned pack fields**
 
-Test that the helper fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus the thumbnail direct path, hashes, height/width, and image-data hash.
+Test empty ZIP input, empty thumbnail input, an empty sticker list, and the pack-size boundary before upload. Test that the helper fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus the thumbnail direct path, hashes, height/width, and image-data hash.
 
 - [ ] **Step 2: Write a test that proves shared-key use**
 
