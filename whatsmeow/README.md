@@ -55,9 +55,11 @@ the dedicated file-descriptor bridge.
 ### Current runtime scope
 
 The experimental Node compatibility socket currently supports text messages,
-media sends (images, videos, audio, documents and individual stickers), native
-installable sticker-pack messages (ZIP plus pack thumbnail), media downloads,
-message reactions and text edits through Whatsmeow. Native pack creation keeps
+raw protobuf messages, quoted text replies, text mentions, poll creation,
+online/offline presence, typing/recording indicators, group metadata lookup,
+joined-group listing, media sends (images, videos, audio, documents and
+individual stickers), native installable sticker-pack messages (ZIP plus pack
+thumbnail), media downloads, message reactions and text edits through Whatsmeow. Native pack creation keeps
 the existing Node ZIP/encryption pipeline and passes the encrypted files to
 the Go runtime, which uploads them through Whatsmeow's authenticated media
 transport before sending `StickerPackMessage`. The pack-thumbnail media route
@@ -71,8 +73,11 @@ Baileys remains the default engine unless `WHATSAPP_ENGINE=whatsmeow` is
 explicitly set. Keep the migration branch as a test environment; this is not
 yet full Baileys feature parity.
 
-**Still not supported:** group administration, quoted replies, mentions,
-deletions, privacy settings and the remaining Baileys-only socket methods.
+**Still not supported:** group administration changes (promote/remove/ban,
+subject and description updates), message deletion/revocation, privacy-setting
+updates and the remaining Baileys-only socket methods. Raw protobuf sending
+exposes additional message types when their payload is constructed with the
+exact Whatsmeow proto JSON field names.
 Native sticker-pack delivery has compile/unit-test coverage, but still needs
 a real linked-device test to verify installability and the displayed cover in
 WhatsApp. The individual-sticker fallback remains available for sockets that
