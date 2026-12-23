@@ -45,7 +45,19 @@ npm start
 
 O pareamento é feito pelo código exibido no terminal. Não inicie duas cópias usando o mesmo diretório de teste ao mesmo tempo.
 
-Se não houver uma execução bem-sucedida ou o artefato tiver expirado, aguarde o GitHub Actions concluir uma nova compilação Android e execute o instalador novamente. Se a pasta de teste já existir, o instalador não a sobrescreve; preserve ou renomeie a pasta manualmente antes de uma instalação limpa.
+## Atualizar a cópia de teste
+
+Para atualizar o código e o binário Go sem apagar o pareamento, as configurações ou os bancos SQLite:
+
+```bash
+bash install-whatsmeow-termux.sh --update
+```
+
+O modo de atualização confirma que a pasta pertence a este repositório, exige que os arquivos rastreados pelo Git estejam sem alterações locais e busca o commit exato da branch. Preserva o arquivo `.env`, os bancos em `data/` e arquivos locais não rastreados. Não executa `git clean`. Se encontrar alterações locais em arquivos rastreados ou commits locais divergentes, interrompe a atualização sem descartá-los.
+
+O instalador só aceita uma release cujo nome contém o mesmo SHA completo do código baixado e verifica o SHA-256 do binário antes de instalá-lo. A workflow Android publica uma release para cada commit enviado às branches de teste, mantendo código e executável sincronizados.
+
+Se a compilação do commit atual ainda não estiver publicada, aguarde o job `Publish public Termux test binaries` terminar e rode o instalador novamente.
 
 ## Observações
 
