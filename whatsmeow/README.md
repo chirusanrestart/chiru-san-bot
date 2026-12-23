@@ -82,14 +82,20 @@ When the signed CDN reference expires, the next upload requires the original
 processed bytes again. The expiry parser uses the signed URL's `oe` parameter
 when available and otherwise falls back to a conservative 24-hour lifetime.
 
-## Node-owned SQLite database
+## Dedicated Node-owned media-cache SQLite database
 
-The bot's existing `src/services/gachaDatabase.js` owns the database through
-Node's built-in `node:sqlite`. The compiled Go process does not open SQLite
-and has no SQLite driver or CGO dependency. Instead, it sends JSON-line
-requests over its standard streams, and the Node parent performs the
-`load`, `save` and `delete` operations through the existing synchronous
-database service and its transaction API.
+The compiled Go process does not open SQLite and has no SQLite driver or CGO
+dependency for cache persistence. It sends JSON-line requests over standard
+streams, and Node handles `load`, `save` and `delete` through the built-in
+`node:sqlite` module in `src/services/mediaCacheDatabase.js`.
+
+The dedicated file is `data/media-cache.sqlite`, configurable with
+`MEDIA_CACHE_DB_FILE`. It uses the `media_cache_records` table and is
+separate from both `data/gacha.sqlite` and `data/auth.sqlite`. On the first
+open after upgrading from the earlier shared-database version, the Node
+service copies the old `whatsmeow-media-cache:v1` rows out of `gacha.sqlite`
+in a transaction. It removes the old namespace only after the new database
+commit succeeds.
 
 Start the compiled Go process as a child of Node with stdin and stdout piped:
 
@@ -113,18 +119,12 @@ if err != nil {
 defer cache.Close()
 ```
 
-Go stdout is reserved for the bridge protocol, so write Go logs to stderr.
-The Node process resolves the database path exactly as it already does,
-including `GACHA_DB_FILE` and the default `data/gacha.sqlite`. Cache records
-are stored in the existing `gacha_records` table under the isolated
-`whatsmeow-media-cache:v1` namespace. Other gacha, ranking, relationship,
-authentication and bot-state namespaces are not modified.
-
+Go stdout is reserved for bridge messages, so write Go logs to stderr.
 The Go cache loads upload metadata into RAM once at startup and sends only
 incremental row changes to Node. Node remains the sole SQLite owner and
-continues to apply its existing WAL, busy-timeout, permission and
-read-only/fallback behavior. The JSON `mediacache.Open(path)` backend remains
-available for standalone use and tests.
+applies WAL, busy-timeout and file permissions. The JSON
+`mediacache.Open(path)` backend remains available for standalone use and
+tests.
 
 ## Security
 
