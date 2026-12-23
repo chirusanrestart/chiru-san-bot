@@ -9,6 +9,10 @@ on:
       - "src/services/whatsmeowSQLiteBridge.js"
       - "src/services/loteCollector.js"
       - "src/services/stickerTransport.js"
+      - "src/services/downloadContentCache.js"
+      - "src/services/downloader.js"
+      - "src/commands/member/mp4.js"
+      - "src/services/whatsmeowRuntime.js"
       - "src/services/gachaDatabase.js"
       - "src/services/authDatabase.js"
       - "src/services/mediaCacheDatabase.js"
@@ -33,6 +37,10 @@ on:
       - "src/services/whatsmeowSQLiteBridge.js"
       - "src/services/loteCollector.js"
       - "src/services/stickerTransport.js"
+      - "src/services/downloadContentCache.js"
+      - "src/services/downloader.js"
+      - "src/commands/member/mp4.js"
+      - "src/services/whatsmeowRuntime.js"
       - "src/services/gachaDatabase.js"
       - "src/services/authDatabase.js"
       - "src/services/mediaCacheDatabase.js"
@@ -92,9 +100,9 @@ jobs:
         working-directory: .
         run: npm run test:state
 
-      - name: Test Node-owned SQLite bridge with compiled Go process
+      - name: Test Node-owned SQLite bridge, media cache and sticker transport
         working-directory: .
-        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js
+        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/downloadContentCache.test.js
 
       - name: Test Go packages
         run: go test -race ./...
