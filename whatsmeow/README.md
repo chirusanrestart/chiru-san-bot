@@ -82,18 +82,48 @@ When the signed CDN reference expires, the next upload requires the original
 processed bytes again. The expiry parser uses the signed URL's `oe` parameter
 when available and otherwise falls back to a conservative 24-hour lifetime.
 
-The current persistent backend is a single JSON file. It is intentionally
-simple for this migration stage; the file is rewritten atomically on updates.
-The metadata is small compared with media blobs, but cache size and write cost
-should be measured on-device before raising retention to very large libraries.
+## Shared Node.js SQLite database
+
+For the bot deployment, use `mediacache.OpenSQLiteFromEnv()`. It follows the
+same `GACHA_DB_FILE` environment variable and default path as
+`src/services/gachaDatabase.js` (`data/gacha.sqlite`). Both runtimes use the
+existing `gacha_records` table. Go writes media rows under the isolated
+namespace `whatsmeow-media-cache:v1`; it does not overwrite gacha, ranking,
+relationship, auth or other Node namespaces.
+
+```go
+cache, err := mediacache.OpenSQLiteFromEnv()
+if err != nil {
+    return err
+}
+defer cache.Close()
+```
+
+The SQLite backend loads metadata into RAM at startup and writes only the
+changed cache row with an UPSERT or DELETE. It does not rewrite the whole
+database or a JSON file for each media upload. The existing JSON
+`mediacache.Open(path)` backend remains available for standalone tests and
+legacy use.
+
+Both processes must point to the exact same physical database file. SQLite
+WAL mode and a five-second busy timeout are configured on the Go connection
+to coordinate writes with Node's `node:sqlite` connection. The CI workflow
+creates a database using Node, writes a media row using Go, then reads it back
+using Node to verify interoperability.
+
+The cache keeps upload metadata in RAM for fast lookups; the SQLite database
+is the durable source across restarts. This is metadata only, not the original
+media bytes. A refresh after CDN expiry still requires the original processed
+bytes.
 
 ## Security
 
-The JSON contains MediaKey values, which are decryption keys. Keep the file
-outside version control and do not share it publicly. The file is written
-atomically with mode `0600`, and its parent directory is created with mode
-`0700`. Keep separate session scopes even when multiple WhatsApp accounts
-share the same cache file.
+Both backends contain MediaKey values, which are decryption keys. Keep the
+SQLite database or JSON file outside version control and do not share it
+publicly. The Go SQLite backend sets the database file to mode `0600`; the
+JSON backend writes atomically with mode `0600` and creates its parent
+directory with mode `0700`. Keep separate session scopes even when multiple
+WhatsApp accounts share the same database.
 
 ## Validation
 
