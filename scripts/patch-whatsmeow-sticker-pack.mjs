@@ -63,8 +63,10 @@ async function patchFile(fileName, patches) {
     }
 
     if (changed) {
-        await fs.writeFile(filePath, source, { encoding: "utf8", mode: 0o644 });
+        // Go's module cache marks extracted source files read-only.
+        // Make only the two patched files writable before replacing them.
         await fs.chmod(filePath, 0o644);
+        await fs.writeFile(filePath, source, { encoding: "utf8", mode: 0o644 });
     }
 
     return changed;
