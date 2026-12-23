@@ -1,6 +1,12 @@
 name: Whatsmeow media cache
 
 on:
+  push:
+    branches:
+      - migration/video-media-cache
+    paths:
+      - "whatsmeow/**"
+      - ".github/workflows/whatsmeow-media-cache.yml"
   pull_request:
     branches:
       - migration/whatsmeow
@@ -12,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: whatsmeow-media-cache-${{ github.event.pull_request.number }}
+  group: whatsmeow-media-cache-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
