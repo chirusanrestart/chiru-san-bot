@@ -82,52 +82,63 @@ When the signed CDN reference expires, the next upload requires the original
 processed bytes again. The expiry parser uses the signed URL's `oe` parameter
 when available and otherwise falls back to a conservative 24-hour lifetime.
 
-## Shared Node.js SQLite database
+## Node-owned SQLite database
 
-For the bot deployment, use `mediacache.OpenSQLiteFromEnv()`. It follows the
-same `GACHA_DB_FILE` environment variable and default path as
-`src/services/gachaDatabase.js` (`data/gacha.sqlite`). Both runtimes use the
-existing `gacha_records` table. Go writes media rows under the isolated
-namespace `whatsmeow-media-cache:v1`; it does not overwrite gacha, ranking,
-relationship, auth or other Node namespaces.
+The bot's existing `src/services/gachaDatabase.js` owns the database through
+Node's built-in `node:sqlite`. The compiled Go process does not open SQLite
+and has no SQLite driver or CGO dependency. Instead, it sends JSON-line
+requests over its standard streams, and the Node parent performs the
+`load`, `save` and `delete` operations through the existing synchronous
+database service and its transaction API.
+
+Start the compiled Go process as a child of Node with stdin and stdout piped:
+
+```js
+import { spawn } from "node:child_process";
+import { attachWhatsmeowSQLiteBridge } from "./services/whatsmeowSQLiteBridge.js";
+
+const child = spawn(binaryPath, [], {
+    stdio: ["pipe", "pipe", "inherit"]
+});
+attachWhatsmeowSQLiteBridge(child);
+```
+
+In the Go process, initialize the cache with:
 
 ```go
-cache, err := mediacache.OpenSQLiteFromEnv()
+cache, err := mediacache.OpenNodeSQLiteFromStdio()
 if err != nil {
     return err
 }
 defer cache.Close()
 ```
 
-The SQLite backend loads metadata into RAM at startup and writes only the
-changed cache row with an UPSERT or DELETE. It does not rewrite the whole
-database or a JSON file for each media upload. The existing JSON
-`mediacache.Open(path)` backend remains available for standalone tests and
-legacy use.
+Go stdout is reserved for the bridge protocol, so write Go logs to stderr.
+The Node process resolves the database path exactly as it already does,
+including `GACHA_DB_FILE` and the default `data/gacha.sqlite`. Cache records
+are stored in the existing `gacha_records` table under the isolated
+`whatsmeow-media-cache:v1` namespace. Other gacha, ranking, relationship,
+authentication and bot-state namespaces are not modified.
 
-Both processes must point to the exact same physical database file. SQLite
-WAL mode and a five-second busy timeout are configured on the Go connection
-to coordinate writes with Node's `node:sqlite` connection. The CI workflow
-creates a database using Node, writes a media row using Go, then reads it back
-using Node to verify interoperability.
-
-The cache keeps upload metadata in RAM for fast lookups; the SQLite database
-is the durable source across restarts. This is metadata only, not the original
-media bytes. A refresh after CDN expiry still requires the original processed
-bytes.
+The Go cache loads upload metadata into RAM once at startup and sends only
+incremental row changes to Node. Node remains the sole SQLite owner and
+continues to apply its existing WAL, busy-timeout, permission and
+read-only/fallback behavior. The JSON `mediacache.Open(path)` backend remains
+available for standalone use and tests.
 
 ## Security
 
-Both backends contain MediaKey values, which are decryption keys. Keep the
-SQLite database or JSON file outside version control and do not share it
-publicly. The Go SQLite backend sets the database file to mode `0600`; the
-JSON backend writes atomically with mode `0600` and creates its parent
-directory with mode `0700`. Keep separate session scopes even when multiple
-WhatsApp accounts share the same database.
+Cache records contain MediaKey values, which are decryption keys. Keep the
+bot database or JSON cache outside version control and do not share it
+publicly. The JSON backend writes atomically with mode `0600` and creates its
+parent directory with mode `0700`. Keep separate session scopes even when
+multiple WhatsApp accounts share the same database.
 
 ## Validation
 
-Unit tests use a fake uploader to verify media-type mapping, protobuf
-reconstruction, key isolation, and reuse without source bytes. A linked test
-device is still required to validate real WhatsApp CDN expiry behavior and
-successful delivery for every media kind.
+Go unit tests verify the JSON-line request/response protocol. The Node
+integration test starts the compiled Go test helper as a child process,
+executes the bridge through the existing `node:sqlite` database service, and
+checks that Node-created rows survive while Go-created media metadata is
+visible through Node. A linked test device is still required to validate real
+WhatsApp CDN expiry behavior and successful delivery for every media kind.
