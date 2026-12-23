@@ -52,13 +52,13 @@ jobs:
       - name: Install Android NDK
         run: sdkmanager --install "ndk;27.2.12479018"
 
-      - name: Check Go bridge source
+      - name: Check Go bridge entrypoint
         id: source
         shell: bash
         run: |
-          if [ ! -f whatsmeow/go.mod ]; then
+          if [ ! -f whatsmeow/main.go ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "Go bridge not created yet; workflow scaffold is ready."
+            echo "Go bridge entrypoint not created yet; Android build is intentionally skipped."
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
