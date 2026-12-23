@@ -108,7 +108,7 @@ jobs:
 
       - name: Upload Android binary
         if: steps.source.outputs.present == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: whatsmeow-${{ matrix.artifact }}
           path: whatsmeow/dist/whatsmeow-${{ matrix.artifact }}
@@ -142,7 +142,7 @@ jobs:
           go build -trimpath -ldflags="-s -w" -o dist/whatsmeow-linux-amd64 .
 
       - name: Upload Linux executable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: whatsmeow-linux-amd64
           path: whatsmeow/dist/whatsmeow-linux-amd64
