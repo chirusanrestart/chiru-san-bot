@@ -1,6 +1,7 @@
 import { downloadMedia } from "../utils/download.js";
 import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
 import { sendStickerPack } from "./stickerPack.js";
+import { sendStickerBatch } from "./stickerTransport.js";
 import { enqueuePack } from "./packQueue.js";
 
 const MAX_IMAGES = 100;
@@ -37,11 +38,11 @@ async function sendFullStickerPack(session) {
     if (!session.stickers.length) return;
     const stickers = session.stickers.splice(0, MAX_STICKERS_PER_PACK);
     const packNumber = ++session.sentPacks;
-    await sendStickerPack(session.sock, session.jid, stickers, {
+    await sendStickerBatch(session.sock, session.jid, stickers, {
         name: `Chiru-san-bot • ${session.requester}`,
         publisher: `Chiru-san-bot • ${session.requester}`,
         description: `🌸 Lote de imagens • ${session.requester} • pack ${packNumber}`
-    });
+    }, sendStickerPack);
     stickers.length = 0;
 }
 
