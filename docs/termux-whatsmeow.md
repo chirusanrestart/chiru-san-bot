@@ -4,20 +4,16 @@ O instalador prepara uma cópia isolada do bot em `~/chiru-whatsmeow-test`. Ele 
 
 ## Pré-requisitos
 
-No Termux, instale Git, GitHub CLI, curl e Node.js:
+No Termux, instale Git, curl, jq, unzip e Node.js:
 
 ```bash
 pkg update
-pkg install git gh curl nodejs-lts -y
+pkg install git curl jq unzip nodejs-lts -y
 ```
 
 O projeto exige Node.js 22.13 ou superior; Node.js 24 LTS é recomendado.
 
-Autentique o GitHub CLI uma vez:
-
-```bash
-gh auth login
-```
+**Não precisa instalar GitHub CLI, fazer login nem criar token.** O instalador consulta os endpoints públicos do GitHub e baixa o artefato público do Actions sem autenticação. A API pública tem limite de requisições; se ele for atingido, aguarde e tente novamente.
 
 ## Instalação
 
@@ -31,11 +27,12 @@ bash install-whatsmeow-termux.sh
 O instalador:
 
 1. Detecta a arquitetura do Termux (`aarch64` ou `arm`).
-2. Localiza a execução Android mais recente concluída com sucesso na branch `migration/video-media-cache`.
-3. Baixa o código-fonte no mesmo commit exato da compilação, evitando misturar código e binário de commits diferentes.
-4. Baixa o artefato Android correspondente pelo GitHub CLI e instala o executável em `whatsmeow/dist/whatsmeow`.
-5. Cria um `.env` separado, ativa `WHATSAPP_ENGINE=whatsmeow` e mantém os bancos em `data/`.
-6. Instala as dependências Node.js e executa as verificações de sintaxe e os testes de estado/SQLite.
+2. Consulta a execução Android mais recente concluída com sucesso na branch `migration/video-media-cache`, usando a API pública do GitHub.
+3. Localiza o artefato Android correspondente e verifica se ele ainda não expirou.
+4. Baixa o código-fonte no mesmo commit exato da compilação, evitando misturar código e binário de commits diferentes.
+5. Instala o executável em `whatsmeow/dist/whatsmeow`.
+6. Cria um `.env` separado, ativa `WHATSAPP_ENGINE=whatsmeow` e mantém os bancos em `data/`.
+7. Instala as dependências Node.js e executa as verificações de sintaxe e os testes de estado/SQLite.
 
 ## Iniciar
 
@@ -48,10 +45,11 @@ npm start
 
 O pareamento é feito pelo código exibido no terminal. Não inicie duas cópias usando o mesmo diretório de teste ao mesmo tempo.
 
-Se não houver uma execução bem-sucedida disponível, aguarde o GitHub Actions concluir e execute o instalador novamente. Se a pasta de teste já existir, o instalador não a sobrescreve; preserve ou renomeie a pasta manualmente antes de uma instalação limpa.
+Se não houver uma execução bem-sucedida ou o artefato tiver expirado, aguarde o GitHub Actions concluir uma nova compilação Android e execute o instalador novamente. Se a pasta de teste já existir, o instalador não a sobrescreve; preserve ou renomeie a pasta manualmente antes de uma instalação limpa.
 
 ## Observações
 
-- O instalador usa `gh run download`, portanto o GitHub CLI precisa estar autenticado.
+- O repositório e os artefatos precisam continuar públicos para que o download sem autenticação funcione.
+- A API pública do GitHub tem limite de requisições não autenticadas. Em caso de HTTP 403/429, aguarde antes de tentar novamente.
 - Os artefatos do Actions têm prazo de retenção. Um artefato expirado precisa ser compilado novamente.
 - O teste fica isolado da instalação original. A conexão real com o WhatsApp só é validada quando o bot é iniciado no dispositivo e o pareamento é concluído.
