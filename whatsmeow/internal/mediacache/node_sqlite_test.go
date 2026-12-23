@@ -2,6 +2,8 @@ package mediacache
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"testing"
@@ -23,53 +25,57 @@ type bridgeTestResponse struct {
 	Entries map[string]json.RawMessage `json:"entries,omitempty"`
 }
 
+type bridgeTestResult struct {
+	records map[string]json.RawMessage
+	err     error
+}
+
 func TestNodeSQLiteBridgeWireProtocol(t *testing.T) {
 	client, server := net.Pipe()
-	serverResult := make(chan map[string]json.RawMessage, 1)
-	serverError := make(chan error, 1)
+	serverDone := make(chan bridgeTestResult, 1)
 
 	go func() {
 		defer server.Close()
+		result := bridgeTestResult{records: make(map[string]json.RawMessage)}
+		defer func() { serverDone <- result }()
+
 		decoder := json.NewDecoder(server)
 		encoder := json.NewEncoder(server)
-		records := map[string]json.RawMessage{}
 		seed, _ := json.Marshal(uploadRecord{
 			URL:       "https://example.invalid/seeded",
 			MediaKey:  []byte("01234567890123456789012345678901"),
 			ExpiresAt: time.Now().Add(time.Hour),
 		})
-		records["seeded"] = seed
+		result.records["seeded"] = seed
 
 		for {
 			var request bridgeTestRequest
 			if err := decoder.Decode(&request); err != nil {
-				if err.Error() == "EOF" {
-					serverResult <- records
-					serverError <- nil
+				if errors.Is(err, io.EOF) {
 					return
 				}
-				serverError <- err
+				result.err = err
 				return
 			}
 			if request.Namespace != sqliteNamespace {
-				serverError <- errUnexpectedNamespace
+				result.err = errors.New("unexpected namespace")
 				return
 			}
 
 			response := bridgeTestResponse{ID: request.ID, OK: true}
 			switch request.Operation {
 			case "load":
-				response.Entries = records
+				response.Entries = result.records
 			case "save":
-				records[request.Key] = request.Record
+				result.records[request.Key] = request.Record
 			case "delete":
-				delete(records, request.Key)
+				delete(result.records, request.Key)
 			default:
 				response.OK = false
 				response.Error = "unsupported operation"
 			}
 			if err := encoder.Encode(response); err != nil {
-				serverError <- err
+				result.err = err
 				return
 			}
 		}
@@ -99,23 +105,17 @@ func TestNodeSQLiteBridgeWireProtocol(t *testing.T) {
 	}
 	_ = client.Close()
 
-	records := <-serverResult
-	if err := <-serverError; err != nil {
-		t.Fatal(err)
+	result := <-serverDone
+	if result.err != nil {
+		t.Fatal(result.err)
 	}
-	if _, ok := records["new-entry"]; !ok {
+	if _, ok := result.records["new-entry"]; !ok {
 		t.Fatal("save operation was not sent to the Node bridge")
 	}
-	if _, ok := records["seeded"]; ok {
+	if _, ok := result.records["seeded"]; ok {
 		t.Fatal("delete operation was not sent to the Node bridge")
 	}
 }
-
-var errUnexpectedNamespace = &testError{"unexpected namespace"}
-
-type testError struct{ message string }
-
-func (e *testError) Error() string { return e.message }
 
 // TestNodeSQLiteBridgeHelper is invoked by the Node integration test as a child
 // process. Its stdout is reserved for bridge messages, so success exits without
