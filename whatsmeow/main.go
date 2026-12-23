@@ -547,9 +547,47 @@ func decodeDownloadableMessage(kind string, raw json.RawMessage) (whatsmeow.Down
 			return nil, fmt.Errorf("decode sticker message: %w", err)
 		}
 		return &message, nil
+	case "sticker_pack":
+		var message waE2E.StickerPackMessage
+		if err := protojson.Unmarshal(raw, &message); err != nil {
+			return nil, fmt.Errorf("decode sticker pack message: %w", err)
+		}
+		return &message, nil
 	default:
 		return nil, fmt.Errorf("tipo de mídia recebida não suportado: %q", kind)
 	}
+}
+
+func createTemporaryMediaDownload(data []byte) (map[string]any, error) {
+	if len(data) == 0 {
+		return nil, errors.New("WhatsApp retornou uma mídia vazia")
+	}
+
+	file, err := os.CreateTemp("", "whatsmeow-download-*")
+	if err != nil {
+		return nil, fmt.Errorf("create temporary media download: %w", err)
+	}
+	mediaPath := file.Name()
+	removeTemporaryFile := true
+	defer func() {
+		if removeTemporaryFile {
+			_ = os.Remove(mediaPath)
+		}
+	}()
+
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("write temporary media download: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("sync temporary media download: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, fmt.Errorf("close temporary media download: %w", err)
+	}
+	removeTemporaryFile = false
+	return map[string]any{"mediaPath": mediaPath}, nil
 }
 
 func handleCommand(
@@ -899,34 +937,24 @@ func handleCommand(
 		if err != nil {
 			return nil, fmt.Errorf("download WhatsApp %s: %w", command.MediaKind, err)
 		}
-		if len(data) == 0 {
-			return nil, errors.New("WhatsApp retornou uma mídia vazia")
-		}
+		return createTemporaryMediaDownload(data)
 
-		file, err := os.CreateTemp("", "whatsmeow-download-*")
+	case "download_sticker_pack_thumbnail":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if len(command.MediaMessage) == 0 || string(command.MediaMessage) == "null" {
+			return nil, errors.New("mensagem de pacote de figurinhas ausente")
+		}
+		var message waE2E.StickerPackMessage
+		if err := protojson.Unmarshal(command.MediaMessage, &message); err != nil {
+			return nil, fmt.Errorf("decode sticker pack thumbnail message: %w", err)
+		}
+		data, err := client.DownloadThumbnail(ctx, &message)
 		if err != nil {
-			return nil, fmt.Errorf("create temporary media download: %w", err)
+			return nil, fmt.Errorf("download WhatsApp sticker pack thumbnail: %w", err)
 		}
-		mediaPath := file.Name()
-		removeTemporaryFile := true
-		defer func() {
-			if removeTemporaryFile {
-				_ = os.Remove(mediaPath)
-			}
-		}()
-		if _, err := file.Write(data); err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("write temporary media download: %w", err)
-		}
-		if err := file.Sync(); err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("sync temporary media download: %w", err)
-		}
-		if err := file.Close(); err != nil {
-			return nil, fmt.Errorf("close temporary media download: %w", err)
-		}
-		removeTemporaryFile = false
-		return map[string]any{"mediaPath": mediaPath}, nil
+		return createTemporaryMediaDownload(data)
 
 	default:
 		return nil, fmt.Errorf("ação Whatsmeow não suportada: %q", command.Action)
