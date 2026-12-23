@@ -107,7 +107,7 @@ Expected: PASS.
 **Interfaces:**
 - Bridge request: `send_reaction` with `chatJid`, `senderJid`, `targetMessageId`, and `text`.
 - Node method: `sendReaction(chatJid, senderJid, targetMessageId, text)`.
-- Node event normalizer: `normalizeWhatsmeowReaction(event)`, returning the stable fields defined by `ReactionEvent` or `null` for unrelated events.
+- Node event normalizer: `normalizeWhatsmeowReaction(event)`, returning `eventId`, `chatJid`, `senderJid`, `targetMessageId`, `text`, `timestamp`, and `fromMe`, or `null` for unrelated events.
 
 - [ ] **Step 1: Write failing bridge contract tests**
 
