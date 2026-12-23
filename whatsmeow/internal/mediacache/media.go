@@ -170,9 +170,8 @@ func (c *Cache) UploadMedia(
 		return nil, err
 	}
 
-	keyLock := c.lockFor(entryID)
-	keyLock.Lock()
-	defer keyLock.Unlock()
+	unlock := c.lockFor(entryID)
+	defer unlock()
 
 	if message, err := c.GetMediaMessage(sessionScope, kind, key, options); err == nil {
 		return message, nil
