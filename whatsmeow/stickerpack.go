@@ -1,12 +1,18 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/jpeg"
+	"io"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -22,29 +28,13 @@ const (
 	maxStickerPackThumbBytes  = 8 << 20
 	maxStickerPackMetadata    = 1 << 20
 	maxStickerPackItems       = 60
+	maxStickerPackEntryBytes  = 1 << 20
 )
 
 type stickerPackUploadRequest struct {
-	PackPath                  string          `json:"packPath"`
-	PackFileEncSHA256          string          `json:"packFileEncSHA256"`
-	PackFileSHA256             string          `json:"packFileSHA256"`
-	PackMediaKey               string          `json:"packMediaKey"`
-	PackFileLength             uint64          `json:"packFileLength"`
-	ThumbnailPath              string          `json:"thumbnailPath"`
-	ThumbnailFileEncSHA256     string          `json:"thumbnailFileEncSHA256"`
-	ThumbnailFileSHA256        string          `json:"thumbnailFileSHA256"`
-	Metadata                   json.RawMessage `json:"metadata"`
-}
-
-func decodeStickerPackHash(value, name string) ([]byte, error) {
-	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
-	if err != nil {
-		return nil, fmt.Errorf("%s inválido: %w", name, err)
-	}
-	if len(decoded) != 32 {
-		return nil, fmt.Errorf("%s precisa ter exatamente 32 bytes", name)
-	}
-	return decoded, nil
+	PackPath      string          `json:"packPath"`
+	ThumbnailPath string          `json:"thumbnailPath"`
+	Metadata      json.RawMessage `json:"metadata"`
 }
 
 func decodeStickerPackMetadata(raw json.RawMessage) (*waE2E.StickerPackMessage, error) {
@@ -73,54 +63,109 @@ func decodeStickerPackMetadata(raw json.RawMessage) (*waE2E.StickerPackMessage, 
 		if sticker.GetMimetype() != "image/webp" && sticker.GetMimetype() != "application/wasm" {
 			return nil, fmt.Errorf("tipo de mídia não suportado na figurinha %d: %q", index+1, sticker.GetMimetype())
 		}
+		if path.Base(sticker.GetFileName()) != sticker.GetFileName() {
+			return nil, fmt.Errorf("nome de arquivo inválido na figurinha %d", index+1)
+		}
+	}
+	if path.Base(pack.GetTrayIconFileName()) != pack.GetTrayIconFileName() {
+		return nil, errors.New("nome de arquivo inválido para o ícone do pacote")
 	}
 	return &pack, nil
 }
 
-func uploadStickerPackFile(
-	ctx context.Context,
-	client *whatsmeow.Client,
-	filePath string,
-	encryptedHash []byte,
-	mediaType whatsmeow.MediaType,
-	maxBytes int64,
-	label string,
-) (string, error) {
-	if strings.TrimSpace(filePath) == "" {
-		return "", fmt.Errorf("caminho de %s ausente", label)
+func validateStickerPackArchive(filePath string, pack *waE2E.StickerPackMessage) error {
+	reader, err := zip.OpenReader(filePath)
+	if err != nil {
+		return fmt.Errorf("abrir ZIP do pacote: %w", err)
+	}
+	defer reader.Close()
+
+	expected := make(map[string]struct{}, len(pack.GetStickers())+1)
+	expected[pack.GetTrayIconFileName()] = struct{}{}
+	for _, sticker := range pack.GetStickers() {
+		expected[sticker.GetFileName()] = struct{}{}
 	}
 
+	found := make(map[string]struct{}, len(reader.File))
+	for _, entry := range reader.File {
+		if entry.FileInfo().IsDir() || path.Base(entry.Name) != entry.Name || entry.Name == "" {
+			return fmt.Errorf("entrada inválida no ZIP do pacote: %q", entry.Name)
+		}
+		if entry.UncompressedSize64 == 0 || entry.UncompressedSize64 > maxStickerPackEntryBytes {
+			return fmt.Errorf("entrada %q excede o limite de tamanho permitido", entry.Name)
+		}
+		if _, exists := expected[entry.Name]; !exists {
+			return fmt.Errorf("entrada não declarada nos metadados do pacote: %q", entry.Name)
+		}
+		if _, duplicate := found[entry.Name]; duplicate {
+			return fmt.Errorf("entrada duplicada no ZIP do pacote: %q", entry.Name)
+		}
+		found[entry.Name] = struct{}{}
+	}
+	if len(found) != len(expected) {
+		for name := range expected {
+			if _, ok := found[name]; !ok {
+				return fmt.Errorf("arquivo declarado não encontrado no ZIP do pacote: %q", name)
+			}
+		}
+	}
+	return nil
+}
+
+func readStickerPackZIP(filePath string) (*os.File, error) {
+	if strings.TrimSpace(filePath) == "" {
+		return nil, errors.New("caminho do ZIP do pacote ausente")
+	}
 	file, err := os.Open(filePath)
 	if err != nil {
-		return "", fmt.Errorf("abrir %s: %w", label, err)
+		return nil, fmt.Errorf("abrir ZIP do pacote: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("inspecionar ZIP do pacote: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxStickerPackUploadBytes {
+		file.Close()
+		return nil, fmt.Errorf("ZIP do pacote precisa ser um arquivo regular entre 1 byte e %d bytes", maxStickerPackUploadBytes)
+	}
+	return file, nil
+}
+
+func readStickerPackThumbnail(filePath string) ([]byte, uint32, uint32, error) {
+	if strings.TrimSpace(filePath) == "" {
+		return nil, 0, 0, errors.New("caminho da miniatura do pacote ausente")
+	}
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("abrir miniatura do pacote: %w", err)
 	}
 	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil {
-		return "", fmt.Errorf("inspecionar %s: %w", label, err)
+		return nil, 0, 0, fmt.Errorf("inspecionar miniatura do pacote: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxBytes {
-		return "", fmt.Errorf("%s precisa ser um arquivo regular entre 1 byte e %d bytes", label, maxBytes)
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxStickerPackThumbBytes {
+		return nil, 0, 0, fmt.Errorf("miniatura precisa ser um JPEG regular entre 1 byte e %d bytes", maxStickerPackThumbBytes)
 	}
 
-	response := whatsmeow.UploadResponse{}
-	err = client.DangerousInternals().RawUpload(
-		ctx,
-		file,
-		uint64(info.Size()),
-		encryptedHash,
-		mediaType,
-		false,
-		&response,
-	)
+	data, err := io.ReadAll(io.LimitReader(file, maxStickerPackThumbBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("upload de %s ao WhatsApp: %w", label, err)
+		return nil, 0, 0, fmt.Errorf("ler miniatura do pacote: %w", err)
 	}
-	if strings.TrimSpace(response.DirectPath) == "" {
-		return "", fmt.Errorf("WhatsApp não retornou o caminho remoto de %s", label)
+	if len(data) == 0 || len(data) > maxStickerPackThumbBytes {
+		return nil, 0, 0, errors.New("miniatura vazia ou acima do limite permitido")
 	}
-	return response.DirectPath, nil
+
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("miniatura do pacote não é um JPEG válido: %w", err)
+	}
+	if config.Width != 252 || config.Height != 252 {
+		return nil, 0, 0, fmt.Errorf("miniatura do pacote precisa ter 252x252 pixels; recebida %dx%d", config.Width, config.Height)
+	}
+	return data, uint32(config.Width), uint32(config.Height), nil
 }
 
 func sendStickerPack(
@@ -140,64 +185,58 @@ func sendStickerPack(
 	if err := json.Unmarshal(raw, &request); err != nil {
 		return whatsmeow.SendResponse{}, fmt.Errorf("decode sticker-pack upload request: %w", err)
 	}
-	if request.PackFileLength == 0 || request.PackFileLength > maxStickerPackUploadBytes {
-		return whatsmeow.SendResponse{}, errors.New("tamanho original do ZIP do pacote inválido")
-	}
-
-	packFileEncSHA256, err := decodeStickerPackHash(request.PackFileEncSHA256, "hash criptográfico do ZIP")
-	if err != nil {
-		return whatsmeow.SendResponse{}, err
-	}
-	packFileSHA256, err := decodeStickerPackHash(request.PackFileSHA256, "hash original do ZIP")
-	if err != nil {
-		return whatsmeow.SendResponse{}, err
-	}
-	packMediaKey, err := decodeStickerPackHash(request.PackMediaKey, "chave de mídia do pacote")
-	if err != nil {
-		return whatsmeow.SendResponse{}, err
-	}
-	thumbnailFileEncSHA256, err := decodeStickerPackHash(request.ThumbnailFileEncSHA256, "hash criptográfico da miniatura")
-	if err != nil {
-		return whatsmeow.SendResponse{}, err
-	}
-	thumbnailFileSHA256, err := decodeStickerPackHash(request.ThumbnailFileSHA256, "hash original da miniatura")
-	if err != nil {
-		return whatsmeow.SendResponse{}, err
-	}
 
 	packMessage, err := decodeStickerPackMetadata(request.Metadata)
 	if err != nil {
 		return whatsmeow.SendResponse{}, err
 	}
+	if err := validateStickerPackArchive(request.PackPath, packMessage); err != nil {
+		return whatsmeow.SendResponse{}, err
+	}
 
-	packDirectPath, err := uploadStickerPackFile(
-		ctx, client, request.PackPath, packFileEncSHA256,
-		whatsmeow.MediaStickerPack, maxStickerPackUploadBytes, "ZIP do pacote",
-	)
+	zipFile, err := readStickerPackZIP(request.PackPath)
+	if err != nil {
+		return whatsmeow.SendResponse{}, err
+	}
+	defer zipFile.Close()
+
+	thumbnailData, thumbnailWidth, thumbnailHeight, err := readStickerPackThumbnail(request.ThumbnailPath)
 	if err != nil {
 		return whatsmeow.SendResponse{}, err
 	}
 
-	thumbnailDirectPath, err := uploadStickerPackFile(
-		ctx, client, request.ThumbnailPath, thumbnailFileEncSHA256,
-		whatsmeow.MediaStickerPackThumbnail, maxStickerPackThumbBytes, "miniatura do pacote",
-	)
+	// UploadReader streams and encrypts the ZIP in Go, generating the master
+	// MediaKey used by the pack protobuf and the thumbnail upload below.
+	packUpload, err := client.UploadReader(ctx, zipFile, nil, whatsmeow.MediaStickerPack)
 	if err != nil {
-		return whatsmeow.SendResponse{}, err
+		return whatsmeow.SendResponse{}, fmt.Errorf("upload do ZIP do sticker pack: %w", err)
 	}
 
-	packMessage.FileLength = proto.Uint64(request.PackFileLength)
-	packMessage.FileSHA256 = packFileSHA256
-	packMessage.FileEncSHA256 = packFileEncSHA256
-	packMessage.MediaKey = packMediaKey
-	packMessage.DirectPath = proto.String(packDirectPath)
+	// The thumbnail must use the exact same 32-byte MediaKey as the ZIP.
+	thumbnailUpload, err := client.UploadWithKey(
+		ctx,
+		thumbnailData,
+		whatsmeow.MediaStickerPackThumbnail,
+		packUpload.MediaKey,
+	)
+	if err != nil {
+		return whatsmeow.SendResponse{}, fmt.Errorf("upload da miniatura do sticker pack: %w", err)
+	}
+
+	thumbnailHash := sha256.Sum256(thumbnailData)
+	packMessage.FileLength = proto.Uint64(packUpload.FileLength)
+	packMessage.FileSHA256 = packUpload.FileSHA256
+	packMessage.FileEncSHA256 = packUpload.FileEncSHA256
+	packMessage.MediaKey = packUpload.MediaKey
 	packMessage.MediaKeyTimestamp = proto.Int64(time.Now().Unix())
-	packMessage.StickerPackSize = proto.Uint64(request.PackFileLength)
-	packMessage.ThumbnailDirectPath = proto.String(thumbnailDirectPath)
-	packMessage.ThumbnailSHA256 = thumbnailFileSHA256
-	packMessage.ThumbnailEncSHA256 = thumbnailFileEncSHA256
-	packMessage.ThumbnailHeight = proto.Uint32(252)
-	packMessage.ThumbnailWidth = proto.Uint32(252)
+	packMessage.DirectPath = proto.String(packUpload.DirectPath)
+	packMessage.StickerPackSize = proto.Uint64(packUpload.FileLength)
+	packMessage.ThumbnailDirectPath = proto.String(thumbnailUpload.DirectPath)
+	packMessage.ThumbnailSHA256 = thumbnailUpload.FileSHA256
+	packMessage.ThumbnailEncSHA256 = thumbnailUpload.FileEncSHA256
+	packMessage.ThumbnailHeight = proto.Uint32(thumbnailHeight)
+	packMessage.ThumbnailWidth = proto.Uint32(thumbnailWidth)
+	packMessage.ImageDataHash = proto.String(base64.StdEncoding.EncodeToString(thumbnailHash[:]))
 
 	response, err := client.SendMessage(ctx, to, &waE2E.Message{
 		StickerPackMessage: packMessage,
