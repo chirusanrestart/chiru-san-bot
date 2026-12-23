@@ -9,6 +9,7 @@ on:
       - ".github/workflows/go-android.yml"
       - "docs/termux-whatsmeow.md"
       - "scripts/install-whatsmeow-termux.sh"
+      - "scripts/patch-whatsmeow-sticker-pack.mjs"
   workflow_dispatch:
   push:
     branches:
@@ -19,6 +20,7 @@ on:
       - ".github/workflows/go-android.yml"
       - "docs/termux-whatsmeow.md"
       - "scripts/install-whatsmeow-termux.sh"
+      - "scripts/patch-whatsmeow-sticker-pack.mjs"
 
 permissions:
   contents: read
@@ -63,6 +65,10 @@ jobs:
       - name: Resolve Go dependencies
         working-directory: whatsmeow
         run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        working-directory: whatsmeow
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -139,6 +145,10 @@ jobs:
       - name: Resolve Go dependencies
         working-directory: whatsmeow
         run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        working-directory: whatsmeow
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
 
       - name: Build Linux executable
         working-directory: whatsmeow
