@@ -14,6 +14,10 @@ on:
       - "scripts/reset-baileys-auth.js"
       - "tests/baileysAuthStore.test.js"
       - "tests/whatsmeowSQLiteBridge.test.js"
+      - "tests/**"
+      - "src/app.js"
+      - "scripts/check-syntax.mjs"
+      - "package.json"
       - "package-lock.json"
       - ".env.example"
       - ".gitignore"
@@ -74,9 +78,17 @@ jobs:
       - name: Resolve Go dependencies
         run: go mod tidy
 
+      - name: Check JavaScript syntax
+        working-directory: .
+        run: npm run check:syntax
+
+      - name: Test Node state and SQLite services
+        working-directory: .
+        run: npm run test:state
+
       - name: Test Node-owned SQLite bridge with compiled Go process
         working-directory: .
-        run: node --test tests/baileysAuthStore.test.js tests/whatsmeowSQLiteBridge.test.js
+        run: node --test tests/whatsmeowSQLiteBridge.test.js
 
       - name: Test Go packages
         run: go test -race ./...
