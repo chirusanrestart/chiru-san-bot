@@ -72,8 +72,10 @@ RUN_ID="$(
     --jq "map(select(.headSha == \"$COMMIT\")) | .[0].databaseId // empty"
 )"
 
-[ -n "$RUN_ID" ] ||
-  fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW para o commit $COMMIT. O código foi mantido em $TARGET; tente novamente quando o GitHub Actions terminar."
+if [ -z "$RUN_ID" ]; then
+  rm -rf "$TARGET"
+  fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW para o commit $COMMIT. A pasta temporária foi removida; tente novamente quando o GitHub Actions terminar."
+fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
