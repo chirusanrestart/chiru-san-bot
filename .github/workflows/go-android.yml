@@ -167,6 +167,9 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Generate binary checksums
+        run: sha256sum release-assets/whatsmeow-android-* > release-assets/SHA256SUMS
+
       - name: Publish unauthenticated download release
         uses: softprops/action-gh-release@v2
         with:
