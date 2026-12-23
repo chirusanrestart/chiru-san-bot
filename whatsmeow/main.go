@@ -50,7 +50,8 @@ type runtimeCommand struct {
 	MediaPath          string          `json:"mediaPath,omitempty"`
 	MediaKind    string          `json:"mediaKind,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
-	MediaMessage json.RawMessage `json:"mediaMessage,omitempty"`
+	MediaMessage   json.RawMessage `json:"mediaMessage,omitempty"`
+	StickerPack    json.RawMessage `json:"stickerPack,omitempty"`
 }
 
 type commandResult struct {
@@ -580,6 +581,23 @@ func handleCommand(
 		response, err := client.SendMessage(ctx, to, reaction)
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp reaction: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_sticker_pack":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %w", err)
+		}
+		if to.IsEmpty() {
+			return nil, errors.New("destinatário WhatsApp vazio")
+		}
+		response, err := sendStickerPack(ctx, client, to, command.StickerPack)
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp sticker pack: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
 
