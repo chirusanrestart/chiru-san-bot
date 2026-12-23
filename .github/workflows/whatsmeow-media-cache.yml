@@ -1,0 +1,39 @@
+name: Whatsmeow media cache
+
+on:
+  pull_request:
+    branches:
+      - migration/whatsmeow
+    paths:
+      - "whatsmeow/**"
+      - ".github/workflows/whatsmeow-media-cache.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whatsmeow-media-cache-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: whatsmeow
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: whatsmeow/go.mod
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build
+        run: go build ./...
