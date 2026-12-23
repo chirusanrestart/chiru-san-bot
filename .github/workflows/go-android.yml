@@ -7,6 +7,7 @@ on:
     paths:
       - "whatsmeow/**"
       - ".github/workflows/go-android.yml"
+      - "docs/termux-whatsmeow.md"
   workflow_dispatch:
   push:
     branches:
@@ -15,6 +16,7 @@ on:
     paths:
       - "whatsmeow/**"
       - ".github/workflows/go-android.yml"
+      - "docs/termux-whatsmeow.md"
 
 permissions:
   contents: read
