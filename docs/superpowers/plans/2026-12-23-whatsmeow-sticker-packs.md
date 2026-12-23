@@ -131,8 +131,9 @@ Expected: PASS for both generated-key and caller-supplied-key paths.
 - Reuse: `whatsmeow/upload.go`, `whatsmeow/send.go`, and generated `waE2E.StickerPackMessage`.
 
 **Interfaces:**
-- Add `type StickerPackUpload struct` containing the pack ZIP reader, thumbnail reader, and a caller-supplied `*waE2E.StickerPackMessage` with sticker/name/publisher metadata already populated.
-- Add `func (cli *Client) UploadStickerPack(ctx context.Context, req StickerPackUpload) (*waE2E.StickerPackMessage, error)`.
+- Add `type StickerMetadata struct` with `FileName string`, `IsAnimated bool`, `Emojis []string`, `AccessibilityLabel string`, `IsLottie bool`, and `Mimetype string`.
+- Add `type StickerPackUpload struct` with `PackID string`, `ZIP io.Reader`, `Thumbnail io.Reader`, `Name string`, `Publisher string`, `Description string`, `Stickers []StickerMetadata`, and `TrayIconFileName string`.
+- Add `func (cli *Client) UploadStickerPack(ctx context.Context, req StickerPackUpload) (*waE2E.StickerPackMessage, error)`. It constructs the protobuf in Go; Node sends plain metadata only.
 - Add `func (cli *Client) SendStickerPack(ctx context.Context, to types.JID, pack *waE2E.StickerPackMessage) (SendResponse, error)`.
 
 - [ ] **Step 1: Write failing tests for returned pack fields**
