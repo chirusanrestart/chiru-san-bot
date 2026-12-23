@@ -37,6 +37,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 import CommandHandler from "./handlers/CommandHandler.js";
+import { hasInteractiveResponse } from "./services/interactiveResponse.js";
 import { recordGroupMessage } from "./services/groupRanking.js";
 import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
@@ -425,6 +426,7 @@ function drainAutoStickerJobs() {
 function isRelevantMessage(msg) {
     const message = msg.message;
     if (!message) return false;
+    if (hasInteractiveResponse(message)) return true;
 
     const text =
         message.conversation ||
@@ -775,6 +777,25 @@ async function startWhatsmeowBotInternal() {
             return runtime.sendStickerPackPayload(jid, stickerPack);
         },
 
+        async sendAudioSticker(jid, sticker, audio) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            const preparedSticker = await prepareWhatsmeowMediaFile(sticker);
+            let preparedAudio = null;
+            try {
+                preparedAudio = await prepareWhatsmeowMediaFile(audio);
+                return await runtime.sendAudioSticker(
+                    jid,
+                    preparedSticker.mediaPath,
+                    preparedAudio.mediaPath
+                );
+            } finally {
+                await preparedAudio?.cleanup().catch(() => {});
+                await preparedSticker.cleanup().catch(() => {});
+            }
+        },
+
         async sendMessage(jid, content) {
             if (!content || typeof content !== "object") {
                 throw new TypeError("Conteúdo de mensagem Whatsmeow inválido.");
@@ -952,7 +973,8 @@ async function startWhatsmeowBotInternal() {
                 "";
             const hasMedia = Object.keys(WHATSMEOW_DOWNLOAD_FIELDS)
                 .some(field => Boolean(msg.message?.[field]));
-            if ((!text || !text.trim()) && !hasMedia) return;
+            const hasInteraction = hasInteractiveResponse(msg.message);
+            if ((!text || !text.trim()) && !hasMedia && !hasInteraction) return;
 
             rememberMessage(msg);
             performanceMonitor.measure("ranking", () => recordGroupMessage(msg)).catch(error => {
