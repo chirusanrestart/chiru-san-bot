@@ -45,11 +45,12 @@ international phone number. Keep it private and leave it blank when the
 terminal prompt is preferred. The pairing code is temporary, so enter it
 promptly.
 
-The linked-device session is stored by Whatsmeow's SQL store in
-`AUTH_DB_FILE` (default `data/auth.sqlite`). It uses Whatsmeow's own tables
-in that database; the Node-managed Baileys records remain in their separate
-table. The media cache continues to use the Node-owned
-`MEDIA_CACHE_DB_FILE` over the dedicated file-descriptor bridge.
+The linked-device session is stored by Whatsmeow's Go SQL store in
+`WHATSMEOW_DB_FILE` (default `data/whatsmeow.sqlite`). It is a separate
+SQLite file from Baileys' `AUTH_DB_FILE` (default `data/auth.sqlite`); the
+Go runtime rejects configurations that point both variables at the same file.
+The media cache continues to use the Node-owned `MEDIA_CACHE_DB_FILE` over
+the dedicated file-descriptor bridge.
 
 ### Current runtime scope
 

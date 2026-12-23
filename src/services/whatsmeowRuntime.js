@@ -20,6 +20,7 @@ export async function startWhatsmeowRuntime({
         env: {
             ...process.env,
             AUTH_DB_FILE: process.env.AUTH_DB_FILE || "data/auth.sqlite",
+            WHATSMEOW_DB_FILE: process.env.WHATSMEOW_DB_FILE || "data/whatsmeow.sqlite",
             MEDIA_CACHE_DB_FILE: process.env.MEDIA_CACHE_DB_FILE || "data/media-cache.sqlite"
         },
         stdio: ["pipe", "pipe", "inherit", "pipe", "pipe"]

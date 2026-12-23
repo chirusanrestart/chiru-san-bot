@@ -45,6 +45,15 @@ npm start
 
 O pareamento é feito pelo código exibido no terminal. Não inicie duas cópias usando o mesmo diretório de teste ao mesmo tempo.
 
+## Bancos de sessão separados
+
+A autenticação do Baileys permanece em `data/auth.sqlite`. A sessão vinculada
+do Whatsmeow usa exclusivamente `data/whatsmeow.sqlite`, configurável por
+`WHATSMEOW_DB_FILE`. O instalador configura esse caminho sem alterar o banco
+do Baileys. Esta separação não copia nem apaga dados de `auth.sqlite`; se uma
+versão experimental anterior tiver gravado uma sessão Whatsmeow nesse arquivo,
+ela não será migrada automaticamente.
+
 ## Atualizar a cópia de teste
 
 Para atualizar o código e o binário Go sem apagar o pareamento, as configurações ou os bancos SQLite:

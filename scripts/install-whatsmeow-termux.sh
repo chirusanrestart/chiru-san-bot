@@ -239,6 +239,7 @@ set_env "WHATSAPP_ENGINE" "whatsmeow"
 set_env "WHATSAPP_GO_BINARY" "whatsmeow/dist/whatsmeow"
 set_env "GACHA_DB_FILE" "data/gacha.sqlite"
 set_env "AUTH_DB_FILE" "data/auth.sqlite"
+set_env "WHATSMEOW_DB_FILE" "data/whatsmeow.sqlite"
 set_env "MEDIA_CACHE_DB_FILE" "data/media-cache.sqlite"
 
 cd "$TARGET"

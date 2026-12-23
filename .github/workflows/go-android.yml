@@ -147,6 +147,10 @@ jobs:
         working-directory: whatsmeow
         run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
 
+      - name: Test Go packages
+        working-directory: whatsmeow
+        run: go test ./...
+
       - name: Build Linux executable
         working-directory: whatsmeow
         env:

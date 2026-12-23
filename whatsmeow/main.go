@@ -99,17 +99,34 @@ func sqliteDSN(databasePath string) string {
 	}).String()
 }
 
-func resolveAuthDatabasePath() (string, error) {
-	configured := strings.TrimSpace(os.Getenv("AUTH_DB_FILE"))
+func resolveWhatsmeowDatabasePath() (string, error) {
+	configured := strings.TrimSpace(os.Getenv("WHATSMEOW_DB_FILE"))
 	if configured == "" {
-		configured = filepath.Join("data", "auth.sqlite")
+		configured = filepath.Join("data", "whatsmeow.sqlite")
 	}
 	absolute, err := filepath.Abs(configured)
 	if err != nil {
-		return "", fmt.Errorf("resolve AUTH_DB_FILE: %w", err)
+		return "", fmt.Errorf("resolve WHATSMEOW_DB_FILE: %w", err)
 	}
+
+	baileysConfigured := strings.TrimSpace(os.Getenv("AUTH_DB_FILE"))
+	if baileysConfigured == "" {
+		baileysConfigured = filepath.Join("data", "auth.sqlite")
+	}
+	baileysAbsolute, err := filepath.Abs(baileysConfigured)
+	if err != nil {
+		return "", fmt.Errorf("resolve AUTH_DB_FILE for database separation: %w", err)
+	}
+	if filepath.Clean(absolute) == filepath.Clean(baileysAbsolute) {
+		return "", fmt.Errorf(
+			"WHATSMEOW_DB_FILE and AUTH_DB_FILE must point to different files (Whatsmeow: %s; Baileys: %s)",
+			absolute,
+			baileysAbsolute,
+		)
+	}
+
 	if err := os.MkdirAll(filepath.Dir(absolute), 0o700); err != nil {
-		return "", fmt.Errorf("create auth database directory: %w", err)
+		return "", fmt.Errorf("create Whatsmeow database directory: %w", err)
 	}
 	return absolute, nil
 }
@@ -202,12 +219,12 @@ func messageToNode(evt *events.Message) (map[string]any, error) {
 }
 
 func run(ctx context.Context) error {
-	authDatabasePath, err := resolveAuthDatabasePath()
+	sessionDatabasePath, err := resolveWhatsmeowDatabasePath()
 	if err != nil {
 		return err
 	}
 
-	container, err := sqlstore.New(ctx, "sqlite3", sqliteDSN(authDatabasePath), nil)
+	container, err := sqlstore.New(ctx, "sqlite3", sqliteDSN(sessionDatabasePath), nil)
 	if err != nil {
 		return fmt.Errorf("initialize whatsmeow session store: %w", err)
 	}
@@ -216,7 +233,7 @@ func run(ctx context.Context) error {
 			fmt.Fprintln(os.Stderr, "whatsmeow: failed to close session database:", err)
 		}
 	}()
-	secureSQLiteFile(authDatabasePath)
+	secureSQLiteFile(sessionDatabasePath)
 
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
