@@ -125,7 +125,18 @@ func OpenSQLite(databasePath string) (*Cache, error) {
 func OpenSQLiteFromEnv() (*Cache, error) {
 	databasePath := strings.TrimSpace(os.Getenv("GACHA_DB_FILE"))
 	if databasePath == "" {
-		databasePath = filepath.Join("data", "gacha.sqlite")
+		legacyPath := strings.TrimSpace(os.Getenv("GACHA_DATA_FILE"))
+		if legacyPath == "" {
+			legacyPath = strings.TrimSpace(os.Getenv("MULTIGACHA_DATA_FILE"))
+		}
+		if legacyPath != "" {
+			databasePath = legacyPath
+			if strings.HasSuffix(strings.ToLower(databasePath), ".json") {
+				databasePath = databasePath[:len(databasePath)-len(".json")] + ".sqlite"
+			}
+		} else {
+			databasePath = filepath.Join("data", "gacha.sqlite")
+		}
 	}
 	return OpenSQLite(databasePath)
 }
