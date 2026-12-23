@@ -64,7 +64,7 @@ func TestBuildAudioStickerMessageRejectsMissingMedia(t *testing.T) {
 }
 
 func TestValidateAudioStickerPayload(t *testing.T) {
-	sticker := []byte("RIFF\\x04\\x00\\x00\\x00WEBP")
+	sticker := []byte{'R', 'I', 'F', 'F', 0x04, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P'}
 	audio := []byte("OggSsound-data")
 	if err := validateAudioStickerPayload(sticker, audio); err != nil {
 		t.Fatalf("valid WebP + OGG payload was rejected: %v", err)
