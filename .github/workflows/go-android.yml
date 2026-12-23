@@ -1,10 +1,17 @@
 name: Build Whatsmeow Android
 
 on:
+  pull_request:
+    branches:
+      - migration/whatsmeow
+    paths:
+      - "whatsmeow/**"
+      - ".github/workflows/go-android.yml"
   workflow_dispatch:
   push:
     branches:
       - migration/whatsmeow
+      - migration/video-media-cache
     paths:
       - "whatsmeow/**"
       - ".github/workflows/go-android.yml"
@@ -52,6 +59,20 @@ jobs:
       - name: Install Android NDK
         run: sdkmanager --install "ndk;27.2.12479018"
 
+      - name: Compile Android Go packages
+        working-directory: whatsmeow
+        env:
+          GOOS: android
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: "1"
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+          export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          go build -tags android ./...
+
       - name: Check Go bridge entrypoint
         id: source
         shell: bash
@@ -77,7 +98,7 @@ jobs:
           export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
           export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w" -o "dist/whatsmeow-${{ matrix.artifact }}" .
+          go build -tags android -trimpath -ldflags="-s -w" -o "dist/whatsmeow-${{ matrix.artifact }}" .
 
       - name: Upload Android binary
         if: steps.source.outputs.present == 'true'
