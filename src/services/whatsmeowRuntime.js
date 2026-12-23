@@ -160,6 +160,7 @@ export async function startWhatsmeowRuntime({
         child,
         exited,
         pairPhone: phoneNumber => sendCommand("pair_phone", { phoneNumber }),
+        refreshPairingCode: () => sendCommand("refresh_pairing_code"),
         sendText: (to, text) => sendCommand("send_text", { to, text }),
         close: async () => {
             if (!closed && child.exitCode === null) {
