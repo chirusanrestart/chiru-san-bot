@@ -2,8 +2,8 @@ import { readdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import {
     clearBaileysAuthSession,
-    getGachaDatabaseStatus
-} from "../src/services/gachaDatabase.js";
+    getAuthDatabaseStatus
+} from "../src/services/authDatabase.js";
 
 const sessionId = String(
     process.env.BAILEYS_AUTH_SESSION_ID ?? "default"
@@ -51,7 +51,7 @@ if (!sessionId) {
     console.error("❌ BAILEYS_AUTH_SESSION_ID não pode ficar vazio.");
     process.exitCode = 1;
 } else if (!process.argv.includes("--confirm")) {
-    const status = getGachaDatabaseStatus();
+    const status = getAuthDatabaseStatus();
     console.log("Reset de autenticação Baileys");
     console.log("Banco:", status.path);
     console.log("Sessão SQLite:", sessionId);
@@ -64,7 +64,7 @@ if (!sessionId) {
     console.log("node reset --confirm");
 } else {
     try {
-        const status = getGachaDatabaseStatus();
+        const status = getAuthDatabaseStatus();
         if (!status.persistent || !status.writable) {
             throw new Error("SQLite não está aberto em disco com permissão de escrita.");
         }
