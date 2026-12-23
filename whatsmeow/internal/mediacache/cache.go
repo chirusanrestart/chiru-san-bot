@@ -68,7 +68,7 @@ type diskFile struct {
 	Entries map[string]uploadRecord `json:"entries"`
 }
 
-// Cache persists reusable media upload metadata in a private JSON file.
+// Cache persists reusable media upload metadata through JSON or a shared SQLite backend.
 type Cache struct {
 	path string
 
