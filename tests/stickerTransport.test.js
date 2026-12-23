@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { sendStickerBatch } from "../src/services/stickerTransport.js";
+import { sendStickerWithAudio } from "../src/services/stickerAudio.js";
+import { extractInteractiveResponseId, hasInteractiveResponse } from "../src/services/interactiveResponse.js";
 
 test("Whatsmeow usa o construtor e transporte de pacote nativo", async () => {
     let nativeCall;
@@ -70,4 +72,50 @@ test("lote vazio não envia nada", async () => {
     const result = await sendStickerBatch({ sendMessage: async () => { calls++; } }, "123@s.whatsapp.net", []);
     assert.deepEqual(result, { mode: "empty", sent: 0 });
     assert.equal(calls, 0);
+});
+
+test("FigSom usa o transporte nativo do Whatsmeow sem passar pelo proto do Baileys", async () => {
+    const calls = [];
+    const sock = {
+        async sendAudioSticker(...args) {
+            calls.push(args);
+            return { messageId: "figsom-native" };
+        }
+    };
+    const sticker = Buffer.from("webp");
+    const audio = Buffer.from("ogg");
+
+    const result = await sendStickerWithAudio(sock, "123@s.whatsapp.net", sticker, audio);
+
+    assert.deepEqual(result, { messageId: "figsom-native" });
+    assert.deepEqual(calls, [["123@s.whatsapp.net", sticker, audio]]);
+});
+
+test("resposta de lista expõe o identificador selecionado", () => {
+    assert.equal(
+        extractInteractiveResponseId({
+            listResponseMessage: {
+                singleSelectReply: { selectedRowId: ".aki voltar" }
+            }
+        }),
+        ".aki voltar"
+    );
+});
+
+test("resposta native-flow extrai o ID do paramsJson", () => {
+    assert.equal(
+        extractInteractiveResponseId({
+            interactiveResponseMessage: {
+                nativeFlowResponseMessage: {
+                    paramsJson: JSON.stringify({ id: ".aki sair" })
+                }
+            }
+        }),
+        ".aki sair"
+    );
+});
+
+test("reconhece somente mensagens com resposta interativa", () => {
+    assert.equal(hasInteractiveResponse({ buttonsResponseMessage: { selectedButtonId: "aki_back" } }), true);
+    assert.equal(hasInteractiveResponse({ conversation: "oi" }), false);
 });
