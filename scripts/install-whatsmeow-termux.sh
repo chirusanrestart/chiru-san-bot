@@ -76,9 +76,6 @@ IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
 printf 'Execução Android selecionada: %s\n' "$RUN_ID"
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
-git clone --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
-git -C "$TARGET" checkout --detach "$COMMIT"
-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -91,6 +88,9 @@ gh run download "$RUN_ID" \
 
 BINARY_SOURCE="$(find "$TMP_DIR/artifact" -type f -name "$BINARY_NAME" -print -quit)"
 [ -n "$BINARY_SOURCE" ] || fail "O artefato foi baixado, mas o executável $BINARY_NAME não foi encontrado dentro dele."
+
+git clone --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
+git -C "$TARGET" checkout --detach "$COMMIT"
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/data"
 install -m 700 "$BINARY_SOURCE" "$TARGET/whatsmeow/dist/whatsmeow"
