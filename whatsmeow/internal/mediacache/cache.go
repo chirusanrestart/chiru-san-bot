@@ -3,6 +3,7 @@
 package mediacache
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -212,6 +213,13 @@ func (c *Cache) UploadVideo(
 	if err := validateUploadResponse(response); err != nil {
 		return nil, err
 	}
+	if response.FileLength != uint64(len(data)) {
+		return nil, errors.New("WhatsApp upload response FileLength does not match the source bytes")
+	}
+	plainHash := sha256.Sum256(data)
+	if !bytes.Equal(response.FileSHA256, plainHash[:]) {
+		return nil, errors.New("WhatsApp upload response FileSHA256 does not match the source bytes")
+	}
 
 	now := c.now()
 	record := uploadRecord{
@@ -266,11 +274,11 @@ func validateUploadResponse(response whatsmeow.UploadResponse) error {
 		return errors.New("WhatsApp upload response has an empty URL")
 	case response.DirectPath == "":
 		return errors.New("WhatsApp upload response has an empty DirectPath")
-	case len(response.MediaKey) == 0:
+	case len(response.MediaKey) != 32:
 		return errors.New("WhatsApp upload response has an empty MediaKey")
-	case len(response.FileEncSHA256) == 0:
+	case len(response.FileEncSHA256) != sha256.Size:
 		return errors.New("WhatsApp upload response has an empty FileEncSHA256")
-	case len(response.FileSHA256) == 0:
+	case len(response.FileSHA256) != sha256.Size:
 		return errors.New("WhatsApp upload response has an empty FileSHA256")
 	case response.FileLength == 0:
 		return errors.New("WhatsApp upload response has an empty FileLength")
