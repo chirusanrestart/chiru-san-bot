@@ -180,3 +180,4 @@ jobs:
           files: release-assets/*
           fail_on_unmatched_files: true
           generate_release_notes: false
+          overwrite_files: true
