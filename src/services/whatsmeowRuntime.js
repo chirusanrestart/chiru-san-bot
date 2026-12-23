@@ -174,6 +174,8 @@ export async function startWhatsmeowRuntime({
         }),
         sendMedia: (to, mediaPath, mediaKind, mediaOptions = {}) =>
             sendCommand("send_media", { to, mediaPath, mediaKind, mediaOptions }, MEDIA_COMMAND_TIMEOUT_MS),
+        sendStickerPackPayload: (to, stickerPack) =>
+            sendCommand("send_sticker_pack", { to, stickerPack }, MEDIA_COMMAND_TIMEOUT_MS),
         downloadMedia: async (mediaMessage, mediaKind) => {
             const result = await sendCommand(
                 "download_media",
