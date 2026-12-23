@@ -30,13 +30,22 @@ The reason is to retain the lower-CPU Go runtime already observed in the user's 
 - Performing broad refactors unrelated to the transport migration.
 - Copying Baileys internals wholesale or depending on its private runtime APIs.
 
+## Existing migration work discovered after the initial draft
+
+- The repository already has a `migration/whatsmeow` branch, seven commits ahead of `main` as of this planning session.
+- That branch contains `src/services/whatsmeowCompat.js` and `tests/whatsmeowCompat.test.js`. The normalizer is a reusable starting point and must be preserved and extended rather than replaced.
+- It also contains `docs/superpowers/specs/whatsmeow-migration.md`, an earlier migration plan, and `.github/workflows/go-android.yml`. The existing workflow anticipates Go source under `whatsmeow/`, supports Android ARMv7 and ARM64, and currently skips the build when `whatsmeow/go.mod` is absent.
+- The root of `migration/whatsmeow` does not currently list a `whatsmeow/` source directory. The separate local test checkout mentioned in the conversation was not found as a GitHub repository at `chirusanrestart/chiru-whatsmeow-test` (GitHub returned 404). Treat the migration branch as the versioned baseline and inspect/reconcile the actual local Go test project before creating or moving any Go source.
+- The older migration spec already records two blockers that remain relevant: Whatsmeow's outgoing StickerPackMessage send path needs verification/fixing, and the sound-sticker schema must match the Go protobuf revision used by the runtime.
+- The new fork design extends the existing migration work. It does not authorize deleting the old compatibility adapter, changing the old branch, or copying unknown local files.
+
 ## Current state observed in the Chiru repository
 
 - `package.json` is an ES module Node application with `src/app.js` as its entry point and Baileys `7.0.0-rc14` as a dependency.
 - `src/services/stickerPack.js` already implements a working-reference flow for pack creation: ZIP creation, pack encryption and hashing, upload, thumbnail upload, StickerPackMessage construction, and relay. It currently relies on Baileys-specific helpers and mutable media maps; the Go implementation must reproduce protocol behavior, not copy those runtime dependencies.
 - `src/services/stickerAudio.js` currently patches Baileys' StickerMessage encoder to append the audio-message field. The current Whatsmeow generated protobuf schema already exposes the StickerMessage audio oneof at field 26, so the Go port should use that typed field rather than a JavaScript encoder patch.
 - `src/commands/member/figsom.js` separates sticker generation, audio extraction, and message sending. Keep the existing media-processing behavior and replace only the transport-specific send path.
-- The main repository does not currently expose the local Whatsmeow test project. A repository lookup for `chirusanrestart/chiru-whatsmeow-test` returned 404. Do not assume its remote URL, overwrite it, or recreate its state; identify and inspect the actual project before modifying its code.
+- The separate local Whatsmeow test checkout is not exposed as a GitHub repository under `chirusanrestart/chiru-whatsmeow-test` (404). The versioned migration baseline is the `migration/whatsmeow` branch described above. Do not assume the local test checkout's remote URL, overwrite it, or recreate its state; inspect and reconcile it before modifying its code.
 
 ## Approaches considered
 
