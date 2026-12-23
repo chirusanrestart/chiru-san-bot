@@ -699,7 +699,7 @@ func handleCommand(
 			return nil, errors.New("WhatsApp ainda não está conectado")
 		}
 		to, err := types.ParseJID(strings.TrimSpace(command.To))
-		if err != nil || to.IsEmpty() || !to.IsGroup() {
+		if err != nil || to.IsEmpty() || to.Server != types.GroupServer {
 			return nil, fmt.Errorf("JID de grupo inválido: %q", command.To)
 		}
 		info, err := client.GetGroupInfo(ctx, to)
