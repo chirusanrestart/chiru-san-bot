@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,21 +10,30 @@ import { test } from "node:test";
 const repositoryRoot = process.cwd();
 const goDirectory = path.join(repositoryRoot, "whatsmeow");
 const temporaryDirectory = mkdtempSync(path.join(tmpdir(), "chiru-node-sqlite-bridge-"));
-process.env.GACHA_DB_FILE = path.join(temporaryDirectory, "gacha.sqlite");
+const gachaDatabasePath = path.join(temporaryDirectory, "gacha.sqlite");
+const mediaCacheDatabasePath = path.join(temporaryDirectory, "media-cache.sqlite");
+process.env.GACHA_DB_FILE = gachaDatabasePath;
+process.env.MEDIA_CACHE_DB_FILE = mediaCacheDatabasePath;
 
 const {
     readGachaRecord,
+    readGachaRecords,
     transactGachaRecords
 } = await import("../src/services/gachaDatabase.js");
+const {
+    getMediaCacheDatabaseStatus,
+    readMediaCacheRecord
+} = await import("../src/services/mediaCacheDatabase.js");
 const {
     attachWhatsmeowSQLiteBridge
 } = await import("../src/services/whatsmeowSQLiteBridge.js");
 
 const MEDIA_NAMESPACE = "whatsmeow-media-cache:v1";
 
-test("compiled Go cache uses the bot's Node-owned node:sqlite database", async () => {
+test("compiled Go cache uses the dedicated Node-owned media-cache.sqlite", async () => {
     transactGachaRecords(tx => {
         tx.set("gacha", "existing-node-record", { owner: "node" });
+        // Simulate the cache records created by the previous shared-database version.
         tx.set(MEDIA_NAMESPACE, "seeded-node-record", {
             url: "https://mmg.whatsapp.net/seeded.enc",
             mediaKey: Buffer.from("01234567890123456789012345678901").toString("base64"),
@@ -59,14 +69,41 @@ test("compiled Go cache uses the bot's Node-owned node:sqlite database", async (
 
     assert.equal(exit.code, 0, `Go bridge helper failed (signal=${exit.signal}): ${stderr}`);
 
-    const existing = readGachaRecord("gacha", "existing-node-record");
-    assert.deepEqual(existing, { owner: "node" });
+    assert.deepEqual(readGachaRecord("gacha", "existing-node-record"), { owner: "node" });
+    assert.deepEqual(
+        readGachaRecords(MEDIA_NAMESPACE),
+        {},
+        "legacy media-cache namespace should be removed only after the dedicated DB copy"
+    );
 
-    const removed = readGachaRecord(MEDIA_NAMESPACE, "temporary-node-record");
-    assert.equal(removed, undefined);
+    const cacheStatus = getMediaCacheDatabaseStatus();
+    assert.equal(cacheStatus.path, mediaCacheDatabasePath);
+    assert.equal(cacheStatus.persistent, true);
+    assert.equal(readMediaCacheRecord("temporary-node-record"), undefined);
 
-    const stored = readGachaRecord(MEDIA_NAMESPACE, "go-written-record");
+    const seeded = readMediaCacheRecord("seeded-node-record");
+    assert.equal(seeded.url, "https://mmg.whatsapp.net/seeded.enc");
+    assert.equal(Buffer.from(seeded.mediaKey, "base64").length, 32);
+
+    const stored = readMediaCacheRecord("go-written-record");
     assert.equal(stored.url, "https://mmg.whatsapp.net/bridge-check.enc");
     assert.equal(Buffer.from(stored.mediaKey, "base64").length, 32);
     assert.equal(Buffer.from(stored.fileEncSHA256, "base64").length, 32);
+
+    const gachaDb = new DatabaseSync(gachaDatabasePath);
+    const mediaDb = new DatabaseSync(mediaCacheDatabasePath);
+    try {
+        assert.equal(gachaDb.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+        assert.equal(mediaDb.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+        assert.equal(
+            gachaDb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_cache_records'").get(),
+            undefined
+        );
+        assert.ok(
+            mediaDb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_cache_records'").get()
+        );
+    } finally {
+        gachaDb.close();
+        mediaDb.close();
+    }
 });
