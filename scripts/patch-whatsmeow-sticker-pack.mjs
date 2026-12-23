@@ -64,7 +64,7 @@ async function patchFile(fileName, patches) {
 
     if (changed) {
         // Go's module cache marks extracted source files read-only.
-        // Make only the two patched files writable before replacing them.
+        // Make only the patched Whatsmeow source files writable before replacing them.
         await fs.chmod(filePath, 0o644);
         await fs.writeFile(filePath, source, { encoding: "utf8", mode: 0o644 });
     }
@@ -87,6 +87,11 @@ const downloadChanged = await patchFile("download.go", [
         'MediaStickerPack:   "sticker-pack",\n\tMediaLinkThumbnail: "thumbnail-link",',
         'MediaStickerPack:          "sticker-pack",\n\tMediaStickerPackThumbnail: "thumbnail-sticker-pack",\n\tMediaLinkThumbnail:        "thumbnail-link",',
         "sticker-pack thumbnail upload route"
+    ],
+    [
+        'case msg.StickerMessage != nil:\n\t\treturn cli.Download(ctx, msg.StickerMessage)\n\tdefault:',
+        'case msg.StickerMessage != nil:\n\t\treturn cli.Download(ctx, msg.StickerMessage)\n\tcase msg.StickerPackMessage != nil:\n\t\treturn cli.Download(ctx, msg.StickerPackMessage)\n\tdefault:',
+        "DownloadAny sticker-pack ZIP support"
     ]
 ]);
 
