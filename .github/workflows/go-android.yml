@@ -11,16 +11,13 @@ on:
       - "scripts/install-whatsmeow-termux.sh"
       - "scripts/patch-whatsmeow-sticker-pack.mjs"
   workflow_dispatch:
+  # Publish a release for every branch commit so the installer can always
+  # retrieve a binary tagged with the exact source commit, even when only
+  # Node.js files or documentation changed.
   push:
     branches:
       - migration/whatsmeow
       - migration/video-media-cache
-    paths:
-      - "whatsmeow/**"
-      - ".github/workflows/go-android.yml"
-      - "docs/termux-whatsmeow.md"
-      - "scripts/install-whatsmeow-termux.sh"
-      - "scripts/patch-whatsmeow-sticker-pack.mjs"
 
 permissions:
   contents: read
