@@ -2,10 +2,12 @@
 set -Eeuo pipefail
 
 REPO="chirusanrestart/chiru-san-bot"
+API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
 BRANCH="migration/video-media-cache"
 WORKFLOW="go-android.yml"
 TARGET="${HOME}/chiru-whatsmeow-test"
+API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 
 fail() {
   printf '\nERRO: %s\n' "$*" >&2
@@ -16,10 +18,22 @@ need_command() {
   command -v "$1" >/dev/null 2>&1 || fail "Comando '$1' não encontrado. Instale-o com: pkg install $2"
 }
 
+api_get() {
+  local url="$1"
+  local output="$2"
+  local status
+  status="$(curl -sS -L "${API_HEADERS[@]}" -o "$output" -w '%{http_code}' "$url")" ||
+    fail "Falha de rede ao consultar a API pública do GitHub."
+  [ "$status" = "200" ] ||
+    fail "A API pública do GitHub respondeu HTTP $status. Verifique a conexão e tente novamente mais tarde."
+}
+
 printf '== Preparando teste do Chiru com Whatsmeow no Termux ==\n'
 
 need_command git git
-need_command gh gh
+need_command curl curl
+need_command jq jq
+need_command unzip unzip
 need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
@@ -31,9 +45,6 @@ node -e '
     process.exit(1);
   }
 ' || fail "Atualize o Node.js para a versão 22.13 ou superior (Node.js 24 LTS recomendado)."
-
-gh auth status --hostname github.com >/dev/null 2>&1 ||
-  fail "Faça login no GitHub primeiro com: gh auth login"
 
 if [ -e "$TARGET" ]; then
   fail "A pasta $TARGET já existe. Nada foi sobrescrito. Renomeie ou remova essa pasta manualmente se quiser uma instalação limpa."
@@ -57,18 +68,19 @@ esac
 printf 'Arquitetura detectada: %s\n' "$ARCH"
 printf 'Artefato escolhido: %s\n' "$ARTIFACT"
 
-RUN_DATA="$(
-  gh run list \
-    --repo "$REPO" \
-    --workflow "$WORKFLOW" \
-    --branch "$BRANCH" \
-    --status success \
-    --limit 100 \
-    --json databaseId,headSha \
-    --jq ".[0] | [.databaseId, .headSha] | @tsv"
-)"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-[ -n "$RUN_DATA" ] || fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW na branch $BRANCH."
+RUNS_JSON="$TMP_DIR/runs.json"
+RUNS_URL="$API/actions/workflows/$WORKFLOW/runs?branch=$BRANCH&status=success&per_page=20"
+printf 'Consultando execuções públicas do GitHub Actions...\n'
+api_get "$RUNS_URL" "$RUNS_JSON"
+
+RUN_DATA="$(jq -er '
+  [.workflow_runs[] | select(.conclusion == "success")][0]
+  | [.id, .head_sha] | @tsv
+' "$RUNS_JSON" 2>/dev/null)" ||
+  fail "Não encontrei uma execução bem-sucedida do workflow $WORKFLOW na branch $BRANCH."
 
 IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
 [ -n "$RUN_ID" ] && [ -n "$COMMIT" ] || fail "O GitHub não retornou o ID da execução e o commit correspondente."
@@ -76,20 +88,33 @@ IFS=$'\t' read -r RUN_ID COMMIT <<< "$RUN_DATA"
 printf 'Execução Android selecionada: %s\n' "$RUN_ID"
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+ARTIFACTS_JSON="$TMP_DIR/artifacts.json"
+api_get "$API/actions/runs/$RUN_ID/artifacts?per_page=100" "$ARTIFACTS_JSON"
 
+ARTIFACT_URL="$(jq -er --arg name "$ARTIFACT" '
+  .artifacts[]
+  | select(.name == $name and .expired == false)
+  | .archive_download_url
+' "$ARTIFACTS_JSON" 2>/dev/null | head -n 1)" ||
+  fail "O artefato $ARTIFACT não existe ou já expirou. Aguarde uma nova compilação Android bem-sucedida."
+
+[ -n "$ARTIFACT_URL" ] || fail "Não foi possível obter o endereço público do artefato $ARTIFACT."
+
+printf 'Baixando o artefato público %s...\n' "$ARTIFACT"
+curl -fLsS -L "${API_HEADERS[@]}" "$ARTIFACT_URL" -o "$TMP_DIR/artifact.zip" ||
+  fail "Não foi possível baixar o artefato. Ele pode ter expirado ou o GitHub pode estar temporariamente indisponível."
+
+unzip -tq "$TMP_DIR/artifact.zip" >/dev/null ||
+  fail "O download recebido não é um ZIP válido."
 mkdir -p "$TMP_DIR/artifact"
-printf 'Baixando %s da execução %s...\n' "$ARTIFACT" "$RUN_ID"
-gh run download "$RUN_ID" \
-  --repo "$REPO" \
-  --name "$ARTIFACT" \
-  --dir "$TMP_DIR/artifact"
+unzip -q "$TMP_DIR/artifact.zip" -d "$TMP_DIR/artifact"
 
 BINARY_SOURCE="$(find "$TMP_DIR/artifact" -type f -name "$BINARY_NAME" -print -quit)"
 [ -n "$BINARY_SOURCE" ] || fail "O artefato foi baixado, mas o executável $BINARY_NAME não foi encontrado dentro dele."
 
-git clone --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
+printf 'Baixando o código-fonte do mesmo commit...\n'
+git clone --filter=blob:none --no-checkout "$CLONE_URL" "$TARGET"
+git -C "$TARGET" fetch --depth 1 origin "$COMMIT"
 git -C "$TARGET" checkout --detach "$COMMIT"
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/data"
