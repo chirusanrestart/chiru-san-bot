@@ -18,7 +18,7 @@
 - The ZIP and thumbnail are separate uploads; the thumbnail uses the same media key as the ZIP but a distinct HKDF info label.
 - Use exact media type strings and path mappings; do not reuse the generic link-thumbnail key.
 - Keep large media streamed or file-backed. Do not add base64 IPC for full ZIPs or thumbnails.
-- Keep the pack limit and metadata rules already enforced by `src/services/stickerPack.js`.
+- Keep the existing maximum of 60 stickers per pack and all metadata rules enforced by `src/services/stickerPack.js`.
 - Preserve Whatsmeow's MPL-2.0 notices and keep the fork patch minimal.
 
 ## Review Focus
@@ -131,6 +131,7 @@ Expected: PASS for both generated-key and caller-supplied-key paths.
 - Reuse: `whatsmeow/upload.go`, `whatsmeow/send.go`, and generated `waE2E.StickerPackMessage`.
 
 **Interfaces:**
+- Add `const MaxStickerPackSize = 60` and validate a pack contains 1–60 stickers before either upload.
 - Add `type StickerMetadata struct` with `FileName string`, `IsAnimated bool`, `Emojis []string`, `AccessibilityLabel string`, `IsLottie bool`, and `Mimetype string`.
 - Add `type StickerPackUpload struct` with `PackID string`, `ZIP io.Reader`, `Thumbnail io.Reader`, `Name string`, `Publisher string`, `Description string`, `Stickers []StickerMetadata`, and `TrayIconFileName string`.
 - Add `func (cli *Client) UploadStickerPack(ctx context.Context, req StickerPackUpload) (*waE2E.StickerPackMessage, error)`. It constructs the protobuf in Go; Node sends plain metadata only.
@@ -138,7 +139,7 @@ Expected: PASS for both generated-key and caller-supplied-key paths.
 
 - [ ] **Step 1: Write failing tests for returned pack fields**
 
-Test empty ZIP input, empty thumbnail input, an empty sticker list, and the pack-size boundary before upload. Test that Go constructs the protobuf from plain metadata and fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus thumbnail direct path/hashes, 252x252 dimensions, media-key timestamp, user-created origin, tray icon filename, and image-data hash.
+Test empty ZIP input, empty thumbnail input, an empty sticker list, exactly 60 stickers accepted, and 61 stickers rejected before upload. Test that Go constructs the protobuf from plain metadata and fills ZIP `FileSHA256`, `FileEncSHA256`, `MediaKey`, `DirectPath`, and `FileLength`, plus thumbnail direct path/hashes, 252x252 dimensions, media-key timestamp, user-created origin, tray icon filename, and image-data hash.
 
 - [ ] **Step 2: Write a test that proves shared-key use**
 
@@ -150,7 +151,7 @@ Simulate thumbnail upload failure after ZIP upload and assert no StickerPackMess
 
 - [ ] **Step 4: Implement UploadStickerPack**
 
-Generate the StickerPackMessage from the plain request metadata in Go. Upload the ZIP with `MediaStickerPack`, then upload the thumbnail with `UploadReaderWithMediaKey` and `MediaStickerPackThumbnail`. Populate every media field from the two UploadResponse values. Generate each nested sticker protobuf from `StickerMetadata`; Node must not serialize a Baileys protobuf.
+Validate non-empty PackID, ZIP, thumbnail, and tray icon filename plus 1–60 sticker entries. Generate the StickerPackMessage from the plain request metadata in Go, set origin to USER_CREATED, and set pack size from the ZIP upload's FileLength. Upload the ZIP with `MediaStickerPack`, then upload the thumbnail with `UploadReaderWithMediaKey` and `MediaStickerPackThumbnail`. Populate every media field from the two UploadResponse values. Generate each nested sticker protobuf from `StickerMetadata`; Node must not serialize a Baileys protobuf.
 
 - [ ] **Step 5: Implement SendStickerPack**
 
