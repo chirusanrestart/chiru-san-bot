@@ -623,13 +623,15 @@ export async function createStickerPack(
     for (const fileName of Object.keys(stickerFiles)) delete stickerFiles[fileName];
 
     let encryptedPack;
-    try {
-        encryptedPack = await encryptFileToDisk(
-            zipFile.filePath,
-            "sticker-pack"
-        );
-    } finally {
-        await fs.unlink(zipFile.filePath).catch(() => {});
+    if (!supportsWhatsmeowNativePacks) {
+        try {
+            encryptedPack = await encryptFileToDisk(
+                zipFile.filePath,
+                "sticker-pack"
+            );
+        } finally {
+            await fs.unlink(zipFile.filePath).catch(() => {});
+        }
     }
 
     let uploadedPack;
@@ -650,61 +652,60 @@ export async function createStickerPack(
     }
 
     let thumbnail;
-    let encryptedThumbnail;
-
     try {
         thumbnail = await createThumbnail(cover);
-        encryptedThumbnail = await encryptBuffer(
-            thumbnail,
-            "thumbnail-sticker-pack",
-            encryptedPack.mediaKey
-        );
-
-        if (supportsWhatsmeowNativePacks) {
-            if (!jid) {
-                throw new Error("O destinatário do pacote de figurinhas não foi informado.");
-            }
-
-            try {
-                await sock.sendStickerPackPayload(jid, {
-                    packPath: encryptedPack.filePath,
-                    packFileEncSHA256: encryptedPack.fileEncSha256.toString("base64"),
-                    packFileSHA256: encryptedPack.fileSha256.toString("base64"),
-                    packMediaKey: encryptedPack.mediaKey.toString("base64"),
-                    packFileLength: zipLength,
-                    thumbnailPath: encryptedThumbnail.filePath,
-                    thumbnailFileEncSHA256: encryptedThumbnail.fileEncSha256.toString("base64"),
-                    thumbnailFileSHA256: encryptedThumbnail.fileSha256.toString("base64"),
-                    metadata: {
-                        stickerPackID: stickerPackId,
-                        name: options.name || "chiru san bot",
-                        publisher: options.publisher || "Melissa",
-                        packDescription: options.description || "🌸 Chiru-san Bot",
-                        stickerPackOrigin: "USER_CREATED",
-                        stickerPackSize: String(zipLength),
-                        stickers: stickerMetadata,
-                        trayIconFileName,
-                        imageDataHash: sha256(thumbnail).toString("base64")
-                    }
-                });
-            } finally {
-                await Promise.all([
-                    fs.unlink(encryptedPack.filePath).catch(() => {}),
-                    fs.unlink(encryptedThumbnail.filePath).catch(() => {})
-                ]);
-            }
-
-            return null;
-        }
     } catch (error) {
         if (supportsWhatsmeowNativePacks) {
-            await fs.unlink(encryptedPack.filePath).catch(() => {});
-            if (encryptedThumbnail?.filePath) {
-                await fs.unlink(encryptedThumbnail.filePath).catch(() => {});
-            }
+            await fs.unlink(zipFile.filePath).catch(() => {});
         }
         throw error;
     }
+
+    if (supportsWhatsmeowNativePacks) {
+        if (!jid) {
+            await fs.unlink(zipFile.filePath).catch(() => {});
+            throw new Error("O destinatário do pacote de figurinhas não foi informado.");
+        }
+
+        const thumbnailPath = path.join(
+            os.tmpdir(),
+            `sticker-pack-${stickerPackId}-thumbnail.jpg`
+        );
+
+        try {
+            await fs.writeFile(thumbnailPath, thumbnail, { flag: "wx" });
+            await sock.sendStickerPackPayload(jid, {
+                // Node prepara o ZIP; o runtime Go valida, cifra e faz os dois uploads.
+                // A mesma MediaKey do ZIP é reutilizada na thumbnail dentro do Go.
+                packPath: zipFile.filePath,
+                thumbnailPath,
+                metadata: {
+                    stickerPackID: stickerPackId,
+                    name: options.name || "chiru san bot",
+                    publisher: options.publisher || "Melissa",
+                    packDescription: options.description || "🌸 Chiru-san Bot",
+                    stickerPackOrigin: "USER_CREATED",
+                    stickerPackSize: String(zipLength),
+                    stickers: stickerMetadata,
+                    trayIconFileName,
+                    imageDataHash: sha256(thumbnail).toString("base64")
+                }
+            });
+        } finally {
+            await Promise.all([
+                fs.unlink(zipFile.filePath).catch(() => {}),
+                fs.unlink(thumbnailPath).catch(() => {})
+            ]);
+        }
+
+        return null;
+    }
+
+    const encryptedThumbnail = await encryptBuffer(
+        thumbnail,
+        "thumbnail-sticker-pack",
+        encryptedPack.mediaKey
+    );
 
     let uploadedThumbnail;
 
