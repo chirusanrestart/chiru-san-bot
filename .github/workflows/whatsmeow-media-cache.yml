@@ -8,7 +8,16 @@ on:
       - "whatsmeow/**"
       - "src/services/whatsmeowSQLiteBridge.js"
       - "src/services/gachaDatabase.js"
+      - "src/services/authDatabase.js"
+      - "src/services/mediaCacheDatabase.js"
+      - "src/services/baileysAuthStore.js"
+      - "scripts/reset-baileys-auth.js"
+      - "tests/baileysAuthStore.test.js"
       - "tests/whatsmeowSQLiteBridge.test.js"
+      - "package-lock.json"
+      - ".env.example"
+      - ".gitignore"
+      - "README.md"
       - ".github/workflows/whatsmeow-media-cache.yml"
   pull_request:
     branches:
@@ -42,6 +51,10 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install Node.js dependencies
+        working-directory: .
+        run: npm ci --ignore-scripts
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -54,7 +67,7 @@ jobs:
 
       - name: Test Node-owned SQLite bridge with compiled Go process
         working-directory: .
-        run: node --test tests/whatsmeowSQLiteBridge.test.js
+        run: node --test tests/baileysAuthStore.test.js tests/whatsmeowSQLiteBridge.test.js
 
       - name: Test Go packages
         run: go test -race ./...
