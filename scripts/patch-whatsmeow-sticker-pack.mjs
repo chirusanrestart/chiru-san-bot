@@ -75,7 +75,7 @@ async function patchFile(fileName, patches) {
 const downloadChanged = await patchFile("download.go", [
     [
         'MediaStickerPack   MediaType = "WhatsApp Sticker Pack Keys"\n\tMediaLinkThumbnail MediaType = "WhatsApp Link Thumbnail Keys"',
-        'MediaStickerPack          MediaType = "WhatsApp Sticker Pack Keys"\n\tMediaStickerPackThumbnail MediaType = "Sticker Pack Thumbnail"\n\tMediaLinkThumbnail        MediaType = "WhatsApp Link Thumbnail Keys"',
+        'MediaStickerPack          MediaType = "WhatsApp Sticker Pack Keys"\n\tMediaStickerPackThumbnail MediaType = "WhatsApp Sticker Pack Thumbnail Keys"\n\tMediaLinkThumbnail        MediaType = "WhatsApp Link Thumbnail Keys"',
         "sticker-pack thumbnail media key"
     ],
     [
@@ -98,7 +98,15 @@ const sendChanged = await patchFile("send.go", [
     ]
 ]);
 
+const uploadChanged = await patchFile("upload.go", [
+    [
+        '\terr = cli.rawUpload(ctx, bytes.NewReader(dataToUpload), uint64(len(dataToUpload)), resp.FileEncSHA256, appInfo, false, &resp)\n\treturn\n}\n\n// UploadReader uploads the given attachment to WhatsApp servers.',
+        '\terr = cli.rawUpload(ctx, bytes.NewReader(dataToUpload), uint64(len(dataToUpload)), resp.FileEncSHA256, appInfo, false, &resp)\n\treturn\n}\n\n// UploadWithKey uploads a file using an existing 32-byte media key.\n// It returns an error instead of generating a different key when the supplied\n// key has an invalid length, because callers may rely on shared-key media.\nfunc (cli *Client) UploadWithKey(ctx context.Context, plaintext []byte, appInfo MediaType, mediaKey []byte) (resp UploadResponse, err error) {\n\tif len(mediaKey) != 32 {\n\t\treturn resp, fmt.Errorf("invalid media key length: expected 32, got %d", len(mediaKey))\n\t}\n\tresp.FileLength = uint64(len(plaintext))\n\tresp.MediaKey = append([]byte(nil), mediaKey...)\n\n\tplaintextSHA256 := sha256.Sum256(plaintext)\n\tresp.FileSHA256 = plaintextSHA256[:]\n\n\tiv, cipherKey, macKey, _ := getMediaKeys(resp.MediaKey, appInfo)\n\tciphertext, err := cbcutil.Encrypt(cipherKey, iv, plaintext)\n\tif err != nil {\n\t\terr = fmt.Errorf("failed to encrypt file: %w", err)\n\t\treturn\n\t}\n\n\th := hmac.New(sha256.New, macKey)\n\th.Write(iv)\n\th.Write(ciphertext)\n\tdataToUpload := append(ciphertext, h.Sum(nil)[:10]...)\n\tdataHash := sha256.Sum256(dataToUpload)\n\tresp.FileEncSHA256 = dataHash[:]\n\n\tif appInfo == MediaVideo {\n\t\tresp.StreamingSidecar, err = makeStreamingSidecar(iv, macKey, bytes.NewReader(dataToUpload))\n\t\tif err != nil {\n\t\t\treturn\n\t\t}\n\t}\n\terr = cli.rawUpload(ctx, bytes.NewReader(dataToUpload), uint64(len(dataToUpload)), resp.FileEncSHA256, appInfo, false, &resp)\n\treturn\n}\n\n// UploadReader uploads the given attachment to WhatsApp servers.',
+        "UploadWithKey with shared media key"
+    ]
+]);
+
 console.log(
     `Whatsmeow ${expectedVersion}: suporte a StickerPackMessage ` +
-    (downloadChanged || sendChanged ? "aplicado." : "já estava aplicado.") 
+    (downloadChanged || sendChanged || uploadChanged ? "aplicado." : "já estava aplicado.")
 );
