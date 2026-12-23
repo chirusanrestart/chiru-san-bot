@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 
 import { zipStickerFiles } from "./zipWorker.js";
 import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
+import { sendStickerBatch } from "./stickerTransport.js";
 
 import { proto } from "@whiskeysockets/baileys/WAProto/index.js";
 
@@ -796,29 +797,16 @@ export async function createStickerPack(
     return stickerPackMessage;
 }
 
-export async function sendStickerPack(
+async function sendStickerPackNatively(
     sock,
     jid,
     stickers,
     options = {}
 ) {
+    const packs = chunk(stickers, MAX_STICKERS_PER_PACK);
 
-    const packs =
-        chunk(
-            stickers,
-            MAX_STICKERS_PER_PACK
-        );
-
-    for (
-        const pack of packs
-    ) {
-
-        const message =
-            await createStickerPack(
-                sock,
-                pack,
-                options
-            );
+    for (const pack of packs) {
+        const message = await createStickerPack(sock, pack, options);
 
         // Os bytes já foram compactados, criptografados e enviados ao servidor.
         // Solta as referências dos buffers antes de aguardar a confirmação do relay.
@@ -827,32 +815,25 @@ export async function sendStickerPack(
 
         await sock.relayMessage(
             jid,
-            {
-                stickerPackMessage:
-                    message
-            },
-            {
-                messageId:
-                    generateMessageIDV2(
-                        sock.user?.id
-                    )
-            }
+            { stickerPackMessage: message },
+            { messageId: generateMessageIDV2(sock.user?.id) }
         );
 
-        
-        if (
-            packs.length > 1
-        ) {
-
-            await new Promise(
-                resolve =>
-                    setTimeout(
-                        resolve,
-                        500
-                    )
-            );
+        if (packs.length > 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
         }
     }
+}
+
+export async function sendStickerPack(
+    sock,
+    jid,
+    stickers,
+    options = {}
+) {
+    // Baileys continua usando o pacote nativo. Transportes sem o uploader
+    // privado do Baileys, como Whatsmeow, enviam as WebP individualmente.
+    return sendStickerBatch(sock, jid, stickers, options, sendStickerPackNatively);
 }
 
 export {
