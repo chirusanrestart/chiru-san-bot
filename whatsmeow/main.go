@@ -53,7 +53,14 @@ type runtimeCommand struct {
 	MediaKind    string          `json:"mediaKind,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
 	MediaMessage   json.RawMessage `json:"mediaMessage,omitempty"`
-	StickerPack    json.RawMessage `json:"stickerPack,omitempty"`
+	StickerPack        json.RawMessage `json:"stickerPack,omitempty"`
+	RawMessage         json.RawMessage `json:"rawMessage,omitempty"`
+	Presence           string          `json:"presence,omitempty"`
+	ChatPresence       string          `json:"chatPresence,omitempty"`
+	ChatPresenceMedia  string          `json:"chatPresenceMedia,omitempty"`
+	PollName           string          `json:"pollName,omitempty"`
+	PollOptions        []string        `json:"pollOptions,omitempty"`
+	SelectableCount    int             `json:"selectableCount,omitempty"`
 }
 
 type commandResult struct {
@@ -216,6 +223,60 @@ func messageToNode(evt *events.Message) (map[string]any, error) {
 		"pushName":          evt.Info.PushName,
 		"messageTimestamp": timestamp,
 	}, nil
+}
+
+func groupInfoToMap(info *types.GroupInfo) map[string]any {
+	if info == nil {
+		return nil
+	}
+
+	participants := make([]map[string]any, 0, len(info.Participants))
+	for _, participant := range info.Participants {
+		admin := ""
+		if participant.IsSuperAdmin {
+			admin = "superadmin"
+		} else if participant.IsAdmin {
+			admin = "admin"
+		}
+		entry := map[string]any{
+			"id":          participant.JID.String(),
+			"admin":       admin,
+			"isAdmin":     participant.IsAdmin,
+			"isSuperAdmin": participant.IsSuperAdmin,
+		}
+		if !participant.PhoneNumber.IsEmpty() {
+			entry["phoneNumber"] = participant.PhoneNumber.String()
+		}
+		if !participant.LID.IsEmpty() {
+			entry["lid"] = participant.LID.String()
+		}
+		if participant.DisplayName != "" {
+			entry["name"] = participant.DisplayName
+		}
+		participants = append(participants, entry)
+	}
+
+	owner := info.OwnerJID
+	if owner.IsEmpty() {
+		owner = info.OwnerPN
+	}
+
+	result := map[string]any{
+		"id":           info.JID.String(),
+		"subject":      info.Name,
+		"desc":         info.Topic,
+		"announce":     info.IsAnnounce,
+		"restrict":     info.IsLocked,
+		"size":         info.ParticipantCount,
+		"participants": participants,
+	}
+	if !owner.IsEmpty() {
+		result["owner"] = owner.String()
+	}
+	if !info.GroupCreated.IsZero() {
+		result["creation"] = info.GroupCreated.Unix()
+	}
+	return result
 }
 
 func run(ctx context.Context) error {
@@ -533,6 +594,135 @@ func handleCommand(
 			return nil, fmt.Errorf("send WhatsApp text message: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_raw_message":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if len(command.RawMessage) == 0 || string(command.RawMessage) == "null" {
+			return nil, errors.New("mensagem protobuf não informada")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %q", command.To)
+		}
+		var message waE2E.Message
+		if err := protojson.Unmarshal(command.RawMessage, &message); err != nil {
+			return nil, fmt.Errorf("decode raw WhatsApp message: %w", err)
+		}
+		if proto.Size(&message) == 0 {
+			return nil, errors.New("mensagem protobuf vazia")
+		}
+		response, err := client.SendMessage(ctx, to, &message)
+		if err != nil {
+			return nil, fmt.Errorf("send raw WhatsApp message: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_poll":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %q", command.To)
+		}
+		if strings.TrimSpace(command.PollName) == "" || len(command.PollOptions) < 2 {
+			return nil, errors.New("enquete precisa de uma pergunta e pelo menos duas opções")
+		}
+		for _, option := range command.PollOptions {
+			if strings.TrimSpace(option) == "" {
+				return nil, errors.New("enquete contém uma opção vazia")
+			}
+		}
+		if command.SelectableCount < 0 || command.SelectableCount > len(command.PollOptions) {
+			return nil, errors.New("quantidade de opções selecionáveis inválida")
+		}
+		message := client.BuildPollCreation(command.PollName, command.PollOptions, command.SelectableCount)
+		response, err := client.SendMessage(ctx, to, message)
+		if err != nil {
+			return nil, fmt.Errorf("send WhatsApp poll: %w", err)
+		}
+		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_presence":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		var presence types.Presence
+		switch strings.ToLower(strings.TrimSpace(command.Presence)) {
+		case "available":
+			presence = types.PresenceAvailable
+		case "unavailable":
+			presence = types.PresenceUnavailable
+		default:
+			return nil, fmt.Errorf("presença não suportada: %q", command.Presence)
+		}
+		if err := client.SendPresence(ctx, presence); err != nil {
+			return nil, fmt.Errorf("update WhatsApp presence: %w", err)
+		}
+		return map[string]any{"presence": string(presence)}, nil
+
+	case "send_chat_presence":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %q", command.To)
+		}
+		var state types.ChatPresence
+		switch strings.ToLower(strings.TrimSpace(command.ChatPresence)) {
+		case "composing":
+			state = types.ChatPresenceComposing
+		case "paused":
+			state = types.ChatPresencePaused
+		default:
+			return nil, fmt.Errorf("estado de digitação não suportado: %q", command.ChatPresence)
+		}
+		var media types.ChatPresenceMedia
+		switch strings.ToLower(strings.TrimSpace(command.ChatPresenceMedia)) {
+		case "", "text":
+			media = types.ChatPresenceMediaText
+		case "audio":
+			media = types.ChatPresenceMediaAudio
+		default:
+			return nil, fmt.Errorf("tipo de presença de chat não suportado: %q", command.ChatPresenceMedia)
+		}
+		if err := client.SendChatPresence(ctx, to, state, media); err != nil {
+			return nil, fmt.Errorf("update WhatsApp chat presence: %w", err)
+		}
+		return map[string]any{"chat": to.String(), "state": string(state), "media": string(media)}, nil
+
+	case "get_group_info":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() || !to.IsGroup() {
+			return nil, fmt.Errorf("JID de grupo inválido: %q", command.To)
+		}
+		info, err := client.GetGroupInfo(ctx, to)
+		if err != nil {
+			return nil, fmt.Errorf("get WhatsApp group info: %w", err)
+		}
+		return groupInfoToMap(info), nil
+
+	case "get_joined_groups":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		groups, err := client.GetJoinedGroups(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("get joined WhatsApp groups: %w", err)
+		}
+		result := make([]map[string]any, 0, len(groups))
+		for _, group := range groups {
+			if group != nil {
+				result = append(result, groupInfoToMap(group))
+			}
+		}
+		return result, nil
 
 	case "edit_text":
 		if !client.IsConnected() || !client.IsLoggedIn() {
