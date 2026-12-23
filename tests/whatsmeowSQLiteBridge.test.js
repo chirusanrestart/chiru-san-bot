@@ -32,7 +32,7 @@ test("compiled Go cache uses the bot's Node-owned node:sqlite database", async (
     });
 
     const executable = path.join(temporaryDirectory, "mediacache-test");
-    execFileSync("go", ["test", "-c", "./internal/mediacache", "-o", executable], {
+    execFileSync("go", ["test", "-c", "-o", executable, "./internal/mediacache"], {
         cwd: goDirectory,
         stdio: "pipe"
     });
