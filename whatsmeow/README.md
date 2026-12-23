@@ -79,8 +79,13 @@ The cache stores only upload metadata, never the original media bytes. On a
 valid hit, a fresh protobuf message is reconstructed from the saved URL,
 DirectPath, MediaKey, hashes, length and (when returned) StreamingSidecar.
 When the signed CDN reference expires, the next upload requires the original
-processed bytes again. The expiry parser uses the signed URL's `oe` parameter
-when available and otherwise falls back to a conservative 24-hour lifetime.
+processed bytes again. WhatsApp's `oe` query parameter is parsed as a
+hexadecimal Unix timestamp. The cache checks both the returned URL and
+DirectPath, uses the earliest valid expiry, and stops reusing the reference
+five minutes before that deadline. If the response has no parseable `oe`
+parameter, the cache uses a bounded 24-hour fallback rather than keeping the
+reference indefinitely. Entries are checked against their expiry on every
+read, including after reopening the persistent cache.
 
 ## Dedicated Node-owned media-cache SQLite database
 
