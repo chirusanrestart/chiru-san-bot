@@ -62,3 +62,29 @@ func TestBuildAudioStickerMessageRejectsMissingMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAudioStickerPayload(t *testing.T) {
+	sticker := []byte("RIFF\\x04\\x00\\x00\\x00WEBP")
+	audio := []byte("OggSsound-data")
+	if err := validateAudioStickerPayload(sticker, audio); err != nil {
+		t.Fatalf("valid WebP + OGG payload was rejected: %v", err)
+	}
+
+	invalidSticker := []byte("not-a-webp")
+	if err := validateAudioStickerPayload(invalidSticker, audio); err == nil {
+		t.Fatal("expected invalid WebP data to be rejected")
+	}
+
+	oversizedAudio := make([]byte, maxAudioStickerAudioBytes+1)
+	copy(oversizedAudio, []byte("OggS"))
+	if err := validateAudioStickerPayload(sticker, oversizedAudio); err == nil {
+		t.Fatal("expected oversized audio to be rejected")
+	}
+
+	oversizedSticker := make([]byte, maxAudioStickerPayloadBytes-len(audio))
+	copy(oversizedSticker, []byte("RIFF"))
+	copy(oversizedSticker[8:12], []byte("WEBP"))
+	if err := validateAudioStickerPayload(oversizedSticker, audio); err == nil {
+		t.Fatal("expected oversized combined payload to be rejected")
+	}
+}
