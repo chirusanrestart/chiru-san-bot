@@ -222,7 +222,7 @@ func run(ctx context.Context) error {
 		_ = mediaCache.Close()
 	}()
 
-	client := whatsmeow.NewClient(device, waLog.Noop)
+	client := whatsmeow.NewClient(device, nil)
 	var pairMu sync.Mutex
 	pairCodeRequested := false
 	pairPhoneNumber := ""
