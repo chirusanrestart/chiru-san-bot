@@ -112,10 +112,12 @@ curl -fLsS "$BINARY_URL" -o "$TMP_DIR/$BINARY_NAME" ||
 curl -fLsS "$CHECKSUM_URL" -o "$TMP_DIR/SHA256SUMS" ||
   fail "Não foi possível baixar o arquivo de checksums."
 
-grep -E "  $BINARY_NAME$" "$TMP_DIR/SHA256SUMS" > "$TMP_DIR/binary-checksum.txt" ||
+EXPECTED_SHA256="$(awk -v name="$BINARY_NAME" '$2 ~ ("(^|/)" name "$") { print $1; exit }' "$TMP_DIR/SHA256SUMS")"
+[ -n "$EXPECTED_SHA256" ] ||
   fail "O checksum do binário $BINARY_NAME não foi encontrado."
 
-(cd "$TMP_DIR" && sha256sum -c binary-checksum.txt) ||
+ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_SHA256" = "$EXPECTED_SHA256" ] ||
   fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
 
 
