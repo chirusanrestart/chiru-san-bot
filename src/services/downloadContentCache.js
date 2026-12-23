@@ -20,7 +20,7 @@ function normalizeSourceUrl(rawUrl) {
         const url = new URL(String(rawUrl));
         url.hash = "";
         for (const key of [...url.searchParams.keys()]) {
-            if (/^(utm_.+|fbclid|gclid|igshid|si)$/i.test(key)) {
+            if (/^(utm_.+|fbclid|gclid|igshid)$/i.test(key)) {
                 url.searchParams.delete(key);
             }
         }
