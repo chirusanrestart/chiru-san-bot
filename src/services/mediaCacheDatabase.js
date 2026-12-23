@@ -45,8 +45,10 @@ function createSchema(target) {
 
 function migrateLegacyMediaCacheRecords(target) {
     if (legacyMigrationDone) return;
-    legacyMigrationDone = true;
-    if (!databasePersistent) return;
+    if (!databasePersistent) {
+        legacyMigrationDone = true;
+        return;
+    }
 
     const sourceStatus = getGachaDatabaseStatus();
     if (!sourceStatus.persistent || sourceStatus.path === ":memory:") return;
@@ -56,7 +58,10 @@ function migrateLegacyMediaCacheRecords(target) {
 
     const legacyRecords = readGachaRecords(LEGACY_NAMESPACE);
     const entries = Object.entries(legacyRecords);
-    if (entries.length === 0) return;
+    if (entries.length === 0) {
+        legacyMigrationDone = true;
+        return;
+    }
 
     const insert = target.prepare(
         "INSERT OR IGNORE INTO media_cache_records (record_key, data_json, updated_at) VALUES (?, ?, ?)"
@@ -84,6 +89,7 @@ function migrateLegacyMediaCacheRecords(target) {
     } else {
         warn("⚠️ gacha.sqlite está somente para leitura; registros antigos foram preservados após a cópia.");
     }
+    legacyMigrationDone = true;
 }
 
 function openDatabase() {
