@@ -1,48 +1,49 @@
-# Processed Media Cache Design
+# WhatsApp Remote Media Reference Cache
 
 ## Goal
 
-Repeated media commands should reuse already-downloaded source bytes and already-generated output when the source identity/content and every output-affecting option are identical. A cache hit must skip expensive API/FFmpeg conversion, repeated Pinterest search/download for the same pack, and repeat downloads of the same quoted WhatsApp image where a stable message ID is available.
+Reuse media already uploaded to WhatsApp without retaining source or processed media files on the phone. The local cache stores only lookup keys and upload metadata. On a valid hit, Whatsmeow sends a fresh WhatsApp message using the existing remote media reference, skipping the Node download/conversion pipeline.
 
-## Current findings
+## Storage boundary
 
-- `.s` downloads the source and runs the Melissa API or local sticker encoder on every invocation.
-- `.pack` records query history, then searches/processes a new pack on every invocation. The history record is not an artifact cache.
-- `.hd` and `.hd2` through `.hd6`, `.upscale`, `.upscale2`, `.toimg`, `.togif`, `.figsom`, and `.nord` perform deterministic media transformations without a shared processed-output cache.
-- `.lote` processes each incoming image through the sticker API and can reuse the same per-image sticker result.
-- `.casar` must still register the marriage and build its current caption/date; only the final card rendering may be reused when its complete SVG input is identical.
-- `.mp4` already uses the URL-based download cache. `.mp3` currently calls the downloader without it.
-- The Go Whatsmeow cache stores WhatsApp upload references, not Node's processed output files. Its SQLite bridge currently excludes only the Node download-cache prefix.
+- WhatsApp remains the remote media host.
+- The device stores only metadata in the existing data/media-cache.sqlite namespace: hashes, DirectPath/URL, MediaKey, file lengths, sidecar/thumbnail references, pack protobuf metadata, upload time, and expiry.
+- No source image, processed sticker, GIF, pack ZIP, or audio bytes are persisted as cache artifacts.
+- Existing command pipelines may still use short-lived temporary files while processing a cache miss; their current cleanup behavior remains responsible for removing them.
+- MediaKey is decryption material. The existing SQLite file permissions and Go-owned namespace isolation must remain intact.
 
-## Design
+## Expiration
 
-Create one Node-owned, content-addressed processed-artifact cache backed by the existing `data/media-cache.sqlite` metadata table and files under `downloads/processed-media-cache/`.
+The initial local maximum is **24 hours from upload**. When WhatsApp supplies a signed CDN expiry (oe) in the upload URL or DirectPath, the usable expiry is the earlier of:
+- the signed expiry minus the existing five-minute safety margin; or
+- upload time plus 24 hours.
 
-The public interface is `getOrCreateMediaArtifacts({ operation, input, options, produce, ttlMs, maxCacheBytes, cacheDirectory })`. `input` is a Buffer or string; the cache key includes the operation name, SHA-256 of the input, stable serialization of all output-affecting options, and a cache/pipeline version. `produce` returns one Buffer or an array of Buffers. The result is `{ artifacts: Buffer[], cacheHit: boolean }`.
+If no signed expiry is supplied, use upload time plus 24 hours. A cache hit never renews or extends the expiry. A new upload creates a new reference and a new expiry. Expired records are pruned on cache initialization and removed when looked up. If WhatsApp rejects a reference before its recorded expiry, invalidate that logical reference and the matching content-addressed upload record, then fall back to the existing download/process/upload path.
 
-Default TTL and total cache limit match the existing download cache: six hours and 512 MiB. Files are written to a temporary per-key directory and atomically promoted; SQLite metadata is written only after artifact writes succeed. Expired, missing, size-mismatched, or unreadable artifacts are treated as cache misses and removed safely. Eviction considers only this cache's own namespace and uses least-recently-used metadata. Concurrent identical requests share one in-flight producer. Cache read/write failures must not prevent the existing command pipeline from completing.
+WhatsApp message timestamps identify the source message; they are not cache TTL clocks. Source identity uses the WhatsApp chat JID, message ID, participant (when available), and media type. messageTimestamp may be retained for diagnostics later, but it does not determine expiry.
 
-Add `getMessageMediaCacheIdentity(msg, mediaType)` and `downloadMediaCached(message, mediaType, identity)` for image/sticker inputs. The identity includes the chat JID, source message ID, source participant, and media type. For quoted messages, use the quoted message's stanza ID/participant; for directly attached media, use the current message key. If a stable ID is unavailable, fall back to the current download path. This allows repeated commands against the same WhatsApp message to reuse the original bytes without downloading them again. When the same photo is sent as a new message, the processing cache still hits by source-content hash after the new download.
+## Two-level key model
 
-Use the Node-owned key prefix `processed-media:v1:`. The Whatsmeow SQLite bridge must exclude both `download-content:v1:` and `processed-media:v1:` records from data returned to Go; Go-owned Whatsmeow media records remain unchanged.
+1. **Content key:** the existing Go cache hashes the final processed bytes, account/session scope, and media kind. This prevents uploading the same output bytes to WhatsApp twice.
+2. **Logical reference key:** a deterministic SHA-256 key maps a source operation to the upload metadata already stored under its content key. This lookup happens before Node downloads or processes the source.
 
-## Command coverage
+The logical key includes the operation name, source identity or normalized query, and every output-affecting option. It is account-scoped again by the Go cache entry ID. Alias rows copy the original upload expiry unchanged. They contain no media bytes.
 
-- Source image/sticker download reuse: `.s`, `.hd`, `.hd2` to `.hd6`, `.upscale`, `.upscale2`, `.toimg`, `.nord`, and `.lote`.
-- Processed sticker: `.s` and per-image `.lote`, keyed by source content and exact sticker metadata/encoder options.
-- Whole pack: `.pack`, keyed by normalized search query plus exact output metadata/requester fields. `rememberMegapack` still runs for every command. Cache only a complete pack with at least five valid stickers.
-- Image transformations: `.hd`, `.hd2` to `.hd6`, `.upscale`, `.upscale2`, `.toimg`, and `.nord`. Dimensions, profile, aspect-ratio mode, and other output-affecting options are part of each key.
-- Video transformations: `.togif`, keyed by video content and duration; `.figsom`, keyed by video content and encoder settings, storing sticker and audio as one artifact set.
-- Wedding card: `.casar` caches only the render keyed by the complete SVG. Marriage creation, participant lookup, caption, and date calculation still run normally.
-- Download: `.mp3` will use the existing `Downloader.downloadCached` path, matching `.mp4`. `.mp4` is unchanged.
+## Current integrations
 
-No dedicated cache is added to metadata-only commands such as `.autor`, `.nomefig`, `.nomepack`, `.autorpack`, or `.metapack` in this change. No AI generation result or externally stateful action is cached.
+- .s: key from the original quoted/direct WhatsApp message identity, source media type, animation state, and sticker author/name. It checks the reference before download/conversion and supplies the key on the normal send so Go can save the alias after a successful upload.
+- .pack: key from normalized query, requester, and pack metadata. rememberMegapack still runs for every request. Batch pack commands bypass the alias to avoid re-sending the same pack for every batch item. The original complete pack metadata is kept with the remote upload record so a hit can reconstruct the StickerPackMessage without the original ZIP or thumbnail files.
+- Generic Go reference lookup supports image, video, audio, document, sticker, and sticker-pack message kinds; command-level aliases should be added only where stable source identity and exact output options are known.
 
-## Safety and compatibility
+## Failure and compatibility behavior
 
-- Cache metadata and artifacts are Node-owned; source and processed image files use private filesystem permissions.
-- No cache database, session database, or existing media is deleted as part of rollout.
-- Cache misses and cache storage failures retain the current API/local fallback behavior.
-- The Go media cache and native sticker-pack transport remain responsible for WhatsApp upload reuse.
-- The Baileys rollback path and production/default runtime behavior are not intentionally changed.
-- Changes stay on `migration/video-media-cache`; the PR remains draft until device tests and CI verification are complete.
+- Missing key, missing row, expired row, or rejected WhatsApp reference is a cache miss.
+- Cache lookup failures in .s/.pack are logged and fall through to the current pipeline.
+- The Whatsmeow content-hash upload cache remains in place.
+- Node-owned download-content rows remain excluded from the Go bridge; Go-owned media reference rows remain within whatsmeow-media-cache:v1.
+- Baileys paths are unchanged and continue to use their current send flow.
+- The work stays on migration/video-media-cache; PR #47 remains draft until CI and device verification are complete.
+
+## Next integrations
+
+Add the same logical-reference pattern to .lote, deterministic image conversions (.hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord), .togif, .figsom, and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. .mp3/.mp4 URL download caching remains a separate existing mechanism and must not be silently converted into persistent local artifact storage.
