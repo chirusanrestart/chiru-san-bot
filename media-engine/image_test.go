@@ -185,3 +185,29 @@ func jpegWithExifOrientation(orientation byte) []byte {
 	jpeg = append(jpeg, payload...)
 	return append(jpeg, 0xff, 0xd9)
 }
+
+func TestDecodeImageReadsWebPInput(t *testing.T) {
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "source.webp")
+
+	source := image.NewNRGBA(image.Rect(0, 0, 5, 3))
+	source.SetNRGBA(2, 1, color.NRGBA{R: 30, G: 180, B: 220, A: 255})
+	file, err := os.Create(inputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := webp.Encode(file, source, webp.EncodeOptions{Lossless: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	decoded, err := decodeImage(inputPath)
+	if err != nil {
+		t.Fatalf("decodeImage rejected a valid WebP input: %v", err)
+	}
+	if decoded.Bounds().Dx() != 5 || decoded.Bounds().Dy() != 3 {
+		t.Fatalf("expected 5x3 source bounds, got %v", decoded.Bounds())
+	}
+}
