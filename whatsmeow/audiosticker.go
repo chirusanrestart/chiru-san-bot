@@ -69,6 +69,8 @@ func sendAudioSticker(
 	to types.JID,
 	stickerPath string,
 	audioPath string,
+	stickerReferenceKey string,
+	audioReferenceKey string,
 ) (whatsmeow.SendResponse, error) {
 	if client == nil || !client.IsConnected() || !client.IsLoggedIn() {
 		return whatsmeow.SendResponse{}, errors.New("WhatsApp ainda não está conectado")
@@ -118,6 +120,17 @@ func sendAudioSticker(
 	)
 	if err != nil {
 		return whatsmeow.SendResponse{}, fmt.Errorf("upload OGG da FigSom: %w", err)
+	}
+
+	if stickerReferenceKey != "" {
+		if cacheErr := mediaCache.SaveMediaReference(sessionScope, mediacache.KindSticker, stickerReferenceKey, stickerKey); cacheErr != nil {
+			fmt.Fprintln(os.Stderr, "whatsmeow: could not save FigSom sticker reference:", cacheErr)
+		}
+	}
+	if audioReferenceKey != "" {
+		if cacheErr := mediaCache.SaveMediaReference(sessionScope, mediacache.KindAudio, audioReferenceKey, audioKey); cacheErr != nil {
+			fmt.Fprintln(os.Stderr, "whatsmeow: could not save FigSom audio reference:", cacheErr)
+		}
 	}
 
 	message, err := buildAudioStickerMessage(stickerUpload, audioUpload)
