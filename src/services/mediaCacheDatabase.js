@@ -10,9 +10,7 @@ import {
 
 const LEGACY_NAMESPACE = "whatsmeow-media-cache:v1";
 const LEGACY_DOWNLOAD_CONTENT_PREFIX = "download-content:v1:";
-const LEGACY_DOWNLOAD_CONTENT_DIR = path.resolve(
-    process.env.CHIRU_LEGACY_DOWNLOAD_CONTENT_CACHE_DIR?.trim() || path.join("downloads", "content-cache")
-);
+const LEGACY_DOWNLOAD_CONTENT_DIR = path.resolve("downloads", "content-cache");
 
 function resolveMediaCacheDatabasePath() {
     const configured = process.env.MEDIA_CACHE_DB_FILE?.trim();
