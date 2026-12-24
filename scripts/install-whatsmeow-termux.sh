@@ -102,10 +102,12 @@ case "$ARCH" in
   aarch64|arm64)
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
+    VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
+    VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
     ;;
   *)
     fail "Arquitetura Termux não suportada: $ARCH. Esperado: aarch64 ou arm."
@@ -242,6 +244,38 @@ ACTUAL_MEDIA_ENGINE_SHA256="$(sha256sum "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" | c
 [ "$ACTUAL_MEDIA_ENGINE_SHA256" = "$EXPECTED_MEDIA_ENGINE_SHA256" ] ||
   fail "O checksum do motor multimídia não confere. O arquivo foi rejeitado."
 
+VULKAN_HELPER_URL="$(jq -er --arg name "$VULKAN_HELPER_BINARY_NAME" '
+  .assets[] | select(.name == $name) | .browser_download_url
+' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release do Media Engine ainda não contém $VULKAN_HELPER_BINARY_NAME."
+
+printf 'Baixando o helper Vulkan %s...\n' "$VULKAN_HELPER_BINARY_NAME"
+curl -fLsS "$VULKAN_HELPER_URL" -o "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" ||
+  fail "Não foi possível baixar o helper Vulkan."
+
+EXPECTED_VULKAN_SHA256="$(
+  awk -v name="$VULKAN_HELPER_BINARY_NAME" '
+    NF >= 2 {
+      filename = $NF
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
+      while ((slash = index(filename, "/")) > 0) {
+        filename = substr(filename, slash + 1)
+      }
+      if (filename == name) {
+        print $1
+        exit
+      }
+    }
+  ' "$TMP_DIR/media-engine-SHA256SUMS"
+)"
+[[ "$EXPECTED_VULKAN_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum do helper Vulkan está ausente ou inválido."
+
+ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_VULKAN_SHA256" = "$EXPECTED_VULKAN_SHA256" ] ||
+  fail "O checksum do helper Vulkan não confere. O arquivo foi rejeitado."
+
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
@@ -282,6 +316,7 @@ fi
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
+install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
 
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"

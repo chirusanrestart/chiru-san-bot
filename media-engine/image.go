@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -12,7 +14,11 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gen2brain/vpx/webp"
 	xdraw "golang.org/x/image/draw"
@@ -361,4 +367,180 @@ func applyOrientation(src image.Image, orientation int) image.Image {
 		}
 	}
 	return output
+}
+
+
+// gpuFitGeometry matches fitToSquare's aspect-preserving, centered layout.
+func gpuFitGeometry(width, height, size int) (contentWidth, contentHeight, offsetX, offsetY int, err error) {
+	if err := validateImageDimensions(width, height); err != nil {
+		return 0, 0, 0, 0, err
+	}
+	if size <= 0 {
+		return 0, 0, 0, 0, fmt.Errorf("invalid target size %d", size)
+	}
+
+	scaleX := float64(size) / float64(width)
+	scaleY := float64(size) / float64(height)
+	scale := scaleX
+	if scaleY < scale {
+		scale = scaleY
+	}
+
+	contentWidth = int(float64(width)*scale + 0.5)
+	contentHeight = int(float64(height)*scale + 0.5)
+	if contentWidth < 1 {
+		contentWidth = 1
+	}
+	if contentHeight < 1 {
+		contentHeight = 1
+	}
+	if contentWidth > size {
+		contentWidth = size
+	}
+	if contentHeight > size {
+		contentHeight = size
+	}
+	offsetX = (size - contentWidth) / 2
+	offsetY = (size - contentHeight) / 2
+	return contentWidth, contentHeight, offsetX, offsetY, nil
+}
+
+func contiguousNRGBA(source image.Image) (*image.NRGBA, error) {
+	if source == nil {
+		return nil, errors.New("source image is nil")
+	}
+	bounds := source.Bounds()
+	if err := validateImageDimensions(bounds.Dx(), bounds.Dy()); err != nil {
+		return nil, err
+	}
+
+	normalized := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	stdDraw.Draw(normalized, normalized.Bounds(), source, bounds.Min, stdDraw.Src)
+	return normalized, nil
+}
+
+func resolveVulkanHelperPath() string {
+	if configured := strings.TrimSpace(os.Getenv("CHIRU_MEDIA_VULKAN_BIN")); configured != "" {
+		return filepath.Clean(configured)
+	}
+
+	if executable, err := os.Executable(); err == nil {
+		sibling := filepath.Join(filepath.Dir(executable), "chiru-media-vulkan")
+		if info, statErr := os.Stat(sibling); statErr == nil && info.Mode().IsRegular() {
+			return sibling
+		}
+	}
+	return filepath.Join("media-engine", "dist", "chiru-media-vulkan")
+}
+
+func resizeWithVulkan(source *image.NRGBA, contentWidth, contentHeight, offsetX, offsetY int) (*image.NRGBA, string, error) {
+	if source == nil {
+		return nil, "", errors.New("source image is nil")
+	}
+	expectedInputBytes := source.Rect.Dx() * source.Rect.Dy() * 4
+	if source.Stride != source.Rect.Dx()*4 || len(source.Pix) != expectedInputBytes {
+		return nil, "", errors.New("source RGBA buffer is not contiguous")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	command := exec.CommandContext(
+		ctx,
+		resolveVulkanHelperPath(),
+		"resize-rgba",
+		strconv.Itoa(source.Rect.Dx()),
+		strconv.Itoa(source.Rect.Dy()),
+		strconv.Itoa(contentWidth),
+		strconv.Itoa(contentHeight),
+		strconv.Itoa(offsetX),
+		strconv.Itoa(offsetY),
+	)
+
+	command.Stdin = bytes.NewReader(source.Pix)
+	var output bytes.Buffer
+	var diagnostics bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &diagnostics
+	if err := command.Run(); err != nil {
+		reason := strings.Join(strings.Fields(diagnostics.String()), " ")
+		if ctx.Err() != nil {
+			reason = ctx.Err().Error()
+		}
+		if reason == "" {
+			reason = err.Error()
+		}
+		return nil, "", fmt.Errorf("Vulkan helper failed: %s", reason)
+	}
+
+	status := strings.TrimSpace(diagnostics.String())
+	parts := strings.SplitN(status, "|", 3)
+	if len(parts) != 3 || parts[0] != "VULKAN_OK" || parts[1] != "GPU" || strings.TrimSpace(parts[2]) == "" {
+		return nil, "", errors.New("Vulkan helper did not confirm a physical GPU")
+	}
+
+	expectedOutputBytes := stickerSize * stickerSize * 4
+	if output.Len() != expectedOutputBytes {
+		return nil, "", fmt.Errorf("Vulkan helper returned %d bytes, expected %d", output.Len(), expectedOutputBytes)
+	}
+
+	resized := &image.NRGBA{
+		Pix:    output.Bytes(),
+		Stride: stickerSize * 4,
+		Rect:   image.Rect(0, 0, stickerSize, stickerSize),
+	}
+	return resized, strings.TrimSpace(parts[2]), nil
+}
+
+func convertGPUStickerToWebP(inputPath, outputPath string, quality int) (string, error) {
+	if quality < 1 || quality > 100 {
+		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
+
+	decoded, err := decodeImage(inputPath)
+	if err != nil {
+		return "", err
+	}
+	source, err := contiguousNRGBA(decoded)
+	if err != nil {
+		return "", fmt.Errorf("normalize source image: %w", err)
+	}
+
+	contentWidth, contentHeight, offsetX, offsetY, err := gpuFitGeometry(
+		source.Rect.Dx(), source.Rect.Dy(), stickerSize,
+	)
+	if err != nil {
+		return "", fmt.Errorf("calculate sticker geometry: %w", err)
+	}
+
+	fitted, device, vulkanErr := resizeWithVulkan(
+		source, contentWidth, contentHeight, offsetX, offsetY,
+	)
+	report := ""
+	if vulkanErr != nil {
+		fitted, err = fitToSquare(decoded, stickerSize)
+		if err != nil {
+			return "", fmt.Errorf("CPU fallback after Vulkan failure: %w", err)
+		}
+		reason := strings.Join(strings.Fields(vulkanErr.Error()), " ")
+		if len(reason) > 180 {
+			reason = reason[:180]
+		}
+		report = "backend=CPU; fallback=" + reason
+	} else {
+		report = "backend=Vulkan-GPU; device=" + device
+	}
+
+	err = writeAtomically(outputPath, func(dst io.Writer) error {
+		return webp.Encode(dst, fitted, webp.EncodeOptions{
+			Quality: quality,
+			Method:  0,
+			Exact:   true,
+			Threads: 1,
+		})
+	})
+	if err != nil {
+		return "", err
+	}
+	return report, nil
 }

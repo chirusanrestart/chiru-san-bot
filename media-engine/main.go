@@ -12,11 +12,11 @@ func usage() string {
 	return "Chiru Media Engine\n\n" +
 		"Usage:\n" +
 		"  chiru-media-engine sticker-webp INPUT OUTPUT [QUALITY]\n" +
-		"  chiru-media-engine webp-to-png INPUT OUTPUT\n" +
+		"  chiru-media-engine webp-to-png INPUT OUTPUT\n  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"\n" +
 		"Commands:\n" +
 		"  sticker-webp  Fit a still image into a transparent 512x512 WebP sticker.\n" +
-		"  webp-to-png   Decode the first WebP frame into a PNG image.\n"
+		"  webp-to-png   Decode the first WebP frame into a PNG image.\n  gpu-sticker-webp  Resize one still image to a 512x512 WebP sticker using Vulkan when available.\n"
 }
 
 func run(args []string) error {
@@ -46,6 +46,28 @@ func run(args []string) error {
 			return fmt.Errorf("invalid quality %d: must be from 1 to 100", quality)
 		}
 		return convertStickerToWebP(args[1], args[2], quality)
+
+	case "gpu-sticker-webp":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("gpu-sticker-webp expects INPUT OUTPUT [QUALITY]\n" + usage())
+		}
+		quality := 80
+		if len(args) == 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		if quality < 1 || quality > 100 {
+			return fmt.Errorf("invalid quality %d: must be from 1 to 100", quality)
+		}
+		report, err := convertGPUStickerToWebP(args[1], args[2], quality)
+		if err != nil {
+			return err
+		}
+		fmt.Println(report)
+		return nil
 
 	case "webp-to-png":
 		if len(args) != 3 {

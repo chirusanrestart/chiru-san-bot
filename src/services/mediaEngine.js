@@ -5,7 +5,8 @@ import path from "node:path";
 const execFileAsync = promisify(execFile);
 const SUPPORTED_COMMANDS = new Set([
     "sticker-webp",
-    "webp-to-png"
+    "webp-to-png",
+    "gpu-sticker-webp"
 ]);
 
 function resolveBinaryPath() {
