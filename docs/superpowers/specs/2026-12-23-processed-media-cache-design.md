@@ -2,7 +2,7 @@
 
 ## Goal
 
-Repeated media commands should reuse the already-generated output for identical source content and identical processing options. A cache hit must skip expensive API/FFmpeg conversion, Pinterest search/download for a repeated pack, and other deterministic processing while preserving each command's normal send and state-changing behavior.
+Repeated media commands should reuse already-downloaded source bytes and already-generated output when the source identity/content and every output-affecting option are identical. A cache hit must skip expensive API/FFmpeg conversion, repeated Pinterest search/download for the same pack, and repeat downloads of the same quoted WhatsApp image where a stable message ID is available.
 
 ## Current findings
 
@@ -22,11 +22,14 @@ The public interface is `getOrCreateMediaArtifacts({ operation, input, options, 
 
 Default TTL and total cache limit match the existing download cache: six hours and 512 MiB. Files are written to a temporary per-key directory and atomically promoted; SQLite metadata is written only after artifact writes succeed. Expired, missing, size-mismatched, or unreadable artifacts are treated as cache misses and removed safely. Eviction considers only this cache's own namespace and uses least-recently-used metadata. Concurrent identical requests share one in-flight producer. Cache read/write failures must not prevent the existing command pipeline from completing.
 
+Add `getMessageMediaCacheIdentity(msg, mediaType)` and `downloadMediaCached(message, mediaType, identity)` for image/sticker inputs. The identity includes the chat JID, source message ID, source participant, and media type. For quoted messages, use the quoted message's stanza ID/participant; for directly attached media, use the current message key. If a stable ID is unavailable, fall back to the current download path. This allows repeated commands against the same WhatsApp message to reuse the original bytes without downloading them again. When the same photo is sent as a new message, the processing cache still hits by source-content hash after the new download.
+
 Use the Node-owned key prefix `processed-media:v1:`. The Whatsmeow SQLite bridge must exclude both `download-content:v1:` and `processed-media:v1:` records from data returned to Go; Go-owned Whatsmeow media records remain unchanged.
 
 ## Command coverage
 
-- Processed sticker: `.s` and per-image `.lote`.
+- Source image/sticker download reuse: `.s`, `.hd`, `.hd2` to `.hd6`, `.upscale`, `.upscale2`, `.toimg`, `.nord`, and `.lote`.
+- Processed sticker: `.s` and per-image `.lote`, keyed by source content and exact sticker metadata/encoder options.
 - Whole pack: `.pack`, keyed by normalized search query plus exact output metadata/requester fields. `rememberMegapack` still runs for every command. Cache only a complete pack with at least five valid stickers.
 - Image transformations: `.hd`, `.hd2` to `.hd6`, `.upscale`, `.upscale2`, `.toimg`, and `.nord`. Dimensions, profile, aspect-ratio mode, and other output-affecting options are part of each key.
 - Video transformations: `.togif`, keyed by video content and duration; `.figsom`, keyed by video content and encoder settings, storing sticker and audio as one artifact set.
@@ -37,6 +40,7 @@ No dedicated cache is added to metadata-only commands such as `.autor`, `.nomefi
 
 ## Safety and compatibility
 
+- Cache metadata and artifacts are Node-owned; source and processed image files use private filesystem permissions.
 - No cache database, session database, or existing media is deleted as part of rollout.
 - Cache misses and cache storage failures retain the current API/local fallback behavior.
 - The Go media cache and native sticker-pack transport remain responsible for WhatsApp upload reuse.
