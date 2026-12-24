@@ -3,6 +3,8 @@ package mediacache
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -65,6 +67,7 @@ type MediaOptions struct {
 	StickerPackImageDataHash  string
 	StickerPackSize           uint64
 	StickerPackStickers       []*waE2E.StickerPackMessage_Sticker
+	StickerPackMetadata       *waE2E.StickerPackMessage
 }
 
 // KeyFor returns a deterministic, account- and media-kind-scoped key.
@@ -79,6 +82,23 @@ func KeyFor(sessionScope string, kind MediaKind, data []byte) string {
 	_, _ = h.Write([]byte(kind))
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// KeyForStickerPack identifies the archive and tray thumbnail as one cache
+// entry. It includes the account scope, both content hashes, and both lengths.
+func KeyForStickerPack(sessionScope string, zipSHA256 []byte, zipSize uint64, thumbnail []byte) string {
+	scopeHash := sha256.Sum256([]byte(strings.TrimSpace(sessionScope)))
+	thumbnailHash := sha256.Sum256(thumbnail)
+	h := sha256.New()
+	_, _ = h.Write([]byte("whatsmeow-sticker-pack-cache-v1\x00"))
+	_, _ = h.Write(scopeHash[:])
+	var sizes [16]byte
+	binary.BigEndian.PutUint64(sizes[:8], zipSize)
+	binary.BigEndian.PutUint64(sizes[8:], uint64(len(thumbnail)))
+	_, _ = h.Write(sizes[:])
+	_, _ = h.Write(zipSHA256)
+	_, _ = h.Write(thumbnailHash[:])
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -371,27 +391,69 @@ func buildMediaMessage(record uploadRecord, kind MediaKind, options MediaOptions
 		return &waE2E.Message{StickerMessage: msg}, nil
 
 	case KindStickerPack:
-		msg := &waE2E.StickerPackMessage{
-			StickerPackID: proto.String(options.StickerPackID),
-			Name: proto.String(options.StickerPackName),
-			Publisher: proto.String(options.StickerPackPublisher),
-			FileLength: proto.Uint64(record.FileLength),
-			FileSHA256: cloneBytes(record.FileSHA256),
-			FileEncSHA256: cloneBytes(record.FileEncSHA256),
-			MediaKey: cloneBytes(record.MediaKey),
-			DirectPath: proto.String(record.DirectPath),
+		var msg *waE2E.StickerPackMessage
+		if options.StickerPackMetadata != nil {
+			cloned, ok := proto.Clone(options.StickerPackMetadata).(*waE2E.StickerPackMessage)
+			if !ok || cloned == nil {
+				return nil, errors.New("could not clone sticker-pack metadata")
+			}
+			msg = cloned
+		} else {
+			msg = &waE2E.StickerPackMessage{
+				StickerPackID: proto.String(options.StickerPackID),
+				Name: proto.String(options.StickerPackName),
+				Publisher: proto.String(options.StickerPackPublisher),
+			}
+			for _, sticker := range options.StickerPackStickers {
+				if sticker == nil {
+					continue
+				}
+				cloned, ok := proto.Clone(sticker).(*waE2E.StickerPackMessage_Sticker)
+				if ok {
+					msg.Stickers = append(msg.Stickers, cloned)
+				}
+			}
 		}
-		if options.Caption != "" { msg.Caption = proto.String(options.Caption) }
-		if options.StickerPackDescription != "" { msg.PackDescription = proto.String(options.StickerPackDescription) }
-		if options.StickerPackTrayIconFileName != "" { msg.TrayIconFileName = proto.String(options.StickerPackTrayIconFileName) }
-		if options.StickerPackImageDataHash != "" { msg.ImageDataHash = proto.String(options.StickerPackImageDataHash) }
-		if options.StickerPackSize > 0 { msg.StickerPackSize = proto.Uint64(options.StickerPackSize) }
-		for _, sticker := range options.StickerPackStickers {
-			if sticker == nil { continue }
-			cloned, ok := proto.Clone(sticker).(*waE2E.StickerPackMessage_Sticker)
-			if ok { msg.Stickers = append(msg.Stickers, cloned) }
+
+		msg.FileLength = proto.Uint64(record.FileLength)
+		msg.FileSHA256 = cloneBytes(record.FileSHA256)
+		msg.FileEncSHA256 = cloneBytes(record.FileEncSHA256)
+		msg.MediaKey = cloneBytes(record.MediaKey)
+		msg.DirectPath = proto.String(record.DirectPath)
+		msg.StickerPackSize = proto.Uint64(record.FileLength)
+		if !record.UploadedAt.IsZero() {
+			msg.MediaKeyTimestamp = proto.Int64(record.UploadedAt.Unix())
 		}
-		if contextInfo != nil { msg.ContextInfo = contextInfo }
+		if record.ThumbnailDirectPath != "" {
+			msg.ThumbnailDirectPath = proto.String(record.ThumbnailDirectPath)
+		}
+		if len(record.ThumbnailFileSHA256) > 0 {
+			msg.ThumbnailSHA256 = cloneBytes(record.ThumbnailFileSHA256)
+			msg.ImageDataHash = proto.String(base64.StdEncoding.EncodeToString(record.ThumbnailFileSHA256))
+		} else if options.StickerPackImageDataHash != "" {
+			msg.ImageDataHash = proto.String(options.StickerPackImageDataHash)
+		}
+		if len(record.ThumbnailFileEncSHA256) > 0 {
+			msg.ThumbnailEncSHA256 = cloneBytes(record.ThumbnailFileEncSHA256)
+		}
+		if record.ThumbnailHeight > 0 {
+			msg.ThumbnailHeight = proto.Uint32(record.ThumbnailHeight)
+		}
+		if record.ThumbnailWidth > 0 {
+			msg.ThumbnailWidth = proto.Uint32(record.ThumbnailWidth)
+		}
+		if options.Caption != "" {
+			msg.Caption = proto.String(options.Caption)
+		}
+		if options.StickerPackDescription != "" {
+			msg.PackDescription = proto.String(options.StickerPackDescription)
+		}
+		if options.StickerPackTrayIconFileName != "" && msg.GetTrayIconFileName() == "" {
+			msg.TrayIconFileName = proto.String(options.StickerPackTrayIconFileName)
+		}
+		if contextInfo != nil {
+			msg.ContextInfo = contextInfo
+		}
 		return &waE2E.Message{StickerPackMessage: msg}, nil
 	default:
 		return nil, fmt.Errorf("unsupported media kind %q", kind)

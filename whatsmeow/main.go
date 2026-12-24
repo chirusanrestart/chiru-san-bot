@@ -847,7 +847,7 @@ func handleCommand(
 		if to.IsEmpty() {
 			return nil, errors.New("destinatário WhatsApp vazio")
 		}
-		response, err := sendStickerPack(ctx, client, to, command.StickerPack)
+		response, err := sendStickerPack(ctx, client, mediaCache, to, command.StickerPack)
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp sticker pack: %w", err)
 		}

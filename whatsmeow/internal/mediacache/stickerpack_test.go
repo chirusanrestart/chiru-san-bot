@@ -260,3 +260,60 @@ func TestUploadStickerPackDoesNotCacheZIPWhenThumbnailUploadFails(t *testing.T) 
 		t.Fatalf("incomplete ZIP-only upload was cached: %v", cacheErr)
 	}
 }
+
+func TestUploadStickerPackReuploadsWhenEarlierCDNReferenceExpires(t *testing.T) {
+	now := time.Date(2026, 12, 23, 21, 0, 0, 0, time.UTC)
+	zipData := []byte("reusable sticker pack ZIP")
+	zipHash := sha256.Sum256(zipData)
+	thumbnail := []byte("reusable JPEG thumbnail")
+	scope := "account-sticker-pack-expiry"
+	key := KeyForStickerPack(scope, zipHash[:], uint64(len(zipData)), thumbnail)
+	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	currentTime := now
+	cache.now = func() time.Time { return currentTime }
+	uploader := &stickerPackTestUploader{
+		zipExpiresAt:   now.Add(3 * time.Hour),
+		thumbExpiresAt: now.Add(90 * time.Minute),
+	}
+	options := MediaOptions{StickerPackMetadata: &waE2E.StickerPackMessage{
+		StickerPackID: proto.String("expiry-test"),
+		TrayIconFileName: proto.String("tray.jpg"),
+	}}
+
+	upload := func() (*waE2E.StickerPackMessage, error) {
+		return cache.UploadStickerPack(
+			context.Background(),
+			uploader,
+			scope,
+			key,
+			bytes.NewReader(zipData),
+			uint64(len(zipData)),
+			zipHash[:],
+			thumbnail,
+			252,
+			252,
+			options,
+		)
+	}
+
+	if _, err := upload(); err != nil {
+		t.Fatal(err)
+	}
+	if uploader.zipCalls != 1 || uploader.thumbnailCalls != 1 {
+		t.Fatalf("initial uploads = ZIP:%d thumbnail:%d, want one of each", uploader.zipCalls, uploader.thumbnailCalls)
+	}
+
+	// The thumbnail expires first, so the paired cache entry must be refreshed.
+	currentTime = now.Add(90 * time.Minute)
+	uploader.zipExpiresAt = now.Add(5 * time.Hour)
+	uploader.thumbExpiresAt = now.Add(4 * time.Hour)
+	if _, err := upload(); err != nil {
+		t.Fatal(err)
+	}
+	if uploader.zipCalls != 2 || uploader.thumbnailCalls != 2 {
+		t.Fatalf("expired pack uploads = ZIP:%d thumbnail:%d, want both re-uploaded", uploader.zipCalls, uploader.thumbnailCalls)
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,6 +42,13 @@ type Uploader interface {
 	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 }
 
+// StickerPackUploader supports the streamed ZIP upload and the thumbnail upload
+// encrypted with the ZIP's media key. *whatsmeow.Client implements this interface.
+type StickerPackUploader interface {
+	UploadReader(ctx context.Context, plaintext io.Reader, tempFile io.ReadWriteSeeker, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	UploadWithKey(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType, mediaKey []byte) (whatsmeow.UploadResponse, error)
+}
+
 // VideoOptions contains message-specific fields. Upload metadata itself is shared.
 type VideoOptions struct {
 	Mimetype      string
@@ -59,6 +68,11 @@ type uploadRecord struct {
 	FileSHA256        []byte    `json:"fileSHA256"`
 	FileLength        uint64    `json:"fileLength"`
 	StreamingSidecar  []byte    `json:"streamingSidecar"`
+	ThumbnailDirectPath string  `json:"thumbnailDirectPath,omitempty"`
+	ThumbnailFileEncSHA256 []byte `json:"thumbnailFileEncSHA256,omitempty"`
+	ThumbnailFileSHA256 []byte `json:"thumbnailFileSHA256,omitempty"`
+	ThumbnailWidth uint32 `json:"thumbnailWidth,omitempty"`
+	ThumbnailHeight uint32 `json:"thumbnailHeight,omitempty"`
 	UploadedAt        time.Time `json:"uploadedAt"`
 	ExpiresAt         time.Time `json:"expiresAt"`
 }
@@ -284,6 +298,184 @@ func (c *Cache) SendVideo(
 		return whatsmeow.SendResponse{}, err
 	}
 	return client.SendMessage(ctx, to, &waE2E.Message{VideoMessage: video})
+}
+
+type stickerPackHashingReader struct {
+	source io.Reader
+	hasher hash.Hash
+	size   uint64
+}
+
+func (r *stickerPackHashingReader) Read(buffer []byte) (int, error) {
+	n, err := r.source.Read(buffer)
+	if n > 0 {
+		_, _ = r.hasher.Write(buffer[:n])
+		r.size += uint64(n)
+	}
+	return n, err
+}
+
+// UploadStickerPack caches the ZIP and thumbnail as one atomic WhatsApp upload
+// pair. The ZIP remains streamed; the thumbnail reuses the ZIP's MediaKey.
+func (c *Cache) UploadStickerPack(
+	ctx context.Context,
+	uploader StickerPackUploader,
+	sessionScope string,
+	key string,
+	zipReader io.Reader,
+	zipSize uint64,
+	zipSHA256 []byte,
+	thumbnailData []byte,
+	thumbnailWidth uint32,
+	thumbnailHeight uint32,
+	options MediaOptions,
+) (*waE2E.StickerPackMessage, error) {
+	entryID, err := mediaEntryID(sessionScope, KindStickerPack, key)
+	if err != nil {
+		return nil, err
+	}
+	if uploader == nil {
+		return nil, errors.New("sticker-pack uploader cannot be nil")
+	}
+
+	unlock := c.lockFor(entryID)
+	defer unlock()
+
+	if cached, cacheErr := c.GetMediaMessage(sessionScope, KindStickerPack, key, options); cacheErr == nil {
+		pack := cached.GetStickerPackMessage()
+		if pack != nil &&
+			pack.GetThumbnailDirectPath() != "" &&
+			len(pack.GetThumbnailSHA256()) == sha256.Size &&
+			len(pack.GetThumbnailEncSHA256()) == sha256.Size &&
+			pack.GetThumbnailWidth() > 0 &&
+			pack.GetThumbnailHeight() > 0 {
+			fmt.Fprintf(os.Stderr, "[media-cache] HIT sticker-pack %s\n", key[:12])
+			return pack, nil
+		}
+
+		// An incomplete or legacy ZIP-only entry cannot be used as a pack.
+		c.mu.Lock()
+		delete(c.entries, entryID)
+		deleteErr := c.deleteEntryLocked(entryID)
+		c.mu.Unlock()
+		if deleteErr != nil {
+			return nil, fmt.Errorf("remove incomplete sticker-pack cache entry: %w", deleteErr)
+		}
+	} else if !errors.Is(cacheErr, ErrCacheMiss) {
+		return nil, cacheErr
+	}
+
+	if zipReader == nil || len(thumbnailData) == 0 {
+		return nil, ErrSourceRequired
+	}
+	if zipSize == 0 || len(zipSHA256) != sha256.Size || thumbnailWidth == 0 || thumbnailHeight == 0 {
+		return nil, errors.New("sticker-pack ZIP hash, size, and thumbnail dimensions are required")
+	}
+	if KeyForStickerPack(sessionScope, zipSHA256, zipSize, thumbnailData) != key {
+		return nil, errors.New("sticker-pack ZIP and thumbnail do not match the supplied cache key")
+	}
+
+	fmt.Fprintf(os.Stderr, "[media-cache] MISS sticker-pack %s\n", key[:12])
+	source := &stickerPackHashingReader{source: zipReader, hasher: sha256.New()}
+	packUpload, err := uploader.UploadReader(ctx, source, nil, whatsmeow.MediaStickerPack)
+	if err != nil {
+		return nil, fmt.Errorf("upload sticker-pack ZIP: %w", err)
+	}
+	if source.size != zipSize || !bytes.Equal(source.hasher.Sum(nil), zipSHA256) {
+		return nil, errors.New("sticker-pack ZIP bytes changed during upload")
+	}
+	if err := validateStickerPackUploadResponse(packUpload, zipSize, zipSHA256); err != nil {
+		return nil, fmt.Errorf("validate sticker-pack ZIP upload: %w", err)
+	}
+
+	thumbnailUpload, err := uploader.UploadWithKey(
+		ctx,
+		thumbnailData,
+		whatsmeow.MediaStickerPackThumbnail,
+		packUpload.MediaKey,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("upload sticker-pack thumbnail: %w", err)
+	}
+	thumbnailHash := sha256.Sum256(thumbnailData)
+	if err := validateStickerPackUploadResponse(thumbnailUpload, uint64(len(thumbnailData)), thumbnailHash[:]); err != nil {
+		return nil, fmt.Errorf("validate sticker-pack thumbnail upload: %w", err)
+	}
+	if !bytes.Equal(thumbnailUpload.MediaKey, packUpload.MediaKey) {
+		return nil, errors.New("sticker-pack thumbnail upload did not preserve the ZIP media key")
+	}
+
+	now := c.now()
+	expiresAt := uploadExpiry(packUpload, now)
+	if thumbnailExpiry := uploadExpiry(thumbnailUpload, now); thumbnailExpiry.Before(expiresAt) {
+		expiresAt = thumbnailExpiry
+	}
+	if !expiresAt.After(now) {
+		return nil, errors.New("WhatsApp returned an already-expired sticker-pack upload reference")
+	}
+
+	record := uploadRecord{
+		URL:                     packUpload.URL,
+		DirectPath:              packUpload.DirectPath,
+		MediaKey:                cloneBytes(packUpload.MediaKey),
+		FileEncSHA256:           cloneBytes(packUpload.FileEncSHA256),
+		FileSHA256:              cloneBytes(packUpload.FileSHA256),
+		FileLength:              packUpload.FileLength,
+		ThumbnailDirectPath:     thumbnailUpload.DirectPath,
+		ThumbnailFileEncSHA256:  cloneBytes(thumbnailUpload.FileEncSHA256),
+		ThumbnailFileSHA256:     cloneBytes(thumbnailUpload.FileSHA256),
+		ThumbnailWidth:          thumbnailWidth,
+		ThumbnailHeight:         thumbnailHeight,
+		UploadedAt:              now,
+		ExpiresAt:               expiresAt,
+	}
+
+	message, err := buildMediaMessage(record, KindStickerPack, options)
+	if err != nil {
+		return nil, fmt.Errorf("build cached StickerPackMessage: %w", err)
+	}
+	pack := message.GetStickerPackMessage()
+	if pack == nil {
+		return nil, errors.New("sticker-pack cache did not build a StickerPackMessage")
+	}
+
+	c.mu.Lock()
+	c.entries[entryID] = record
+	err = c.saveEntryLocked(entryID, record)
+	if err != nil {
+		delete(c.entries, entryID)
+	}
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	return pack, nil
+}
+
+func validateStickerPackUploadResponse(
+	response whatsmeow.UploadResponse,
+	expectedLength uint64,
+	expectedSHA256 []byte,
+) error {
+	switch {
+	case response.URL == "":
+		return errors.New("WhatsApp upload response has an empty URL")
+	case response.DirectPath == "":
+		return errors.New("WhatsApp upload response has an empty DirectPath")
+	case len(response.MediaKey) != 32:
+		return errors.New("WhatsApp upload response MediaKey must be 32 bytes")
+	case len(response.FileEncSHA256) != sha256.Size:
+		return errors.New("WhatsApp upload response FileEncSHA256 must be 32 bytes")
+	case len(response.FileSHA256) != sha256.Size:
+		return errors.New("WhatsApp upload response FileSHA256 must be 32 bytes")
+	case response.FileLength != expectedLength:
+		return errors.New("WhatsApp upload response FileLength does not match the source bytes")
+	case !bytes.Equal(response.FileSHA256, expectedSHA256):
+		return errors.New("WhatsApp upload response FileSHA256 does not match the source bytes")
+	default:
+		return nil
+	}
 }
 
 func validateUploadResponse(response whatsmeow.UploadResponse) error {

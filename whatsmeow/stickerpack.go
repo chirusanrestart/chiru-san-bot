@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,13 +13,12 @@ import (
 	"os"
 	"path"
 	"strings"
-	"time"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"github.com/chirusanrestart/chiru-san-bot/whatsmeow/internal/mediacache"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -174,6 +172,7 @@ func readStickerPackThumbnail(filePath string) ([]byte, uint32, uint32, error) {
 func sendStickerPack(
 	ctx context.Context,
 	client *whatsmeow.Client,
+	mediaCache *mediacache.Cache,
 	to types.JID,
 	raw json.RawMessage,
 ) (whatsmeow.SendResponse, error) {
@@ -182,6 +181,12 @@ func sendStickerPack(
 	}
 	if to.IsEmpty() {
 		return whatsmeow.SendResponse{}, errors.New("destinatário WhatsApp vazio")
+	}
+	if mediaCache == nil {
+		return whatsmeow.SendResponse{}, errors.New("cache de mídia Whatsmeow indisponível")
+	}
+	if client.Store == nil || client.Store.ID == nil {
+		return whatsmeow.SendResponse{}, errors.New("identidade da sessão WhatsApp indisponível")
 	}
 
 	var request stickerPackUploadRequest
@@ -208,41 +213,40 @@ func sendStickerPack(
 		return whatsmeow.SendResponse{}, err
 	}
 
-	// UploadReader streams and encrypts the ZIP in Go, generating the master
-	// MediaKey used by the pack protobuf and the thumbnail upload below.
-	packUpload, err := client.UploadReader(ctx, zipFile, nil, whatsmeow.MediaStickerPack)
+	zipInfo, err := zipFile.Stat()
 	if err != nil {
-		return whatsmeow.SendResponse{}, fmt.Errorf("upload do ZIP do sticker pack: %w", err)
+		return whatsmeow.SendResponse{}, fmt.Errorf("inspecionar ZIP do sticker pack: %w", err)
+	}
+	zipHasher := sha256.New()
+	if _, err := io.Copy(zipHasher, zipFile); err != nil {
+		return whatsmeow.SendResponse{}, fmt.Errorf("calcular hash do ZIP do sticker pack: %w", err)
+	}
+	zipSHA256 := zipHasher.Sum(nil)
+	if _, err := zipFile.Seek(0, io.SeekStart); err != nil {
+		return whatsmeow.SendResponse{}, fmt.Errorf("reposicionar ZIP do sticker pack: %w", err)
 	}
 
-	// The thumbnail must use the exact same 32-byte MediaKey as the ZIP.
-	thumbnailUpload, err := client.UploadWithKey(
+	sessionScope := client.Store.ID.String()
+	cacheKey := mediacache.KeyForStickerPack(sessionScope, zipSHA256, uint64(zipInfo.Size()), thumbnailData)
+	cachedPack, err := mediaCache.UploadStickerPack(
 		ctx,
+		client,
+		sessionScope,
+		cacheKey,
+		zipFile,
+		uint64(zipInfo.Size()),
+		zipSHA256,
 		thumbnailData,
-		whatsmeow.MediaStickerPackThumbnail,
-		packUpload.MediaKey,
+		thumbnailWidth,
+		thumbnailHeight,
+		mediacache.MediaOptions{StickerPackMetadata: packMessage},
 	)
 	if err != nil {
-		return whatsmeow.SendResponse{}, fmt.Errorf("upload da miniatura do sticker pack: %w", err)
+		return whatsmeow.SendResponse{}, fmt.Errorf("preparar sticker pack com cache: %w", err)
 	}
 
-	thumbnailHash := sha256.Sum256(thumbnailData)
-	packMessage.FileLength = proto.Uint64(packUpload.FileLength)
-	packMessage.FileSHA256 = packUpload.FileSHA256
-	packMessage.FileEncSHA256 = packUpload.FileEncSHA256
-	packMessage.MediaKey = packUpload.MediaKey
-	packMessage.MediaKeyTimestamp = proto.Int64(time.Now().Unix())
-	packMessage.DirectPath = proto.String(packUpload.DirectPath)
-	packMessage.StickerPackSize = proto.Uint64(packUpload.FileLength)
-	packMessage.ThumbnailDirectPath = proto.String(thumbnailUpload.DirectPath)
-	packMessage.ThumbnailSHA256 = thumbnailUpload.FileSHA256
-	packMessage.ThumbnailEncSHA256 = thumbnailUpload.FileEncSHA256
-	packMessage.ThumbnailHeight = proto.Uint32(thumbnailHeight)
-	packMessage.ThumbnailWidth = proto.Uint32(thumbnailWidth)
-	packMessage.ImageDataHash = proto.String(base64.StdEncoding.EncodeToString(thumbnailHash[:]))
-
 	response, err := client.SendMessage(ctx, to, &waE2E.Message{
-		StickerPackMessage: packMessage,
+		StickerPackMessage: cachedPack,
 	})
 	if err != nil {
 		return whatsmeow.SendResponse{}, fmt.Errorf("enviar StickerPackMessage: %w", err)
