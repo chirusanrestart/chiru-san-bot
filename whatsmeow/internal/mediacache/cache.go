@@ -24,6 +24,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 var (
@@ -73,6 +74,7 @@ type uploadRecord struct {
 	ThumbnailFileSHA256 []byte `json:"thumbnailFileSHA256,omitempty"`
 	ThumbnailWidth uint32 `json:"thumbnailWidth,omitempty"`
 	ThumbnailHeight uint32 `json:"thumbnailHeight,omitempty"`
+	StickerPackMetadata json.RawMessage `json:"stickerPackMetadata,omitempty"`
 	UploadedAt        time.Time `json:"uploadedAt"`
 	ExpiresAt         time.Time `json:"expiresAt"`
 }
@@ -414,6 +416,11 @@ func (c *Cache) UploadStickerPack(
 		return nil, errors.New("WhatsApp returned an already-expired sticker-pack upload reference")
 	}
 
+	packMetadataJSON, err := protojson.Marshal(packMessage)
+	if err != nil {
+		return nil, fmt.Errorf("encode sticker-pack metadata for cache: %w", err)
+	}
+
 	record := uploadRecord{
 		URL:                     packUpload.URL,
 		DirectPath:              packUpload.DirectPath,
@@ -426,6 +433,7 @@ func (c *Cache) UploadStickerPack(
 		ThumbnailFileSHA256:     cloneBytes(thumbnailUpload.FileSHA256),
 		ThumbnailWidth:          thumbnailWidth,
 		ThumbnailHeight:         thumbnailHeight,
+		StickerPackMetadata:     packMetadataJSON,
 		UploadedAt:              now,
 		ExpiresAt:               expiresAt,
 	}
