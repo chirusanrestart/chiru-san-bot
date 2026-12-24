@@ -154,3 +154,36 @@ test("FigSom creates independent references for sticker and audio parts", () => 
     }));
 });
 
+
+
+test("URL media references ignore tracking parameters and fragments", async () => {
+    const mediaKeys = await import("../src/services/mediaReferenceKey.js");
+    assert.equal(typeof mediaKeys.createUrlMediaReferenceKey, "function");
+
+    const first = mediaKeys.createUrlMediaReferenceKey(
+        "https://www.youtube.com/watch?v=abc&utm_source=one#chapter",
+        "mp4",
+        "video",
+        { pipeline: "mp4-download-v1" }
+    );
+    const second = mediaKeys.createUrlMediaReferenceKey(
+        "https://www.youtube.com/watch?utm_campaign=two&v=abc",
+        "mp4",
+        "video",
+        { pipeline: "mp4-download-v1" }
+    );
+    const differentVideo = mediaKeys.createUrlMediaReferenceKey(
+        "https://www.youtube.com/watch?v=other",
+        "mp4",
+        "video",
+        { pipeline: "mp4-download-v1" }
+    );
+
+    assert.equal(first, second);
+    assert.notEqual(first, differentVideo);
+    assert.match(first, /^[a-f0-9]{64}$/);
+    assert.equal(
+        mediaKeys.createUrlMediaReferenceKey("file:///tmp/video.mp4", "mp4", "video"),
+        null
+    );
+});
