@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import test from "node:test";
 
-import gpuCommand from "../src/commands/member/gpu.js";
+import { createGpuCommand } from "../src/commands/member/gpu.js";
+import { runMediaEngine } from "../src/services/mediaEngine.js";
+
+const gpuCommand = createGpuCommand({
+    async downloadMediaToFile(source, type, filePath) {
+        assert.equal(type, "image");
+        await writeFile(filePath, await source.__whatsmeowDownload());
+    },
+    runMediaEngine,
+    async addStickerMetadataBuffer(buffer) {
+        return buffer;
+    }
+});
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 

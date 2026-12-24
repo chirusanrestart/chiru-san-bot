@@ -19,7 +19,8 @@ layout(push_constant) uniform ResizeParameters {
 
 vec4 sampleSource(ivec2 position) {
     uint index = uint(position.y) * parameters.sourceWidth + uint(position.x);
-    return unpackUnorm4x8(sourcePixels.values[index]);
+    vec4 color = unpackUnorm4x8(sourcePixels.values[index]);
+    return vec4(color.rgb * color.a, color.a);
 }
 
 void main() {
@@ -52,5 +53,11 @@ void main() {
         sampleSource(ivec2(bottomRight.x, topLeft.y)), fractionX);
     vec4 bottom = mix(sampleSource(ivec2(topLeft.x, bottomRight.y)),
         sampleSource(bottomRight), fractionX);
-    targetPixels.values[outputIndex] = packUnorm4x8(mix(top, bottom, fractionY));
+    vec4 color = mix(top, bottom, fractionY);
+    if (color.a > 0.0) {
+        color.rgb /= color.a;
+    } else {
+        color.rgb = vec3(0.0);
+    }
+    targetPixels.values[outputIndex] = packUnorm4x8(color);
 }
