@@ -48,6 +48,15 @@ func TestValidateRGBAFrameBatchRejectsCombinedInputOverLimit(t *testing.T) {
 	}
 }
 
+
+func TestValidateRGBAFrameBatchRejectsNonContiguousBuffer(t *testing.T) {
+	source := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	subImage := source.SubImage(image.Rect(1, 1, 3, 3)).(*image.NRGBA)
+	if _, _, err := validateRGBAFrameBatch([]*image.NRGBA{subImage}); err == nil {
+		t.Fatal("expected a non-contiguous RGBA subimage to be rejected")
+	}
+}
+
 func TestResizeRGBAFramesWithVulkanPreservesFrameOrder(t *testing.T) {
 	helper := filepath.Join(t.TempDir(), "fake-vulkan")
 	script := "#!/bin/sh\ncat\nprintf 'VULKAN_OK|GPU|test-device|frames=2\\n' >&2\n"
@@ -78,6 +87,24 @@ func TestResizeRGBAFramesWithVulkanPreservesFrameOrder(t *testing.T) {
 	}
 	if got := outputs[1].NRGBAAt(20, 20); got.G != 255 || got.A != 255 {
 		t.Fatalf("second frame changed or reordered: %#v", got)
+	}
+}
+
+
+func TestResizeRGBAFramesWithVulkanRejectsTruncatedOutput(t *testing.T) {
+	helper := filepath.Join(t.TempDir(), "fake-vulkan")
+	script := "#!/bin/sh\nhead -c 32\nprintf 'VULKAN_OK|GPU|test-device|frames=2\\n' >&2\n"
+	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHIRU_MEDIA_VULKAN_BIN", helper)
+
+	frames := []*image.NRGBA{
+		image.NewNRGBA(image.Rect(0, 0, 512, 512)),
+		image.NewNRGBA(image.Rect(0, 0, 512, 512)),
+	}
+	if _, _, err := resizeRGBAFramesWithVulkan(frames, 512, 512, 0, 0); err == nil {
+		t.Fatal("expected truncated Vulkan output to be rejected")
 	}
 }
 

@@ -112,7 +112,7 @@ func resizeRGBAFramesWithVulkan(
 	go func() {
 		var writeErr error
 		for index, frame := range frames {
-			if _, err := stdin.Write(frame.Pix); err != nil {
+			if _, err := io.Copy(stdin, bytes.NewReader(frame.Pix)); err != nil {
 				writeErr = fmt.Errorf("write Vulkan frame %d: %w", index+1, err)
 				break
 			}
