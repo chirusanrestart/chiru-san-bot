@@ -73,7 +73,7 @@ func run(args []string) error {
 
 	case "gpu-frame-batch":
 		if len(args) < 4 || len(args) > maxGPUFrameBatchFrames+3 {
-			return errors.New("gpu-frame-batch expects OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...] (1-32 frames)\\n" + usage())
+			return errors.New("gpu-frame-batch expects OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...] (1-32 frames)\n" + usage())
 		}
 		quality, err := strconv.Atoi(args[2])
 		if err != nil || quality < 1 || quality > 100 {
