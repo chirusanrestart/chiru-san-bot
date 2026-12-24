@@ -64,8 +64,6 @@ command -v curl >/dev/null 2>&1 || MISSING_PACKAGES+=(curl)
 command -v jq >/dev/null 2>&1 || MISSING_PACKAGES+=(jq)
 command -v node >/dev/null 2>&1 || MISSING_PACKAGES+=(nodejs-lts)
 command -v npm >/dev/null 2>&1 || MISSING_PACKAGES+=(nodejs-lts)
-command -v ruby >/dev/null 2>&1 || MISSING_PACKAGES+=(ruby)
-command -v gem >/dev/null 2>&1 || MISSING_PACKAGES+=(ruby)
 
 if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
   printf 'Instalando dependências ausentes do Termux: %s\n' "${MISSING_PACKAGES[*]}"
@@ -123,12 +121,14 @@ case "$ARCH" in
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
     RUST_BINARY_NAME="chiru-http-probe-android-arm64"
+    INSTALL_CUSTOM_RUBY=0
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
     RUST_BINARY_NAME="chiru-http-probe-android-armv7"
+    INSTALL_CUSTOM_RUBY=1
     ;;
   *)
     fail "Arquitetura Termux não suportada: $ARCH. Esperado: aarch64 ou arm."
@@ -341,6 +341,42 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 
+
+if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
+  RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
+  RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
+  printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\\n'
+  RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
+    fail "Falha de rede ao consultar a release Ruby Termux."
+
+  if [ "$RUBY_RELEASE_STATUS" = "404" ]; then
+    api_get "$API/releases?per_page=100" "$TMP_DIR/ruby-releases.json"
+    jq -e --arg tag "$RUBY_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/ruby-releases.json" > "$RUBY_RELEASE_JSON" ||
+      fail "O pacote Ruby ARMv7 $RUBY_RELEASE_TAG ainda não foi publicado. Aguarde o workflow Ruby terminar e execute novamente."
+  elif [ "$RUBY_RELEASE_STATUS" != "200" ]; then
+    fail "A API pública do GitHub respondeu HTTP $RUBY_RELEASE_STATUS ao consultar o pacote Ruby."
+  fi
+
+  RUBY_PACKAGE_URL="$(jq -er '.assets[] | select(.name == "ruby-termux-armv7.deb") | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
+    fail "A release Ruby não contém ruby-termux-armv7.deb."
+  RUBY_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
+    fail "A release Ruby não contém SHA256SUMS."
+
+  curl -fLsS "$RUBY_PACKAGE_URL" -o "$TMP_DIR/ruby-termux-armv7.deb" ||
+    fail "Não foi possível baixar o pacote Ruby ARMv7."
+  curl -fLsS "$RUBY_CHECKSUM_URL" -o "$TMP_DIR/ruby-SHA256SUMS" ||
+    fail "Não foi possível baixar o checksum Ruby."
+
+  EXPECTED_RUBY_SHA256="$(awk '$2 == "ruby-termux-armv7.deb" { print $1; exit }' "$TMP_DIR/ruby-SHA256SUMS")"
+  [[ "$EXPECTED_RUBY_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+    fail "O checksum do pacote Ruby está ausente ou inválido."
+  ACTUAL_RUBY_SHA256="$(sha256sum "$TMP_DIR/ruby-termux-armv7.deb" | cut -d ' ' -f 1)"
+  [ "$ACTUAL_RUBY_SHA256" = "$EXPECTED_RUBY_SHA256" ] ||
+    fail "O checksum do pacote Ruby não confere. O pacote foi rejeitado."
+fi
+
+
+
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
   if [ -f "$TARGET/.env" ]; then
@@ -390,6 +426,17 @@ install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/c
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
 mkdir -p "$TARGET/experiments/wreq-armv7/dist"
 install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
+if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
+  printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\\n'
+  dpkg -i "$TMP_DIR/ruby-termux-armv7.deb" ||
+    apt-get install -f -y ||
+    fail "Não foi possível concluir a instalação do pacote Ruby ARMv7."
+else
+  command -v ruby >/dev/null 2>&1 || pkg install -y ruby ||
+    fail "Não foi possível instalar Ruby pelo Termux."
+fi
+command -v ruby >/dev/null 2>&1 || fail "Ruby não ficou disponível após a instalação."
+command -v gem >/dev/null 2>&1 || fail "RubyGems não ficou disponível após a instalação."
 
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"
