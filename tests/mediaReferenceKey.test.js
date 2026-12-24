@@ -80,3 +80,24 @@ test("direct media uses its own WhatsApp message key and missing IDs disable ali
     });
     assert.equal(createMessageMediaReferenceKey({ ...msg, key: { remoteJid: msg.key.remoteJid } }, "sticker", "image"), null);
 });
+
+test("GIF references include the selected conversion duration", () => {
+    const msg = {
+        key: { remoteJid: "123@g.us", id: "VIDEO-1" },
+        message: { videoMessage: {} }
+    };
+    const fourSeconds = createMessageMediaReferenceKey(msg, "togif", "video", {
+        duration: 4,
+        mimetype: "video/mp4",
+        gifPlayback: true,
+        pipeline: "togif-v1"
+    });
+    const sixSeconds = createMessageMediaReferenceKey(msg, "togif", "video", {
+        duration: 6,
+        mimetype: "video/mp4",
+        gifPlayback: true,
+        pipeline: "togif-v1"
+    });
+    assert.notEqual(fourSeconds, sixSeconds);
+});
+
