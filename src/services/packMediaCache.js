@@ -3,7 +3,7 @@ import { createMediaReferenceKey } from "./mediaReferenceKey.js";
 export function createStickerPackReferenceKey(query, requester, packOptions = {}) {
     const normalizedQuery = String(query || "")
         .toLocaleLowerCase("pt-BR")
-        .replace(/\s+/g, " ");
+        .replace(/\s+/g, " ").trim();
     if (!normalizedQuery || typeof requester !== "string" || !requester.trim()) {
         return null;
     }
