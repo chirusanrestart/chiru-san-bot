@@ -7,6 +7,7 @@ import {
 } from "../../services/stickerAudio.js";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 export default {
     name: "figsom",
@@ -34,6 +35,52 @@ export default {
             );
 
             return;
+        }
+
+        const cacheStickerReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "figsom-sticker",
+            "video",
+            {
+                duration: 5,
+                animated: true,
+                mimetype: "image/webp",
+                pipeline: "figsom-v1"
+            }
+        );
+        const cacheAudioReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "figsom-audio",
+            "video",
+            {
+                duration: 5,
+                mimetype: "audio/ogg; codecs=opus",
+                pushToTalk: true,
+                channels: 1,
+                sampleRate: 48000,
+                bitrate: 32000,
+                pipeline: "figsom-v1"
+            }
+        );
+
+        if (
+            cacheStickerReferenceKey &&
+            cacheAudioReferenceKey &&
+            typeof sock.sendCachedAudioSticker === "function"
+        ) {
+            try {
+                const cached = await sock.sendCachedAudioSticker(
+                    jid,
+                    cacheStickerReferenceKey,
+                    cacheAudioReferenceKey
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .figsom pair");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .figsom falhou; seguindo o processamento normal:", cacheError.message);
+            }
         }
 
         await sock.sendMessage(
@@ -84,7 +131,11 @@ export default {
                 sock,
                 jid,
                 sticker,
-                audio
+                audio,
+                {
+                    sticker: cacheStickerReferenceKey || "",
+                    audio: cacheAudioReferenceKey || ""
+                }
             );
 
         } catch (error) {
