@@ -33,6 +33,7 @@ type stickerPackUploadRequest struct {
 	PackPath      string          `json:"packPath"`
 	ThumbnailPath string          `json:"thumbnailPath"`
 	Metadata      json.RawMessage `json:"metadata"`
+	CacheReferenceKey string `json:"cacheReferenceKey,omitempty"`
 }
 
 func decodeStickerPackMetadata(raw json.RawMessage) (*waE2E.StickerPackMessage, error) {
@@ -243,6 +244,16 @@ func sendStickerPack(
 	)
 	if err != nil {
 		return whatsmeow.SendResponse{}, fmt.Errorf("preparar sticker pack com cache: %w", err)
+	}
+	if strings.TrimSpace(request.CacheReferenceKey) != "" {
+		if cacheErr := mediaCache.SaveMediaReference(
+			sessionScope,
+			mediacache.KindStickerPack,
+			request.CacheReferenceKey,
+			cacheKey,
+		); cacheErr != nil {
+			fmt.Fprintln(os.Stderr, "whatsmeow: could not save sticker-pack reference:", cacheErr)
+		}
 	}
 
 	response, err := client.SendMessage(ctx, to, &waE2E.Message{
