@@ -4,7 +4,7 @@ set -Eeuo pipefail
 REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
-BRANCH="migration/video-media-cache"
+BRANCH="test/go-auto-gomaxprocs"
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 UPDATE_MODE=0
