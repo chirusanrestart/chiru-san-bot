@@ -317,3 +317,77 @@ func TestUploadStickerPackReuploadsWhenEarlierCDNReferenceExpires(t *testing.T) 
 		t.Fatalf("expired pack uploads = ZIP:%d thumbnail:%d, want both re-uploaded", uploader.zipCalls, uploader.thumbnailCalls)
 	}
 }
+
+func TestStickerPackLogicalReferenceRestoresPackMetadataWithoutSourceFiles(t *testing.T) {
+	now := time.Date(2026, 12, 23, 22, 0, 0, 0, time.UTC)
+	zipData := []byte("logical reference sticker pack ZIP")
+	zipHash := sha256.Sum256(zipData)
+	thumbnail := []byte("logical reference JPEG thumbnail")
+	scope := "account-sticker-pack-reference"
+	contentKey := KeyForStickerPack(scope, zipHash[:], uint64(len(zipData)), thumbnail)
+	referenceKey := KeyFor(scope, KindStickerPack, []byte("same query and requester"))
+	cachePath := filepath.Join(t.TempDir(), "media.json")
+	uploader := &stickerPackTestUploader{}
+
+	cache, err := Open(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.now = func() time.Time { return now }
+
+	metadata := &waE2E.StickerPackMessage{
+		StickerPackID:    proto.String("logical-pack-id"),
+		Name:             proto.String("Chiru pack"),
+		Publisher:        proto.String("Chiru-san-bot"),
+		PackDescription:  proto.String("Pack cache test"),
+		TrayIconFileName: proto.String("tray.webp"),
+		Stickers: []*waE2E.StickerPackMessage_Sticker{
+			{FileName: proto.String("one.webp"), Mimetype: proto.String("image/webp")},
+		},
+	}
+	if _, err := cache.UploadStickerPack(
+		context.Background(),
+		uploader,
+		scope,
+		contentKey,
+		bytes.NewReader(zipData),
+		uint64(len(zipData)),
+		zipHash[:],
+		thumbnail,
+		252,
+		252,
+		MediaOptions{StickerPackMetadata: metadata},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.SaveMediaReference(scope, KindStickerPack, referenceKey, contentKey); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := Open(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded.now = func() time.Time { return now }
+	message, err := reloaded.GetMediaMessageByReference(scope, KindStickerPack, referenceKey, MediaOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := message.GetStickerPackMessage()
+	if pack == nil {
+		t.Fatal("logical reference did not reconstruct a StickerPackMessage")
+	}
+	if pack.GetName() != "Chiru pack" || pack.GetPublisher() != "Chiru-san-bot" {
+		t.Fatalf("cached pack metadata was not restored: name=%q publisher=%q", pack.GetName(), pack.GetPublisher())
+	}
+	if len(pack.GetStickers()) != 1 || pack.GetStickers()[0].GetFileName() != "one.webp" {
+		t.Fatal("cached sticker list was not restored")
+	}
+	if pack.GetDirectPath() != "/pack.zip" || pack.GetThumbnailDirectPath() != "/pack-thumbnail.jpg" {
+		t.Fatal("cached WhatsApp ZIP and thumbnail references were not restored")
+	}
+	if uploader.zipCalls != 1 || uploader.thumbnailCalls != 1 {
+		t.Fatalf("logical reference cache should not require another upload, got ZIP:%d thumbnail:%d", uploader.zipCalls, uploader.thumbnailCalls)
+	}
+}
+
