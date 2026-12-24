@@ -1,6 +1,6 @@
 # GPU Sticker Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax.
 
 **Goal:** Add an isolated `.gpu` test command that creates one 512×512 WebP sticker and uses Vulkan on supported Android hardware.
 
@@ -28,27 +28,42 @@
 
 ### Task 1: Test contracts
 **Files:** `tests/mediaEngineCli.test.js`, `tests/mediaEngine.test.js`, new `tests/gpuCommand.test.js`, workflow.
-- [ ] Test CLI help includes `gpu-sticker-webp`.
-- [ ] Test real Go CLI conversion with missing Vulkan helper; expect WebP and CPU report.
-- [ ] Test `.gpu` with a direct image; expect one static WebP and CPU report.
-- [ ] Run tests and observe expected RED before production implementation.
+- [x] Test CLI help includes `gpu-sticker-webp`.
+- [x] Test real Go CLI conversion with missing Vulkan helper; expect WebP and CPU report.
+- [x] Test `.gpu` with a direct image; expect one static WebP and CPU report.
+- [x] Run CLI, Go package, pure-Go fallback, vet, and Node integration tests in GitHub Actions.
 
 ### Task 2: Native Vulkan helper
 **Files:** new `media-engine/vulkan/CMakeLists.txt`, `main.cpp`, `resize.comp`, `embed_spirv.py`; workflow.
-- [ ] Compile GLSL to SPIR-V and build Android ARMv7/ARM64.
-- [ ] Validate dimensions and byte count before Vulkan allocations.
-- [ ] Select a compute queue from an integrated, discrete, or virtual physical GPU.
-- [ ] Dispatch resize shader and return exactly 512×512 RGBA8 bytes.
-- [ ] Keep diagnostics on stderr and raw pixels on stdout.
+- [x] Compile GLSL to SPIR-V and build Android ARMv7/ARM64.
+- [x] Validate dimensions and byte count before Vulkan allocations.
+- [x] Select a compute queue from an integrated, discrete, or virtual physical GPU.
+- [x] Dispatch resize shader and return exactly 512×512 RGBA8 bytes.
+- [x] Keep diagnostics on stderr and raw pixels on stdout.
 
 ### Task 3: Go, bot command, release, and install
 **Files:** Go main/image, Node media adapter, new `src/commands/member/gpu.js`, installer, workflow, tests.
-- [ ] Add `gpu-sticker-webp INPUT OUTPUT [QUALITY]`.
-- [ ] Invoke helper without shell, validate output size, use CPU fit on failure.
-- [ ] Add .gpu for direct/quoted still images and static stickers.
-- [ ] Publish helpers under the same commit-tagged release with SHA-256.
-- [ ] Install architecture-matched helper only after checksum verification.
-- [ ] Run Go, noasm, vet, Node, syntax, and Android build matrix checks.
+- [x] Add `gpu-sticker-webp INPUT OUTPUT [QUALITY]`.
+- [x] Invoke helper without shell, validate output size, use CPU fit on failure.
+- [x] Add .gpu for direct/quoted still images and static stickers.
+- [x] Publish helpers under the same commit-tagged release with SHA-256.
+- [x] Install architecture-matched helper only after checksum verification.
+- [x] Run Go, noasm, vet, Node, syntax, and Android build matrix checks.
 
 ## Acceptance
 One 512×512 static WebP sticker is sent. Status identifies `Vulkan-GPU` only after real physical GPU execution; all other paths identify `CPU`. Existing media commands and the Go build matrix remain unchanged.
+
+
+## Verified CI result
+
+- Commit: `685ae5b07d526e0599995ef36b3f00a470e803fd`
+- Go and Node tests: passed.
+- Go pure fallback build and `go vet`: passed.
+- Linux ARMv7, ARM64, and AMD64: passed.
+- Android ARMv7 Media Engine and Vulkan helper: built and uploaded.
+- Android ARM64 Media Engine and Vulkan helper: built and uploaded.
+- Checksum-verified test release: published as `chiru-media-engine-685ae5b07d526e0599995ef36b3f00a470e803fd`.
+
+## Remaining device validation
+
+CI confirms cross-compilation and CPU fallback behavior. It does not confirm Vulkan runtime availability or performance on a particular Android device. A physical Termux test is still required; the command must report `backend=CPU` if the device does not expose a usable Vulkan compute GPU.
