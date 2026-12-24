@@ -22,7 +22,8 @@ const {
 } = await import("../src/services/gachaDatabase.js");
 const {
     getMediaCacheDatabaseStatus,
-    readMediaCacheRecord
+    readMediaCacheRecord,
+    writeMediaCacheRecord
 } = await import("../src/services/mediaCacheDatabase.js");
 const {
     attachWhatsmeowSQLiteBridge
@@ -39,6 +40,12 @@ test("compiled Go cache uses the dedicated Node-owned media-cache.sqlite", async
             mediaKey: Buffer.from("01234567890123456789012345678901").toString("base64"),
             expiresAt: new Date(Date.now() + 60_000).toISOString()
         });
+    });
+
+    const downloadCacheKey = `download-content:v1:${"a".repeat(64)}`;
+    writeMediaCacheRecord(downloadCacheKey, {
+        type: "video",
+        expiresAt: Date.now() + 60_000
     });
 
     const executable = path.join(temporaryDirectory, "mediacache-test");
@@ -84,6 +91,10 @@ test("compiled Go cache uses the dedicated Node-owned media-cache.sqlite", async
     const seeded = readMediaCacheRecord("seeded-node-record");
     assert.equal(seeded.url, "https://mmg.whatsapp.net/seeded.enc");
     assert.equal(Buffer.from(seeded.mediaKey, "base64").length, 32);
+
+    const downloadCacheRecord = readMediaCacheRecord(downloadCacheKey);
+    assert.equal(downloadCacheRecord.type, "video");
+    assert.equal(typeof downloadCacheRecord.expiresAt, "number");
 
     const stored = readMediaCacheRecord("go-written-record");
     assert.equal(stored.url, "https://mmg.whatsapp.net/bridge-check.enc");
