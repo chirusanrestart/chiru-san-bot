@@ -7,11 +7,6 @@ import path from "node:path";
 import { createLocalStickerBuffer } from "../src/services/localSticker.js";
 import { renderWeddingCard } from "../src/services/weddingCard.js";
 
-const TINY_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW5kAAAAASUVORK5CYII=",
-    "base64"
-);
-
 test("static sticker conversion uses the GPU-capable media-engine command", async () => {
     const source = await readFile(new URL("../src/services/sticker.js", import.meta.url), "utf8");
     assert.match(source, /mediaEngine\\(\\s*"gpu-sticker-webp"/);

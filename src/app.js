@@ -51,7 +51,6 @@ import { downloadMedia } from "./utils/download.js";
 
 import {
     createSticker,
-    addStickerMetadataBuffer
 } from "./services/sticker.js";
 
 import { sendStickerPack } from "./services/stickerPack.js";
