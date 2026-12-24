@@ -99,7 +99,7 @@ export default {
                     jid,
                     "sticker",
                     cacheReferenceKey,
-                    { Mimetype: "image/webp", StickerEmojis: "🌸" }
+                    { Mimetype: "image/webp", StickerAnimated: type === "video" }
                 );
                 if (cached?.cacheHit) {
                     console.log("[media-reference-cache] HIT .s");
@@ -118,7 +118,7 @@ export default {
         );
 
         const sendSticker = async data => {
-            const payload = { sticker: data };
+            const payload = { sticker: data, isAnimated: type === "video" };
             if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
                 payload.mediaCacheKey = cacheReferenceKey;
             }
