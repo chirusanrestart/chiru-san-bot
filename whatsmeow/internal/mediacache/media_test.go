@@ -209,3 +209,32 @@ func TestMediaReferenceExpiresWithWhatsAppUploadReference(t *testing.T) {
 	}
 }
 
+func TestInvalidateMediaReferenceRemovesStaleUploadRecord(t *testing.T) {
+	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploader := &allMediaUploader{}
+	scope := "account-reference-invalidation"
+	data := []byte("processed sticker bytes")
+	contentKey := KeyFor(scope, KindSticker, data)
+	referenceKey := KeyFor(scope, KindSticker, []byte("source identity"))
+
+	if _, err := cache.UploadMedia(context.Background(), uploader, scope, KindSticker, contentKey, data, MediaOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.SaveMediaReference(scope, KindSticker, referenceKey, contentKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.InvalidateMediaReference(scope, KindSticker, referenceKey); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := cache.GetMediaMessageByReference(scope, KindSticker, referenceKey, MediaOptions{}); err != ErrCacheMiss {
+		t.Fatalf("invalidated reference lookup error = %v, want ErrCacheMiss", err)
+	}
+	if _, err := cache.GetMediaMessage(scope, KindSticker, contentKey, MediaOptions{}); err != ErrCacheMiss {
+		t.Fatalf("invalidated upload lookup error = %v, want ErrCacheMiss", err)
+	}
+}
+
