@@ -58,12 +58,16 @@ func OpenNodeSQLite(input io.Reader, output io.Writer) (*Cache, error) {
 		return nil, fmt.Errorf("load media cache through Node SQLite: %w", err)
 	}
 
-	return &Cache{
+	cache := &Cache{
 		entries: entries,
 		now:     time.Now,
 		locks:   make(map[string]*keyedMutex),
 		store:   store,
-	}, nil
+	}
+	if err := cache.PruneExpired(); err != nil {
+		return nil, fmt.Errorf("prune expired Node SQLite media cache entries: %w", err)
+	}
+	return cache, nil
 }
 
 // OpenNodeSQLiteFromStdio uses stdin for Node responses and stdout for
