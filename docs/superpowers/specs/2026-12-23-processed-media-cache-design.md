@@ -39,6 +39,8 @@ The logical key includes the operation name, source identity or normalized query
 - .toimg: key from the quoted sticker message and PNG output pipeline. Uses the Whatsmeow-aware download helper on a miss.
 - .nord: key from source image identity and the Nord processing pipeline.
 - .figsom: two separate keys, one for the animated WebP and one for OGG audio. The Go path treats the pair atomically: both must be available before it skips processing.
+- .mp4: key from normalized source URL. Lookup happens before download; source bytes stay temporary and are deleted after sending.
+- .mp3: probes URL-derived keys for both audio/mpeg and audio/mp4 before downloading. The selected MIME key is attached to the upload; audio bytes stay temporary and are deleted after sending.
 - Generic Go reference lookup supports image, video, audio, document, sticker, and sticker-pack message kinds. The logical-key alias contains only WhatsApp upload metadata and expiry.
 
 ## Failure and compatibility behavior
@@ -52,4 +54,4 @@ The logical key includes the operation name, source identity or normalized query
 
 ## Next integrations
 
-Add the same logical-reference pattern to .lote, deterministic image conversions (.hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord), .togif, .figsom, and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. .mp4 URL sends derive a deterministic key from the normalized source URL and check the WhatsApp CDN before downloading. On a miss, the source is downloaded to a temporary file, uploaded once, and deleted after sending. No source or processed media bytes are persisted locally. .mp3 keeps its existing temporary-download flow without a persistent local media cache.
+Add the same logical-reference pattern to .lote and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. No source or processed media bytes are persisted locally.
