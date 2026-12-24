@@ -31,9 +31,15 @@ The logical key includes the operation name, source identity or normalized query
 
 ## Current integrations
 
-- .s: key from the original quoted/direct WhatsApp message identity, source media type, animation state, and sticker author/name. It checks the reference before download/conversion and supplies the key on the normal send so Go can save the alias after a successful upload.
-- .pack: key from normalized query, requester, and pack metadata. rememberMegapack still runs for every request. Batch pack commands bypass the alias to avoid re-sending the same pack for every batch item. The original complete pack metadata is kept with the remote upload record so a hit can reconstruct the StickerPackMessage without the original ZIP or thumbnail files.
-- Generic Go reference lookup supports image, video, audio, document, sticker, and sticker-pack message kinds; command-level aliases should be added only where stable source identity and exact output options are known.
+- .s: key from original quoted/direct WhatsApp message identity, input media type, animation state, and sticker metadata. Lookup happens before download/conversion.
+- .pack: key from normalized query, requester, and pack metadata. rememberMegapack still runs for every request. Batch pack commands bypass the alias. The full StickerPackMessage metadata is stored with the remote ZIP/thumbnail upload record.
+- .togif: key from source video identity, selected duration, MIME type, GIF playback mode, and pipeline version. Lookup happens before download/conversion.
+- .hd and .hd2–.hd6: shared HD profile helper keys each profile separately, including the exact processing profile and caption.
+- .upscale and .upscale2: keys include dimensions and whether the aspect ratio is preserved.
+- .toimg: key from the quoted sticker message and PNG output pipeline. Uses the Whatsmeow-aware download helper on a miss.
+- .nord: key from source image identity and the Nord processing pipeline.
+- .figsom: two separate keys, one for the animated WebP and one for OGG audio. The Go path treats the pair atomically: both must be available before it skips processing.
+- Generic Go reference lookup supports image, video, audio, document, sticker, and sticker-pack message kinds. The logical-key alias contains only WhatsApp upload metadata and expiry.
 
 ## Failure and compatibility behavior
 
