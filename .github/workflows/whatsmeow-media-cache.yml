@@ -25,7 +25,6 @@ on:
       - "scripts/reset-baileys-auth.js"
       - "tests/baileysAuthStore.test.js"
       - "tests/whatsmeowSQLiteBridge.test.js"
-      - "tests/**"
       - "src/app.js"
       - "scripts/patch-whatsmeow-sticker-pack.mjs"
       - "scripts/check-syntax.mjs"
@@ -73,7 +72,7 @@ permissions:
 
 concurrency:
   group: whatsmeow-media-cache-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   test:
