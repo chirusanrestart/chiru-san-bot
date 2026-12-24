@@ -12,10 +12,12 @@ func usage() string {
 	return "Chiru Media Engine\n\n" +
 		"Usage:\n" +
 		"  chiru-media-engine sticker-webp INPUT OUTPUT [QUALITY]\n" +
+		"  chiru-media-engine gif-sticker-webp INPUT.gif OUTPUT.webp [QUALITY]\n" +
 		"  chiru-media-engine webp-to-png INPUT OUTPUT\n  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"\n" +
 		"Commands:\n" +
 		"  sticker-webp  Fit a still image into a transparent 512x512 WebP sticker.\n" +
+		"  gif-sticker-webp  Encode an animated GIF as WebP using the experimental pure-Go path.\n" +
 		"  webp-to-png   Decode the first WebP frame into a PNG image.\n  gpu-sticker-webp  Resize one still image to a 512x512 WebP sticker using Vulkan when available.\n"
 }
 
@@ -69,6 +71,20 @@ func run(args []string) error {
 		fmt.Println(report)
 		return nil
 
+	case "gif-sticker-webp":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("gif-sticker-webp expects INPUT.gif OUTPUT.webp [QUALITY]\n" + usage())
+		}
+		quality := 76
+		if len(args) == 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		return convertGIFToAnimatedWebP(args[1], args[2], quality)
+
 	case "webp-to-png":
 		if len(args) != 3 {
 			return errors.New("webp-to-png expects INPUT OUTPUT\n" + usage())
@@ -81,7 +97,8 @@ func run(args []string) error {
 }
 
 func main() {
-	// Keep Go's automatic parallelism selection and updates enabled.
+	// Restore Go 1.25+ container-aware parallelism, including automatic updates.
+	runtime.SetDefaultGOMAXPROCS()
 	fmt.Fprintf(os.Stderr, "chiru-media-engine: Go parallelism: GOMAXPROCS=%d, detected CPUs=%d\n", runtime.GOMAXPROCS(0), runtime.NumCPU())
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "chiru-media-engine:", err)
