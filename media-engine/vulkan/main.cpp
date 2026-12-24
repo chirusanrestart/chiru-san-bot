@@ -341,7 +341,8 @@ bool runResize(
 
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    // The command buffer is resubmitted for every frame in a batch.
+    beginInfo.flags = 0;
     result = vkBeginCommandBuffer(commandBuffer, &beginInfo);
     if (result != VK_SUCCESS) return fail(std::string("vkBeginCommandBuffer: ") + resultName(result));
 
