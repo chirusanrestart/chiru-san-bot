@@ -110,7 +110,7 @@ jobs:
 
       - name: Test Node-owned SQLite bridge, media cache and sticker transport
         working-directory: .
-        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/downloadContentCache.test.js
+        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/downloadContentCache.test.js tests/mediaReferenceKey.test.js
 
       - name: Test Go packages
         run: go test -race ./...
