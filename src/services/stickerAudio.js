@@ -60,13 +60,12 @@ export async function sendStickerWithAudio(sock, jid, sticker, audio, cacheRefer
     assertFigSomPayloadSizes(sticker?.length, audio?.length);
 
     if (typeof sock?.sendAudioSticker === "function") {
-        return sock.sendAudioSticker(
-            jid,
-            sticker,
-            audio,
-            cacheReferenceKeys.sticker || "",
-            cacheReferenceKeys.audio || ""
-        );
+        const stickerKey = cacheReferenceKeys.sticker || "";
+        const audioKey = cacheReferenceKeys.audio || "";
+        if (!stickerKey && !audioKey) {
+            return sock.sendAudioSticker(jid, sticker, audio);
+        }
+        return sock.sendAudioSticker(jid, sticker, audio, stickerKey, audioKey);
     }
 
     patchStickerAudioProto();
