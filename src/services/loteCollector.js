@@ -1,7 +1,6 @@
 import { downloadMedia } from "../utils/download.js";
 import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
-import { sendStickerPack } from "./stickerPack.js";
-import { sendStickerBatch } from "./stickerTransport.js";
+import { sendLoteStickerPack, createLoteImageReferenceKey } from "./loteMediaCache.js";
 import { enqueuePack } from "./packQueue.js";
 
 const MAX_IMAGES = 100;
@@ -37,12 +36,23 @@ function resetIdleTimer(session) {
 async function sendFullStickerPack(session) {
     if (!session.stickers.length) return;
     const stickers = session.stickers.splice(0, MAX_STICKERS_PER_PACK);
+    const sourceReferenceKeys = session.stickerReferenceKeys.splice(0, stickers.length);
     const packNumber = ++session.sentPacks;
-    await sendStickerBatch(session.sock, session.jid, stickers, {
+    const packOptions = {
         name: `Chiru-san-bot • ${session.requester}`,
         publisher: `Chiru-san-bot • ${session.requester}`,
         description: `🌸 Lote de imagens • ${session.requester} • pack ${packNumber}`
-    }, sendStickerPack);
+    };
+
+    // O lote só conhece o conjunto definitivo de um pack neste ponto.
+    // A chave permite reutilizar o upload nativo do pack, sem alterar a coleta.
+    await sendLoteStickerPack(
+        session.sock,
+        session.jid,
+        stickers,
+        packOptions,
+        sourceReferenceKeys
+    );
     stickers.length = 0;
 }
 
@@ -55,6 +65,8 @@ async function drainSession(session) {
             const msg = session.queue.shift();
             const image = msg.message?.imageMessage;
             if (!image) continue;
+
+            const sourceReferenceKey = createLoteImageReferenceKey(msg, session.requester);
 
             try {
                 const media = await downloadMedia(image, "image");
@@ -78,6 +90,7 @@ async function drainSession(session) {
                 }
 
                 session.stickers.push(cloudResult.data);
+                session.stickerReferenceKeys.push(sourceReferenceKey);
                 session.processed++;
 
                 if (session.stickers.length >= MAX_STICKERS_PER_PACK) {
@@ -138,6 +151,7 @@ export async function startLote(sock, msg) {
         requester: String(msg.pushName || msg.verifiedBizName || "usuário").trim().slice(0, 80),
         queue: [],
         stickers: [],
+        stickerReferenceKeys: [],
         received: 0,
         processed: 0,
         failed: 0,
