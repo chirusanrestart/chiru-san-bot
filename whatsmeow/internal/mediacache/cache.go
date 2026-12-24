@@ -133,6 +133,9 @@ func Open(path string) (*Cache, error) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return nil, fmt.Errorf("secure media cache permissions: %w", err)
 	}
+	if err := cache.PruneExpired(); err != nil {
+		return nil, fmt.Errorf("prune expired media cache entries: %w", err)
+	}
 
 	return cache, nil
 }
@@ -605,6 +608,25 @@ func (c *Cache) deleteEntryLocked(key string) error {
 		return c.store.deleteEntry(key)
 	}
 	return c.saveLocked()
+}
+
+// PruneExpired removes expired WhatsApp references and upload metadata.
+// Cache hits never extend an existing CDN reference's expiration.
+func (c *Cache) PruneExpired() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := c.now()
+	for entryID, record := range c.entries {
+		if record.ExpiresAt.After(now) {
+			continue
+		}
+		delete(c.entries, entryID)
+		if err := c.deleteEntryLocked(entryID); err != nil {
+			return fmt.Errorf("delete expired media cache entry %q: %w", entryID, err)
+		}
+	}
+	return nil
 }
 
 // Close releases an optional persistent backend. JSON-backed caches need no close.
