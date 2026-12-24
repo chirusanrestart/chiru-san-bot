@@ -84,13 +84,13 @@
 - [x] .figsom: separate sticker and audio aliases; both references are required for a hit and rejected pairs are invalidated together.
 - [ ] .casar: cache only the deterministic final render. Keep registration, participant lookup, caption, and date effects uncached.
 - [x] .mp4: derive a key from the normalized source URL, check the WhatsApp CDN before downloading, attach the key on upload, and keep the downloaded source file temporary only.
+- [x] .mp3: probe normalized URL reference keys for audio/mpeg and audio/mp4 before downloading, attach the matching MIME key on upload, and keep the downloaded audio temporary only.
 - [x] Remove the old persistent local source-download cache, its DB rows, and its files during database initialization.
-- [ ] Keep .mp3 on its existing temporary-download path; do not add a persistent local media cache.
 
 ## Task 7: Verification and review
 
 - [ ] Run the JavaScript syntax check.
-- [ ] Run tests/mediaReferenceKey.test.js, tests/mp4MediaCache.test.js, tests/legacyDownloadCacheCleanup.test.js, and the existing Node media/transport tests.
+- [ ] Run tests/mediaReferenceKey.test.js, tests/mp4MediaCache.test.js, tests/mp3MediaCache.test.js, tests/legacyDownloadCacheCleanup.test.js, and the existing Node media/transport tests.
 - [ ] Run go test -race ./... and go build ./... in GitHub Actions.
 - [ ] Verify the Go SQLite bridge persists aliases and prunes expired records.
 - [ ] Inspect the final diff and PR checks.
