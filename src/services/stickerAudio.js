@@ -56,11 +56,17 @@ export async function extractStickerAudio(input, output, duration = 5) {
     return output;
 }
 
-export async function sendStickerWithAudio(sock, jid, sticker, audio) {
+export async function sendStickerWithAudio(sock, jid, sticker, audio, cacheReferenceKeys = {}) {
     assertFigSomPayloadSizes(sticker?.length, audio?.length);
 
     if (typeof sock?.sendAudioSticker === "function") {
-        return sock.sendAudioSticker(jid, sticker, audio);
+        return sock.sendAudioSticker(
+            jid,
+            sticker,
+            audio,
+            cacheReferenceKeys.sticker || "",
+            cacheReferenceKeys.audio || ""
+        );
     }
 
     patchStickerAudioProto();
