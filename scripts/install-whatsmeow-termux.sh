@@ -4,7 +4,7 @@ set -Eeuo pipefail
 REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
-BRANCH="${CHIRU_WHATSMEOW_BRANCH:-integrate/go-gomaxprocs-media-cache-v2}"
+BRANCH="${CHIRU_WHATSMEOW_BRANCH:-feat/chiru-media-engine-go}"
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 UPDATE_MODE=0
@@ -55,7 +55,23 @@ fi
   fail "Argumento desconhecido."
 }
 
-printf '== Preparando teste do Chiru com Whatsmeow no Termux ==\n'
+printf '== Preparando o ambiente completo de teste do Chiru no Termux ==\n'
+
+need_command pkg pkg
+MISSING_PACKAGES=()
+command -v git >/dev/null 2>&1 || MISSING_PACKAGES+=(git)
+command -v curl >/dev/null 2>&1 || MISSING_PACKAGES+=(curl)
+command -v jq >/dev/null 2>&1 || MISSING_PACKAGES+=(jq)
+command -v node >/dev/null 2>&1 || MISSING_PACKAGES+=(nodejs-lts)
+command -v npm >/dev/null 2>&1 || MISSING_PACKAGES+=(nodejs-lts)
+command -v ruby >/dev/null 2>&1 || MISSING_PACKAGES+=(ruby)
+command -v gem >/dev/null 2>&1 || MISSING_PACKAGES+=(ruby)
+
+if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+  printf 'Instalando dependências ausentes do Termux: %s\n' "${MISSING_PACKAGES[*]}"
+  pkg install -y "${MISSING_PACKAGES[@]}" ||
+    fail "Não foi possível instalar as dependências pelo Termux."
+fi
 
 need_command git git
 need_command curl curl
@@ -64,6 +80,8 @@ need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
 need_command sha256sum coreutils
+need_command ruby ruby
+need_command gem ruby
 
 node -e '
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -104,11 +122,13 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
+    RUST_BINARY_NAME="chiru-http-probe-android-arm64"
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
+    RUST_BINARY_NAME="chiru-http-probe-android-armv7"
     ;;
   *)
     fail "Arquitetura Termux não suportada: $ARCH. Esperado: aarch64 ou arm."
@@ -278,6 +298,49 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
   fail "O checksum do helper Vulkan não confere. O arquivo foi rejeitado."
 
 
+
+RUST_RELEASE_TAG="chiru-rust-probe-$COMMIT"
+RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
+printf 'Consultando o binário Rust pré-compilado...\\n'
+RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
+  fail "Falha de rede ao consultar a release do teste Rust."
+
+if [ "$RUST_RELEASE_STATUS" = "404" ]; then
+  api_get "$API/releases?per_page=100" "$TMP_DIR/rust-releases.json"
+  jq -e --arg tag "$RUST_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/rust-releases.json" > "$RUST_RELEASE_JSON" ||
+    fail "A compilação Rust $RUST_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Rust terminar e execute novamente."
+elif [ "$RUST_RELEASE_STATUS" != "200" ]; then
+  fail "A API pública do GitHub respondeu HTTP $RUST_RELEASE_STATUS ao consultar o binário Rust."
+fi
+
+RUST_BINARY_URL="$(jq -er --arg name "$RUST_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release Rust não contém $RUST_BINARY_NAME."
+RUST_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release Rust não contém SHA256SUMS."
+
+printf 'Baixando o teste Rust %s...\\n' "$RUST_BINARY_NAME"
+curl -fLsS "$RUST_BINARY_URL" -o "$TMP_DIR/$RUST_BINARY_NAME" ||
+  fail "Não foi possível baixar o binário Rust."
+curl -fLsS "$RUST_CHECKSUM_URL" -o "$TMP_DIR/rust-SHA256SUMS" ||
+  fail "Não foi possível baixar os checksums Rust."
+
+EXPECTED_RUST_SHA256="$(awk -v name="$RUST_BINARY_NAME" '
+  NF >= 2 {
+    filename = $NF
+    sub(/\\r$/, "", filename)
+    sub(/^\\*/, "", filename)
+    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
+    if (filename == name) { print $1; exit }
+  }
+' "$TMP_DIR/rust-SHA256SUMS")"
+[[ "$EXPECTED_RUST_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum do binário Rust está ausente ou inválido."
+ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_RUST_SHA256" = "$EXPECTED_RUST_SHA256" ] ||
+  fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
+
+
+
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
   if [ -f "$TARGET/.env" ]; then
@@ -325,6 +388,8 @@ mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
+mkdir -p "$TARGET/experiments/wreq-armv7/dist"
+install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
 
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"
@@ -361,6 +426,10 @@ printf 'Código e executável estão juntos em: %s\n' "$TARGET"
 printf 'Commit dos binários: %s\n' "$COMMIT"
 printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
+printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
+printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
 printf '  npm start\n'

@@ -66,3 +66,6 @@ data/media-cache.sqlite-wal
 
 # Locally installed/built Go media engine binaries
 /media-engine/dist/
+
+# Locally installed Rust HTTP probe binary
+/experiments/wreq-armv7/dist/
