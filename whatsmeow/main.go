@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -1081,6 +1082,11 @@ func handleCommand(
 }
 
 func main() {
+	// Keep Go's automatic GOMAXPROCS selection enabled. Reading it with 0
+	// reports effective parallelism without overriding CPU quota/affinity
+	// detection or disabling the runtime's automatic updates.
+	fmt.Fprintf(os.Stderr, "whatsmeow: Go parallelism: GOMAXPROCS=%d, detected CPUs=%d\n", runtime.GOMAXPROCS(0), runtime.NumCPU())
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
