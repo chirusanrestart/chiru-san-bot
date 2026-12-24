@@ -913,7 +913,14 @@ func handleCommand(
 		}
 		response, err := client.SendMessage(ctx, to, message)
 		if err != nil {
-			return nil, fmt.Errorf("send cached WhatsApp media reference: %w", err)
+			if cacheErr := mediaCache.InvalidateMediaReference(
+				client.Store.ID.String(), kind, command.CacheReferenceKey,
+			); cacheErr != nil {
+				fmt.Fprintln(os.Stderr, "whatsmeow: could not invalidate rejected media reference:", cacheErr)
+			}
+			// A reference rejected by WhatsApp is a cache miss. Let Node execute
+			// the original download/processing/upload path instead of failing early.
+			return map[string]any{"cacheHit": false}, nil
 		}
 		return map[string]any{"cacheHit": true, "messageId": string(response.ID)}, nil
 
