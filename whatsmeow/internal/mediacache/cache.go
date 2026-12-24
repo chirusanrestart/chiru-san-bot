@@ -416,11 +416,6 @@ func (c *Cache) UploadStickerPack(
 		return nil, errors.New("WhatsApp returned an already-expired sticker-pack upload reference")
 	}
 
-	packMetadataJSON, err := protojson.Marshal(packMessage)
-	if err != nil {
-		return nil, fmt.Errorf("encode sticker-pack metadata for cache: %w", err)
-	}
-
 	record := uploadRecord{
 		URL:                     packUpload.URL,
 		DirectPath:              packUpload.DirectPath,
@@ -433,7 +428,6 @@ func (c *Cache) UploadStickerPack(
 		ThumbnailFileSHA256:     cloneBytes(thumbnailUpload.FileSHA256),
 		ThumbnailWidth:          thumbnailWidth,
 		ThumbnailHeight:         thumbnailHeight,
-		StickerPackMetadata:     packMetadataJSON,
 		UploadedAt:              now,
 		ExpiresAt:               expiresAt,
 	}
@@ -446,6 +440,11 @@ func (c *Cache) UploadStickerPack(
 	if pack == nil {
 		return nil, errors.New("sticker-pack cache did not build a StickerPackMessage")
 	}
+	packMetadataJSON, err := protojson.Marshal(pack)
+	if err != nil {
+		return nil, fmt.Errorf("encode sticker-pack metadata for cache: %w", err)
+	}
+	record.StickerPackMetadata = packMetadataJSON
 
 	c.mu.Lock()
 	c.entries[entryID] = record
