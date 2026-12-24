@@ -14,7 +14,7 @@
 
 ## Global constraints
 
-- Keep Go-owned Whatsmeow records in the existing namespace and preserve the Node bridge exclusion for download-content:v1:.
+- Keep Go-owned Whatsmeow records in the existing namespace and preserve the Node bridge exclusion for download-content:v1: as a defensive boundary. Remove legacy download-content:v1 rows and the former downloads/content-cache directory during media-cache database initialization.
 - Never write source or processed media bytes to the reference cache.
 - Logical keys must include operation, source/query identity, and all output-affecting options.
 - Include WhatsApp account/session scope in the Go entry ID.
@@ -83,12 +83,14 @@
 - [x] .togif: key from source video identity and duration/conversion options.
 - [x] .figsom: separate sticker and audio aliases; both references are required for a hit and rejected pairs are invalidated together.
 - [ ] .casar: cache only the deterministic final render. Keep registration, participant lookup, caption, and date effects uncached.
-- [ ] Preserve the current .mp3/.mp4 URL download cache; it is a separate flow and must not be confused with remote WhatsApp upload references.
+- [x] .mp4: derive a key from the normalized source URL, check the WhatsApp CDN before downloading, attach the key on upload, and keep the downloaded source file temporary only.
+- [x] Remove the old persistent local source-download cache, its DB rows, and its files during database initialization.
+- [ ] Keep .mp3 on its existing temporary-download path; do not add a persistent local media cache.
 
 ## Task 7: Verification and review
 
 - [ ] Run the JavaScript syntax check.
-- [ ] Run tests/mediaReferenceKey.test.js and the existing Node media/transport tests.
+- [ ] Run tests/mediaReferenceKey.test.js, tests/mp4MediaCache.test.js, tests/legacyDownloadCacheCleanup.test.js, and the existing Node media/transport tests.
 - [ ] Run go test -race ./... and go build ./... in GitHub Actions.
 - [ ] Verify the Go SQLite bridge persists aliases and prunes expired records.
 - [ ] Inspect the final diff and PR checks.
