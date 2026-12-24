@@ -18,6 +18,7 @@ on:
     branches:
       - migration/whatsmeow
       - migration/video-media-cache
+      - test/go-auto-gomaxprocs
 
 permissions:
   contents: read
