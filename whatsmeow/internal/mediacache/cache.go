@@ -351,6 +351,21 @@ func (c *Cache) UploadStickerPack(
 			len(pack.GetThumbnailEncSHA256()) == sha256.Size &&
 			pack.GetThumbnailWidth() > 0 &&
 			pack.GetThumbnailHeight() > 0 {
+			metadataJSON, metadataErr := protojson.Marshal(pack)
+			if metadataErr != nil {
+				return nil, fmt.Errorf("encode reused sticker-pack metadata: %w", metadataErr)
+			}
+			c.mu.Lock()
+			record, exists := c.entries[entryID]
+			if exists {
+				record.StickerPackMetadata = metadataJSON
+				c.entries[entryID] = record
+				metadataErr = c.saveEntryLocked(entryID, record)
+			}
+			c.mu.Unlock()
+			if metadataErr != nil {
+				return nil, fmt.Errorf("update reused sticker-pack metadata: %w", metadataErr)
+			}
 			fmt.Fprintf(os.Stderr, "[media-cache] HIT sticker-pack %s\n", key[:12])
 			return pack, nil
 		}
