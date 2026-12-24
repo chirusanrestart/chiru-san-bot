@@ -41,7 +41,6 @@ import { hasInteractiveResponse } from "./services/interactiveResponse.js";
 import { recordGroupMessage } from "./services/groupRanking.js";
 import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
-import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
 import { isEnabled } from "./services/autoSticker.js";
 import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
@@ -559,7 +558,8 @@ async function flushAutoSticker(sock, jid) {
         await sendStickerPack(sock, jid, stickers, {
             name: "chiru san bot",
             publisher: "Chiru-san Bot",
-            description: "🌸 Chiru-san Bot"
+            description: "🌸 Chiru-san Bot",
+            localOnly: true
         });
 
         console.log(`✅ Sticker pack enviado com ${stickers.length} sticker(s)`);
@@ -598,35 +598,6 @@ async function createAutoSticker(sock, msg) {
         await fs.mkdir("./temp", { recursive: true });
 
         const media = await performanceMonitor.measure("download-midia", () => downloadMedia(video || image, type));
-
-        if (isMelissaApiConfigured()) {
-            try {
-                const remote = await performanceMonitor.measure("api-midia", () => processMedia("sticker", media, {
-                    animated: type === "video",
-                    packname: "chiru san bot",
-                    publisher: msg.pushName || "Usuário"
-                }));
-                const sticker = await addStickerMetadataBuffer(
-                    remote.data,
-                    "chiru san bot",
-                    msg.pushName || "Usuário"
-                );
-
-                if (!autoStickerBuffers.has(jid)) {
-                    autoStickerBuffers.set(jid, []);
-                }
-
-                const queue = autoStickerBuffers.get(jid);
-                queue.push(sticker);
-                console.log(`☁️ Auto-sticker processado na nuvem; fila: ${queue.length}`);
-                return true;
-            } catch (remoteError) {
-                console.warn(
-                    "[Melissa API/auto-sticker] Falhou; usando conversão local:",
-                    remoteError.message
-                );
-            }
-        }
 
         await fs.writeFile(input, media);
 
