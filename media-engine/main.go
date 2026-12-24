@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 )
 
@@ -58,6 +59,8 @@ func run(args []string) error {
 }
 
 func main() {
+	// Keep Go's automatic parallelism selection and updates enabled.
+	fmt.Fprintf(os.Stderr, "chiru-media-engine: Go parallelism: GOMAXPROCS=%d, detected CPUs=%d\n", runtime.GOMAXPROCS(0), runtime.NumCPU())
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "chiru-media-engine:", err)
 		os.Exit(2)
