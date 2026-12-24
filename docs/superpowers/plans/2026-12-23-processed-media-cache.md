@@ -78,10 +78,10 @@
 
 **Files:** command/service files as each path is inspected, with focused tests.
 
-- [ ] .lote: one alias per source image and exact sticker settings.
-- [ ] .hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord: operation-specific keys from source message identity and transformation options. Skip aliases when source identity cannot be established.
-- [ ] .togif: key from source identity and duration/conversion options.
-- [ ] .figsom: treat sticker and audio as one atomic reference pair; never return one without the other.
+- [ ] .lote: one alias per source image and exact sticker settings. The current collector streams images into packs before the final batch set is known; changing it to preflight a complete batch needs a separate behavior-preserving design.
+- [x] .hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord: operation-specific keys from source message identity and exact transformation options. Skip aliases when source identity cannot be established.
+- [x] .togif: key from source video identity and duration/conversion options.
+- [x] .figsom: separate sticker and audio aliases; both references are required for a hit and rejected pairs are invalidated together.
 - [ ] .casar: cache only the deterministic final render. Keep registration, participant lookup, caption, and date effects uncached.
 - [ ] Preserve the current .mp3/.mp4 URL download cache; it is a separate flow and must not be confused with remote WhatsApp upload references.
 
