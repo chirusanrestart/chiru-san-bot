@@ -12,6 +12,8 @@
 namespace {
 constexpr std::uint32_t kTargetSize = 512;
 constexpr std::uint64_t kMaximumPixels = 16ull * 1024ull * 1024ull;
+constexpr std::uint32_t kMaximumBatchFrames = 32;
+constexpr std::uint64_t kMaximumBatchInputBytes = 32ull * 1024ull * 1024ull;
 constexpr VkDeviceSize kOutputBytes = static_cast<VkDeviceSize>(kTargetSize) * kTargetSize * 4;
 
 struct BufferResource {
@@ -113,7 +115,12 @@ bool createHostBuffer(
     return true;
 }
 
-bool runResize(const std::vector<std::uint8_t>& input, const ResizeParameters& parameters) {
+bool runResize(
+    const std::vector<std::uint8_t>& input,
+    const ResizeParameters& parameters,
+    std::istream* batchInput = nullptr,
+    std::uint32_t frameCount = 1
+) {
     VkInstance instance = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
     VkShaderModule shader = VK_NULL_HANDLE;
@@ -363,30 +370,61 @@ bool runResize(const std::vector<std::uint8_t>& input, const ResizeParameters& p
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffer;
-    result = vkQueueSubmit(queue, 1, &submitInfo, fence);
-    if (result != VK_SUCCESS) return fail(std::string("vkQueueSubmit: ") + resultName(result));
-    submitted = true;
-    result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
-    if (result != VK_SUCCESS) return fail(std::string("vkWaitForFences: ") + resultName(result));
 
-    std::cout.write(static_cast<const char*>(outputBuffer.mapped),
-        static_cast<std::streamsize>(kOutputBytes));
-    std::cout.flush();
-    if (!std::cout.good()) return fail("failed to write RGBA output");
+    for (std::uint32_t frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+        if (frameIndex > 0) {
+            std::vector<std::uint8_t> nextFrame(input.size());
+            batchInput->read(reinterpret_cast<char*>(nextFrame.data()),
+                static_cast<std::streamsize>(nextFrame.size()));
+            if (batchInput->gcount() != static_cast<std::streamsize>(nextFrame.size()))
+                return fail("incomplete RGBA frame in batch");
+            std::memcpy(sourceBuffer.mapped, nextFrame.data(), nextFrame.size());
+            std::memset(outputBuffer.mapped, 0, static_cast<std::size_t>(kOutputBytes));
 
-    std::cerr << "VULKAN_OK|GPU|" << selectedProperties.deviceName << '\n';
+            result = vkResetFences(device, 1, &fence);
+            if (result != VK_SUCCESS) return fail(std::string("vkResetFences: ") + resultName(result));
+        }
+
+        result = vkQueueSubmit(queue, 1, &submitInfo, fence);
+        if (result != VK_SUCCESS) return fail(std::string("vkQueueSubmit: ") + resultName(result));
+        submitted = true;
+        result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+        if (result != VK_SUCCESS) return fail(std::string("vkWaitForFences: ") + resultName(result));
+
+        std::cout.write(static_cast<const char*>(outputBuffer.mapped),
+            static_cast<std::streamsize>(kOutputBytes));
+        std::cout.flush();
+        if (!std::cout.good()) return fail("failed to write RGBA output frame");
+    }
+
+    if (batchInput != nullptr && batchInput->peek() != std::char_traits<char>::eof())
+        return fail("unexpected trailing RGBA input bytes");
+
+    if (batchInput != nullptr) {
+        std::cerr << "VULKAN_OK|GPU|" << selectedProperties.deviceName
+                  << "|frames=" << frameCount << '\n';
+    } else {
+        std::cerr << "VULKAN_OK|GPU|" << selectedProperties.deviceName << '\n';
+    }
     cleanup();
     return true;
 }
 
 void printUsage() {
     std::cerr << "Usage: chiru-media-vulkan resize-rgba SOURCE_WIDTH SOURCE_HEIGHT "
-                 "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y\n";
+                 "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y\n"
+                 "   or: chiru-media-vulkan resize-rgba-batch SOURCE_WIDTH SOURCE_HEIGHT "
+                 "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y FRAME_COUNT\n";
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 8 || std::string(argv[1]) != "resize-rgba") {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    const bool singleFrame = argc == 8 && std::string(argv[1]) == "resize-rgba";
+    const bool batchFrames = argc == 9 && std::string(argv[1]) == "resize-rgba-batch";
+    if (!singleFrame && !batchFrames) {
         printUsage();
         return 2;
     }
@@ -399,6 +437,14 @@ int main(int argc, char** argv) {
         !parseUint32(argv[6], parameters.offsetX) ||
         !parseUint32(argv[7], parameters.offsetY)) {
         std::cerr << "VULKAN_ERROR|invalid numeric argument\n";
+        return 2;
+    }
+
+    std::uint32_t frameCount = 1;
+    if (batchFrames &&
+        (!parseUint32(argv[8], frameCount) ||
+         frameCount == 0 || frameCount > kMaximumBatchFrames)) {
+        std::cerr << "VULKAN_ERROR|invalid batch frame count\n";
         return 2;
     }
 
@@ -420,6 +466,10 @@ int main(int argc, char** argv) {
         std::cerr << "VULKAN_ERROR|input buffer too large\n";
         return 2;
     }
+    if (batchFrames && inputBytes * frameCount > kMaximumBatchInputBytes) {
+        std::cerr << "VULKAN_ERROR|batch input exceeds 32 MiB\n";
+        return 2;
+    }
 
     std::vector<std::uint8_t> input(static_cast<std::size_t>(inputBytes));
     std::cin.read(reinterpret_cast<char*>(input.data()), static_cast<std::streamsize>(input.size()));
@@ -428,5 +478,8 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    if (batchFrames) {
+        return runResize(input, parameters, &std::cin, frameCount) ? 0 : 1;
+    }
     return runResize(input, parameters) ? 0 : 1;
 }
