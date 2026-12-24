@@ -32,6 +32,7 @@ on:
       - "tests/loteMediaCache.test.js"
       - "tests/stickerCommandMediaCache.test.js"
       - "tests/packMediaCache.test.js"
+      - "tests/derivedMediaCommandCache.test.js"
       - "tests/legacyDownloadCacheCleanup.test.js"
       - "src/app.js"
       - "scripts/patch-whatsmeow-sticker-pack.mjs"
@@ -125,7 +126,7 @@ jobs:
 
       - name: Test Node-owned SQLite bridge, media cache and sticker transport
         working-directory: .
-        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/mediaReferenceKey.test.js tests/mp4MediaCache.test.js tests/mp3MediaCache.test.js tests/loteMediaCache.test.js tests/stickerCommandMediaCache.test.js tests/packMediaCache.test.js tests/legacyDownloadCacheCleanup.test.js
+        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/mediaReferenceKey.test.js tests/mp4MediaCache.test.js tests/mp3MediaCache.test.js tests/loteMediaCache.test.js tests/stickerCommandMediaCache.test.js tests/packMediaCache.test.js tests/derivedMediaCommandCache.test.js tests/legacyDownloadCacheCleanup.test.js
 
       - name: Test Go packages
         run: go test -race ./...
