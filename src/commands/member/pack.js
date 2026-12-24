@@ -439,7 +439,7 @@ export default {
             : createMediaReferenceKey({
                 operation: "sticker-pack",
                 identity: {
-                    query: query.toLocaleLowerCase("pt-BR").replace(/\\s+/g, " "),
+                    query: query.toLocaleLowerCase("pt-BR").replace(/\s+/g, " "),
                     requester
                 },
                 options: packOptions
@@ -510,7 +510,6 @@ export default {
 
                  console.log(`📦 [pack ${id}] Iniciando "${query}" solicitado por ${requester}`);
 
-                const authorForLog = author;
 
                 if (isMelissaApiConfigured()) {
                     try {
