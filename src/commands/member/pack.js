@@ -4,7 +4,10 @@ import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
-import { createMediaReferenceKey } from "../../services/mediaReferenceKey.js";
+import {
+    createStickerPackReferenceKey,
+    sendCachedStickerPack
+} from "../../services/packMediaCache.js";
 import { sendStickerPack } from "../../services/stickerPack.js";
 import { enqueuePack } from "../../services/packQueue.js";
 import { searchPinterest } from "../../services/pinterestScraper.js";
@@ -436,14 +439,7 @@ export default {
         };
         const cacheReferenceKey = msg.packBatch
             ? null
-            : createMediaReferenceKey({
-                operation: "sticker-pack",
-                identity: {
-                    query: query.toLocaleLowerCase("pt-BR").replace(/\s+/g, " "),
-                    requester
-                },
-                options: packOptions
-            });
+            : createStickerPackReferenceKey(query, requester, packOptions);
 
         // Registra o pedido antes de entrar na fila, para que o histórico sobreviva
         // mesmo se o bot reiniciar enquanto o pack estiver aguardando.
@@ -454,20 +450,8 @@ export default {
             requester
         });
 
-        if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
-            try {
-                const cached = await sock.sendCachedMedia(
-                    from,
-                    "sticker-pack",
-                    cacheReferenceKey
-                );
-                if (cached?.cacheHit) {
-                    console.log("[media-reference-cache] HIT .pack");
-                    return;
-                }
-            } catch (cacheError) {
-                console.warn("[media-reference-cache] Lookup .pack falhou; seguindo a geração normal:", cacheError.message);
-            }
+        if (await sendCachedStickerPack(sock, from, cacheReferenceKey)) {
+            return;
         }
 
         let statusMessageKey = null;
