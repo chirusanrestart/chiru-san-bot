@@ -125,3 +125,32 @@ test("upscale references separate exact dimensions and aspect-ratio modes", () =
     assert.notEqual(preserve, otherDimensions);
 });
 
+test("FigSom creates independent references for sticker and audio parts", () => {
+    const msg = {
+        key: { remoteJid: "123@g.us", id: "FIGSOM-1" },
+        message: { videoMessage: {} }
+    };
+    const sticker = createMessageMediaReferenceKey(msg, "figsom-sticker", "video", {
+        duration: 5,
+        animated: true,
+        mimetype: "image/webp",
+        pipeline: "figsom-v1"
+    });
+    const audio = createMessageMediaReferenceKey(msg, "figsom-audio", "video", {
+        duration: 5,
+        mimetype: "audio/ogg; codecs=opus",
+        pushToTalk: true,
+        channels: 1,
+        sampleRate: 48000,
+        bitrate: 32000,
+        pipeline: "figsom-v1"
+    });
+    assert.notEqual(sticker, audio);
+    assert.notEqual(sticker, createMessageMediaReferenceKey(msg, "figsom-sticker", "video", {
+        duration: 6,
+        animated: true,
+        mimetype: "image/webp",
+        pipeline: "figsom-v1"
+    }));
+});
+
