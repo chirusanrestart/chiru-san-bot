@@ -1,0 +1,111 @@
+name: Experimental hwmediacodec Android probe
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "experiments/hwmediacodec/**"
+      - ".github/workflows/hwmediacodec-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hwmediacodec-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-check:
+    name: Linux API compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: experiments/hwmediacodec/go.sum
+
+      - name: Resolve current upstream module
+        working-directory: experiments/hwmediacodec
+        run: |
+          go mod init github.com/chirusanrestart/chiru-san-bot/experiments/hwmediacodec
+          go get github.com/shibukawa/hwmediacodec@latest
+          go mod tidy
+          go list -m github.com/shibukawa/hwmediacodec
+
+      - name: Build probe
+        working-directory: experiments/hwmediacodec
+        run: go build -trimpath -o /tmp/hwmediacodec-probe .
+
+  android-build:
+    name: Android ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ARMv7
+            goarch: arm
+            goarm: "7"
+            ndk_target: armv7a-linux-androideabi34
+            artifact: android-armv7
+          - name: ARM64
+            goarch: arm64
+            goarm: ""
+            ndk_target: aarch64-linux-android34
+            artifact: android-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
+
+      - name: Install Android NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
+
+      - name: Resolve current upstream module
+        working-directory: experiments/hwmediacodec
+        run: |
+          go mod init github.com/chirusanrestart/chiru-san-bot/experiments/hwmediacodec
+          go get github.com/shibukawa/hwmediacodec@latest
+          go mod tidy
+          go list -m github.com/shibukawa/hwmediacodec
+
+      - name: Build Android probe
+        working-directory: experiments/hwmediacodec
+        env:
+          GOOS: android
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: "1"
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+          export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o "dist/hwmediacodec-${{ matrix.artifact }}" .
+
+      - name: Upload experimental binary
+        uses: actions/upload-artifact@v6
+        with:
+          name: hwmediacodec-${{ matrix.artifact }}
+          path: experiments/hwmediacodec/dist/hwmediacodec-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
