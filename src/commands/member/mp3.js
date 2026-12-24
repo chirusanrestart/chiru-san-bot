@@ -67,7 +67,10 @@ export async function executeMp3(sock, msg, args, {
 
     const title = String(result.title || searchedTitle || "audio").replace(/\.(mp3|m4a|webm|opus)$/i, "");
     if (result.thumbnail) {
-      await sock.sendMessage(jid, { image: { url: result.thumbnail }, caption: \`🎵 \${title}\` }).catch(() => {});
+      await sock.sendMessage(jid, {
+        image: { url: result.thumbnail },
+        caption: "🎵 " + title
+      }).catch(() => {});
     }
     const mimetype = String(result.contentType || "").toLowerCase().includes("audio/mp4")
       ? "audio/mp4"
@@ -88,7 +91,9 @@ export async function executeMp3(sock, msg, args, {
     await sock.sendMessage(jid, payload, { quoted: msg });
   } catch (err) {
     console.error("[mp3]", err);
-    await sock.sendMessage(jid, { text: \`❌ Não consegui baixar esse áudio: \${String(err.message || "").slice(0, 300)}\` }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: "❌ Não consegui baixar esse áudio: " + String(err.message || "").slice(0, 300)
+    }, { quoted: msg });
   } finally {
     if (downloadedFile) await fs.unlink(downloadedFile).catch(() => {});
   }
