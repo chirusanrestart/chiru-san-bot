@@ -187,3 +187,25 @@ func TestUploadVideoRejectsAlreadyExpiredCDNURL(t *testing.T) {
 		t.Fatalf("expected one upload attempt, got %d", uploader.calls)
 	}
 }
+
+func TestUploadExpiryCapsLongSignedCDNExpiryAt24Hours(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	response := whatsmeow.UploadResponse{
+		URL: "https://mmg.whatsapp.net/media.enc?oe=" + strconv.FormatInt(now.Add(48*time.Hour).Unix(), 16),
+	}
+	got := uploadExpiry(response, now)
+	want := now.Add(24 * time.Hour)
+	if !got.Equal(want) {
+		t.Fatalf("uploadExpiry() = %s, want 24-hour maximum %s", got, want)
+	}
+}
+
+func TestUploadExpiryUses24HourFallbackWithoutSignedExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	got := uploadExpiry(whatsmeow.UploadResponse{}, now)
+	want := now.Add(24 * time.Hour)
+	if !got.Equal(want) {
+		t.Fatalf("uploadExpiry() = %s, want fallback %s", got, want)
+	}
+}
+
