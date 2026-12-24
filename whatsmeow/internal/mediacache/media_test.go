@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"path/filepath"
+	"time"
 	"testing"
 
 	"go.mau.fi/whatsmeow"
@@ -177,7 +178,7 @@ func TestMediaReferenceReusesUploadWithoutSourceBytes(t *testing.T) {
 	if second.GetStickerMessage().GetDirectPath() != first.GetStickerMessage().GetDirectPath() {
 		t.Fatal("reference cache did not reuse the WhatsApp DirectPath")
 	}
-	if uploader.calls != 1 {
+	if len(uploader.calls) != 1 {
 		t.Fatalf("reference hit must not upload again, calls=%d", len(uploader.calls))
 	}
 }
