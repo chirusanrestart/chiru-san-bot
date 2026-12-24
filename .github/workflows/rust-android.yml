@@ -7,12 +7,14 @@ on:
     paths:
       - "experiments/wreq-armv7/**"
       - ".github/workflows/rust-android.yml"
+      - "scripts/install-whatsmeow-termux.sh"
   pull_request:
     branches:
       - main
     paths:
       - "experiments/wreq-armv7/**"
       - ".github/workflows/rust-android.yml"
+      - "scripts/install-whatsmeow-termux.sh"
   workflow_dispatch:
 
 permissions:
@@ -119,6 +121,6 @@ jobs:
           prerelease: true
           make_latest: false
           files: release-assets/*
-          fail_on_unmatched_files: error
+          fail_on_unmatched_files: true
           generate_release_notes: false
           overwrite_files: true

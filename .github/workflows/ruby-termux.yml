@@ -6,6 +6,7 @@ on:
       - feat/chiru-media-engine-go
     paths:
       - ".github/workflows/ruby-termux.yml"
+      - "scripts/install-whatsmeow-termux.sh"
   workflow_dispatch:
 
 permissions:
