@@ -101,3 +101,27 @@ test("GIF references include the selected conversion duration", () => {
     assert.notEqual(fourSeconds, sixSeconds);
 });
 
+test("upscale references separate exact dimensions and aspect-ratio modes", () => {
+    const msg = {
+        key: { remoteJid: "123@g.us", id: "IMAGE-UPSCALE-1" },
+        message: { imageMessage: {} }
+    };
+    const preserve = createMessageMediaReferenceKey(msg, "upscale", "image", {
+        dimensions: "1280x720",
+        preserveAspectRatio: true,
+        pipeline: "upscale-v1"
+    });
+    const stretch = createMessageMediaReferenceKey(msg, "upscale2", "image", {
+        dimensions: "1280x720",
+        preserveAspectRatio: false,
+        pipeline: "upscale-v1"
+    });
+    const otherDimensions = createMessageMediaReferenceKey(msg, "upscale", "image", {
+        dimensions: "1920x1080",
+        preserveAspectRatio: true,
+        pipeline: "upscale-v1"
+    });
+    assert.notEqual(preserve, stretch);
+    assert.notEqual(preserve, otherDimensions);
+});
+
