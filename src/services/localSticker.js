@@ -1,12 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createSticker } from "./sticker.js";
 
 export async function createLocalStickerBuffer(
     media,
     metadata = {},
-    createStickerImpl = createSticker
+    createStickerImpl = null
 ) {
     const inputBuffer = Buffer.isBuffer(media)
         ? media
@@ -15,7 +14,8 @@ export async function createLocalStickerBuffer(
     if (inputBuffer.length === 0) {
         throw new TypeError("A mídia recebida para a figurinha está vazia.");
     }
-    if (typeof createStickerImpl !== "function") {
+    const processor = createStickerImpl ?? (await import("./sticker.js")).createSticker;
+    if (typeof processor !== "function") {
         throw new TypeError("O processador local de figurinhas é inválido.");
     }
 
@@ -25,7 +25,7 @@ export async function createLocalStickerBuffer(
 
     try {
         await writeFile(input, inputBuffer, { flag: "wx" });
-        await createStickerImpl(input, output, metadata, "image");
+        await processor(input, output, metadata, "image");
 
         const sticker = await readFile(output);
         if (sticker.length === 0) {
