@@ -108,7 +108,7 @@ test("falls back to the normal download pipeline when CDN lookup fails", async (
         });
         assert.equal(downloads, 1);
         assert.ok(sent.some(content => content?.video));
-        assert.equal(sent.find(content => content?.video).mediaCacheKey, undefined);
+        assert.match(sent.find(content => content?.video).mediaCacheKey, /^[a-f0-9]{64}$/);
         await assert.rejects(stat(file), { code: "ENOENT" });
     } finally {
         await rm(directory, { recursive: true, force: true });
