@@ -91,30 +91,40 @@ jobs:
             goarch: arm
             goarm: "7"
             tags: noasm
+            cgo_enabled: "1"
+            ndk_target: armv7a-linux-androideabi24
             artifact: android-armv7
           - name: Android ARM64
             goos: android
             goarch: arm64
             goarm: ""
             tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
             artifact: android-arm64
           - name: Linux ARMv7
             goos: linux
             goarch: arm
             goarm: "7"
             tags: noasm
+            cgo_enabled: "0"
+            ndk_target: ""
             artifact: linux-armv7
           - name: Linux ARM64
             goos: linux
             goarch: arm64
             goarm: ""
             tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
             artifact: linux-arm64
           - name: Linux AMD64
             goos: linux
             goarch: amd64
             goarm: ""
             tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
             artifact: linux-amd64
 
     steps:
@@ -132,14 +142,30 @@ jobs:
         working-directory: media-engine
         run: go mod tidy
 
+      - name: Set up Android SDK
+        if: matrix.ndk_target != ''
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK
+        if: matrix.ndk_target != ''
+        run: sdkmanager --install "ndk;27.2.12479018"
+
       - name: Build standalone media engine
         working-directory: media-engine
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-          CGO_ENABLED: "0"
+          CGO_ENABLED: ${{ matrix.cgo_enabled }}
         run: |
+          if [ -n "${{ matrix.ndk_target }}" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          fi
           mkdir -p dist
           go build -tags "${{ matrix.tags }}" -trimpath -ldflags="-s -w" \
             -o "dist/chiru-media-engine-${{ matrix.artifact }}" .
