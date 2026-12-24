@@ -778,6 +778,13 @@ async function startWhatsmeowBotInternal() {
     let shuttingDown = false;
 
     const sock = {
+        async sendCachedMedia(jid, mediaKind, cacheReferenceKey, mediaOptions = {}) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendCachedMedia(jid, mediaKind, cacheReferenceKey, mediaOptions);
+        },
+
         async sendStickerPackPayload(jid, stickerPack) {
             if (!runtime) {
                 throw new Error("O runtime Whatsmeow ainda não está inicializado.");
@@ -951,7 +958,13 @@ async function startWhatsmeowBotInternal() {
                         media?.firstFrameLength
                     );
 
-                    result = await runtime.sendMedia(jid, prepared.mediaPath, mediaKind, mediaOptions);
+                    result = await runtime.sendMedia(
+                        jid,
+                        prepared.mediaPath,
+                        mediaKind,
+                        mediaOptions,
+                        typeof content.mediaCacheKey === "string" ? content.mediaCacheKey : ""
+                    );
                 } finally {
                     await prepared.cleanup().catch(() => {});
                 }
