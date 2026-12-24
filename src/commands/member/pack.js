@@ -4,6 +4,7 @@ import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
+import { createMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 import { sendStickerPack } from "../../services/stickerPack.js";
 import { enqueuePack } from "../../services/packQueue.js";
 import { searchPinterest } from "../../services/pinterestScraper.js";
@@ -427,6 +428,22 @@ export default {
         const requester = String(
             msg.pushName || msg.verifiedBizName || "usuário"
         ).trim();
+        const author = `Chiru san bot • ${requester}`;
+        const packOptions = {
+            name: `Chiru-san-bot • ${requester}`,
+            publisher: author,
+            description: `🌸 Pack solicitado por ${requester}`
+        };
+        const cacheReferenceKey = msg.packBatch
+            ? null
+            : createMediaReferenceKey({
+                operation: "sticker-pack",
+                identity: {
+                    query: query.toLocaleLowerCase("pt-BR").replace(/\\s+/g, " "),
+                    requester
+                },
+                options: packOptions
+            });
 
         // Registra o pedido antes de entrar na fila, para que o histórico sobreviva
         // mesmo se o bot reiniciar enquanto o pack estiver aguardando.
@@ -436,6 +453,22 @@ export default {
             query,
             requester
         });
+
+        if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+            try {
+                const cached = await sock.sendCachedMedia(
+                    from,
+                    "sticker-pack",
+                    cacheReferenceKey
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .pack");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .pack falhou; seguindo a geração normal:", cacheError.message);
+            }
+        }
 
         let statusMessageKey = null;
         let lastStatusText = "";
@@ -477,7 +510,7 @@ export default {
 
                  console.log(`📦 [pack ${id}] Iniciando "${query}" solicitado por ${requester}`);
 
-                const author = `Chiru san bot • ${requester}`;
+                const authorForLog = author;
 
                 if (isMelissaApiConfigured()) {
                     try {
@@ -516,11 +549,8 @@ export default {
 
                 const stickerCount = stickers.length;
                 const stickerDelivery = await sendStickerPack(sock, from, stickers, {
-                    // O título do pack é identidade do bot + quem pediu.
-                    // A pesquisa continua sendo usada apenas para encontrar as imagens.
-                    name: `Chiru-san-bot • ${requester}`,
-                    publisher: author,
-                    description: `🌸 Pack solicitado por ${requester}`
+                    ...packOptions,
+                    cacheReferenceKey: cacheReferenceKey || ""
                 });
 
                 packSucceeded = true;
