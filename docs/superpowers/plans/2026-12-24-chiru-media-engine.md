@@ -15,8 +15,8 @@
 - Do not modify the existing `whatsmeow/go.mod` or the Whatsmeow runtime.
 - Do not remove FFmpeg or alter animated stickers, FIGSOM, audio, video, GIF playback, HD, or upscale paths.
 - Do not change sticker metadata, current sticker byte limits, cache keys, or transport.
-- The media helper must compile with `CGO_ENABLED=0`.
-- ARMv7 uses `-tags noasm`; verify Android ARMv7, Android ARM64, Linux ARMv7, Linux ARM64, and Linux AMD64.
+- The media module must not import C or depend on native multimedia libraries. Linux targets and Android/ARM64 use `CGO_ENABLED=0`; Android/ARMv7 uses NDK external linking with `CGO_ENABLED=1` because the Go toolchain requires it.
+- ARMv7 uses `-tags noasm`; verify Android ARMv7 (NDK external link), Android ARM64, Linux ARMv7, Linux ARM64, and Linux AMD64.
 - Missing helper may fall back to FFmpeg; errors from an existing helper must not be hidden.
 - Use current stable Go from `actions/setup-go`; keep workflow action versions consistent with the repository's existing workflows.
 - Keep all edits on `feat/chiru-media-engine-go`, based on `integrate/go-gomaxprocs-media-cache-v2`.
@@ -57,7 +57,7 @@
 - Create: `.github/workflows/chiru-media-engine.yml`
 
 - [ ] Add a workflow that runs Go tests on Linux AMD64 and builds five targets: Android ARMv7/ARM64 and Linux ARMv7/ARM64/AMD64.
-- [ ] Use `CGO_ENABLED=0`; use `-tags noasm` for ARMv7; set `GOARM=7` for 32-bit ARM.
+- [ ] Use `CGO_ENABLED=0` for Linux and Android ARM64; use the NDK external linker with `CGO_ENABLED=1` only for Android ARMv7; use `-tags noasm` for ARMv7; set `GOARM=7` for 32-bit ARM.
 - [ ] Upload build artifacts on PR and publish a checksum-bearing prerelease on pushes to this feature branch.
 - [ ] Inspect the workflow run, build matrix, artifact names, checksums, and warnings.
 
