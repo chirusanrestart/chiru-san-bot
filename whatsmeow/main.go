@@ -52,6 +52,8 @@ type runtimeCommand struct {
 	AudioPath          string          `json:"audioPath,omitempty"`
 	MediaKind    string          `json:"mediaKind,omitempty"`
 	CacheReferenceKey string `json:"cacheReferenceKey,omitempty"`
+	CacheStickerReferenceKey string `json:"cacheStickerReferenceKey,omitempty"`
+	CacheAudioReferenceKey string `json:"cacheAudioReferenceKey,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
 	MediaMessage   json.RawMessage `json:"mediaMessage,omitempty"`
 	StickerPack        json.RawMessage `json:"stickerPack,omitempty"`
@@ -872,11 +874,74 @@ func handleCommand(
 			to,
 			command.StickerPath,
 			command.AudioPath,
+			command.CacheStickerReferenceKey,
+			command.CacheAudioReferenceKey,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp audio sticker: %w", err)
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
+
+	case "send_cached_audio_sticker":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if mediaCache == nil || client.Store == nil || client.Store.ID == nil {
+			return nil, errors.New("cache de mídia ou sessão WhatsApp indisponível")
+		}
+		if strings.TrimSpace(command.CacheStickerReferenceKey) == "" ||
+			strings.TrimSpace(command.CacheAudioReferenceKey) == "" {
+			return nil, errors.New("as duas chaves de referência da FigSom são obrigatórias")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %q", command.To)
+		}
+
+		sessionScope := client.Store.ID.String()
+		stickerMessage, err := mediaCache.GetMediaMessageByReference(
+			sessionScope,
+			mediacache.KindSticker,
+			command.CacheStickerReferenceKey,
+			mediacache.MediaOptions{Mimetype: "image/webp", StickerAnimated: true},
+		)
+		if errors.Is(err, mediacache.ErrCacheMiss) {
+			return map[string]any{"cacheHit": false}, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read FigSom sticker reference: %w", err)
+		}
+
+		audioMessage, err := mediaCache.GetMediaMessageByReference(
+			sessionScope,
+			mediacache.KindAudio,
+			command.CacheAudioReferenceKey,
+			mediacache.MediaOptions{Mimetype: "audio/ogg; codecs=opus", PushToTalk: true},
+		)
+		if errors.Is(err, mediacache.ErrCacheMiss) {
+			return map[string]any{"cacheHit": false}, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read FigSom audio reference: %w", err)
+		}
+
+		message, err := buildAudioStickerMessage(stickerMessage, audioMessage)
+		if err != nil {
+			_ = mediaCache.InvalidateMediaReference(sessionScope, mediacache.KindSticker, command.CacheStickerReferenceKey)
+			_ = mediaCache.InvalidateMediaReference(sessionScope, mediacache.KindAudio, command.CacheAudioReferenceKey)
+			return map[string]any{"cacheHit": false}, nil
+		}
+		response, err := client.SendMessage(ctx, to, message)
+		if err != nil {
+			if cacheErr := mediaCache.InvalidateMediaReference(sessionScope, mediacache.KindSticker, command.CacheStickerReferenceKey); cacheErr != nil {
+				fmt.Fprintln(os.Stderr, "whatsmeow: could not invalidate FigSom sticker reference:", cacheErr)
+			}
+			if cacheErr := mediaCache.InvalidateMediaReference(sessionScope, mediacache.KindAudio, command.CacheAudioReferenceKey); cacheErr != nil {
+				fmt.Fprintln(os.Stderr, "whatsmeow: could not invalidate FigSom audio reference:", cacheErr)
+			}
+			return map[string]any{"cacheHit": false}, nil
+		}
+		return map[string]any{"cacheHit": true, "messageId": string(response.ID)}, nil
 
 	case "send_cached_media":
 		if !client.IsConnected() || !client.IsLoggedIn() {
