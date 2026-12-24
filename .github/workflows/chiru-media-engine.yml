@@ -63,6 +63,21 @@ jobs:
         working-directory: media-engine
         run: go vet ./...
 
+      - name: Build host media engine for Node integration
+        working-directory: media-engine
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/chiru-media-engine .
+
+      - name: Test Node media engine integration
+        env:
+          CHIRU_MEDIA_ENGINE_BIN: ${{ github.workspace }}/media-engine/dist/chiru-media-engine
+        run: node --test tests/mediaEngine.test.js
+
   build:
     name: Build ${{ matrix.name }}
     needs: test
