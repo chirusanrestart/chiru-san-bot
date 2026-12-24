@@ -63,3 +63,6 @@ data/media-cache.sqlite
 data/media-cache.sqlite-shm
 data/media-cache.sqlite-journal
 data/media-cache.sqlite-wal
+
+# Locally installed/built Go media engine binaries
+/media-engine/dist/
