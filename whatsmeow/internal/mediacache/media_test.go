@@ -138,3 +138,73 @@ func TestMediaOptionsArePerSend(t *testing.T) {
 		t.Fatal("cached metadata incorrectly retained per-send audio options")
 	}
 }
+
+func TestMediaReferenceReusesUploadWithoutSourceBytes(t *testing.T) {
+	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploader := &allMediaUploader{}
+	scope := "account-reference-test"
+	data := []byte("processed sticker bytes")
+	contentKey := KeyFor(scope, KindSticker, data)
+	referenceKey := KeyFor(scope, KindSticker, []byte("source message + sticker options"))
+
+	first, err := cache.UploadMedia(context.Background(), uploader, scope, KindSticker, contentKey, data, MediaOptions{
+		Mimetype: "image/webp",
+		StickerEmojis: "🌸",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.GetStickerMessage() == nil {
+		t.Fatal("initial upload did not produce a sticker message")
+	}
+	if err := cache.SaveMediaReference(scope, KindSticker, referenceKey, contentKey); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := cache.GetMediaMessageByReference(scope, KindSticker, referenceKey, MediaOptions{
+		Mimetype: "image/webp",
+		StickerEmojis: "🌸",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.GetStickerMessage() == nil {
+		t.Fatal("reference cache did not reconstruct a sticker message")
+	}
+	if second.GetStickerMessage().GetDirectPath() != first.GetStickerMessage().GetDirectPath() {
+		t.Fatal("reference cache did not reuse the WhatsApp DirectPath")
+	}
+	if uploader.calls != 1 {
+		t.Fatalf("reference hit must not upload again, calls=%d", len(uploader.calls))
+	}
+}
+
+func TestMediaReferenceExpiresWithWhatsAppUploadReference(t *testing.T) {
+	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 23, 22, 0, 0, 0, time.UTC)
+	cache.now = func() time.Time { return now }
+	uploader := &allMediaUploader{}
+	scope := "account-reference-expiry"
+	data := []byte("processed sticker bytes")
+	contentKey := KeyFor(scope, KindSticker, data)
+	referenceKey := KeyFor(scope, KindSticker, []byte("source identity"))
+
+	if _, err := cache.UploadMedia(context.Background(), uploader, scope, KindSticker, contentKey, data, MediaOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.SaveMediaReference(scope, KindSticker, referenceKey, contentKey); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(24*time.Hour + time.Second)
+	if _, err := cache.GetMediaMessageByReference(scope, KindSticker, referenceKey, MediaOptions{}); err != ErrCacheMiss {
+		t.Fatalf("expired reference lookup error = %v, want ErrCacheMiss", err)
+	}
+}
+
