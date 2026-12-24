@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout official Termux package recipes
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: termux/termux-packages
           ref: master

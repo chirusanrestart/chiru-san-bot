@@ -78,8 +78,6 @@ need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
 need_command sha256sum coreutils
-need_command ruby ruby
-need_command gem ruby
 
 node -e '
   const [major, minor] = process.versions.node.split(".").map(Number);
