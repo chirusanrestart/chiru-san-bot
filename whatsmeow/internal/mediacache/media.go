@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // MediaKind identifies the WhatsApp message shape as well as the upload-key
@@ -131,6 +133,105 @@ func mediaEntryID(sessionScope string, kind MediaKind, key string) (string, erro
 	}
 	scopeHash := sha256.Sum256([]byte(strings.TrimSpace(sessionScope)))
 	return hex.EncodeToString(scopeHash[:]) + ":" + string(kind) + ":" + key, nil
+}
+
+func mediaReferenceEntryID(sessionScope string, kind MediaKind, referenceKey string) (string, error) {
+	entryID, err := mediaEntryID(sessionScope, kind, referenceKey)
+	if err != nil {
+		return "", err
+	}
+	return "reference:" + entryID, nil
+}
+
+// GetMediaMessageByReference reconstructs a message using only a logical
+// reference key. It never needs the original source or processed media bytes.
+func (c *Cache) GetMediaMessageByReference(
+	sessionScope string,
+	kind MediaKind,
+	referenceKey string,
+	options MediaOptions,
+) (*waE2E.Message, error) {
+	entryID, err := mediaReferenceEntryID(sessionScope, kind, referenceKey)
+	if err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	record, ok := c.entries[entryID]
+	if !ok {
+		c.mu.Unlock()
+		return nil, ErrCacheMiss
+	}
+	if !record.ExpiresAt.After(c.now()) {
+		delete(c.entries, entryID)
+		err := c.deleteEntryLocked(entryID)
+		c.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrCacheMiss
+	}
+	c.mu.Unlock()
+
+	return buildMediaMessage(record, kind, options)
+}
+
+// SaveMediaReference points a logical operation/source key at an existing
+// content-addressed WhatsApp upload record. Its expiry is copied unchanged.
+func (c *Cache) SaveMediaReference(
+	sessionScope string,
+	kind MediaKind,
+	referenceKey string,
+	contentKey string,
+) error {
+	contentEntryID, err := mediaEntryID(sessionScope, kind, contentKey)
+	if err != nil {
+		return err
+	}
+	referenceEntryID, err := mediaReferenceEntryID(sessionScope, kind, referenceKey)
+	if err != nil {
+		return err
+	}
+
+	unlock := c.lockFor(referenceEntryID)
+	defer unlock()
+
+	c.mu.Lock()
+	record, ok := c.entries[contentEntryID]
+	if !ok || !record.ExpiresAt.After(c.now()) {
+		if ok {
+			delete(c.entries, contentEntryID)
+			if deleteErr := c.deleteEntryLocked(contentEntryID); deleteErr != nil {
+				c.mu.Unlock()
+				return deleteErr
+			}
+		}
+		c.mu.Unlock()
+		return ErrCacheMiss
+	}
+
+	referenceRecord := cloneUploadRecord(record)
+	c.entries[referenceEntryID] = referenceRecord
+	err = c.saveEntryLocked(referenceEntryID, referenceRecord)
+	if err != nil {
+		delete(c.entries, referenceEntryID)
+	}
+	c.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("save WhatsApp media reference: %w", err)
+	}
+	return nil
+}
+
+func cloneUploadRecord(record uploadRecord) uploadRecord {
+	record.MediaKey = cloneBytes(record.MediaKey)
+	record.FileEncSHA256 = cloneBytes(record.FileEncSHA256)
+	record.FileSHA256 = cloneBytes(record.FileSHA256)
+	record.StreamingSidecar = cloneBytes(record.StreamingSidecar)
+	record.ThumbnailFileEncSHA256 = cloneBytes(record.ThumbnailFileEncSHA256)
+	record.ThumbnailFileSHA256 = cloneBytes(record.ThumbnailFileSHA256)
+	record.StickerPackMetadata = append(json.RawMessage(nil), record.StickerPackMetadata...)
+	return record
 }
 
 // GetMediaMessage reconstructs a new WhatsApp protobuf message from cached
@@ -398,6 +499,11 @@ func buildMediaMessage(record uploadRecord, kind MediaKind, options MediaOptions
 				return nil, errors.New("could not clone sticker-pack metadata")
 			}
 			msg = cloned
+		} else if len(record.StickerPackMetadata) > 0 {
+			msg = &waE2E.StickerPackMessage{}
+			if err := protojson.Unmarshal(record.StickerPackMetadata, msg); err != nil {
+				return nil, fmt.Errorf("decode cached sticker-pack metadata: %w", err)
+			}
 		} else {
 			msg = &waE2E.StickerPackMessage{
 				StickerPackID: proto.String(options.StickerPackID),
