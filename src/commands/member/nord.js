@@ -4,6 +4,7 @@ import { downloadMedia } from "../../utils/download.js";
 import fs from "fs/promises";
 import crypto from "crypto";
 import { processFfmpegFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 const execAsync = promisify(exec);
 
@@ -34,6 +35,35 @@ export default {
                 return;
             }
 
+            const caption = "❄️ Nord Edition • Arctic Tone 💙";
+            const cacheReferenceKey = createMessageMediaReferenceKey(
+                msg,
+                "nord",
+                "image",
+                {
+                    caption,
+                    mimetype: "image/jpeg",
+                    pipeline: "nord-v1"
+                }
+            );
+
+            if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                try {
+                    const cached = await sock.sendCachedMedia(
+                        msg.key.remoteJid,
+                        "image",
+                        cacheReferenceKey,
+                        { Mimetype: "image/jpeg", Caption: caption }
+                    );
+                    if (cached?.cacheHit) {
+                        console.log("[media-reference-cache] HIT .nord");
+                        return;
+                    }
+                } catch (cacheError) {
+                    console.warn("[media-reference-cache] Lookup .nord falhou; seguindo o processamento normal:", cacheError.message);
+                }
+            }
+
             const buffer = await downloadMedia(image, "image");
 
             const id = crypto.randomBytes(5).toString("hex");
@@ -53,14 +83,16 @@ export default {
 
             }
 
+            const payload = {
+                image: { url: output },
+                caption
+            };
+            if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                payload.mediaCacheKey = cacheReferenceKey;
+            }
             await sock.sendMessage(
                 msg.key.remoteJid,
-                {
-                    image: {
-                        url: output
-                    },
-                    caption: "❄️ Nord Edition • Arctic Tone 💙"
-                },
+                payload,
                 { quoted: msg }
             );
         } catch (err) {
