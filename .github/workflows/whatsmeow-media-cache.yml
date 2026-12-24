@@ -45,7 +45,6 @@ on:
       - "src/services/loteCollector.js"
       - "src/services/stickerTransport.js"
       - "src/services/stickerPack.js"
-      - "src/services/downloadContentCache.js"
       - "src/services/downloader.js"
       - "src/commands/member/mp4.js"
       - "src/commands/member/**"
