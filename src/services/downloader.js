@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { downloadWithContentCache } from "./downloadContentCache.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -14,14 +13,6 @@ await fs.mkdir(DOWNLOAD_DIR, { recursive: true });
 export default class Downloader {
   static download(url, options = {}) {
     return enqueueDownload(() => Downloader.#download(url, options));
-  }
-
-  static downloadCached(url, options = {}) {
-    const type = options.type || "video";
-    return enqueueDownload(() => downloadWithContentCache(url, {
-      type,
-      download: () => Downloader.#download(url, options)
-    }));
   }
 
   static async #download(url, options = {}) {
