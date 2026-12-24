@@ -46,19 +46,19 @@
 - `convertWebPToPNG(inputPath, outputPath string) error`
 - `run(args []string) error`
 
-- [ ] Write tests for transparent 512x512 fit, no crop, WebP decode round-trip, PNG alpha preservation, invalid input, pixel limit, and JPEG EXIF orientation.
-- [ ] Add the standalone module and run `go test ./...`; record the expected RED result before production implementation.
-- [ ] Implement decoder limits, EXIF orientation, fit-to-square, WebP encode, PNG encode, atomic output, and CLI dispatch.
-- [ ] Run `go test ./...` and `go test -tags noasm ./...`; both must pass.
+- [x] Write tests for transparent 512x512 fit, no crop, WebP decode round-trip, PNG alpha preservation, invalid input, pixel limit, and JPEG EXIF orientation.
+- [x] Add the standalone module and run `go test ./...`; record the expected RED result before production implementation.
+- [x] Implement decoder limits, EXIF orientation, fit-to-square, WebP encode, PNG encode, atomic output, and CLI dispatch.
+- [x] Run `go test ./...` and `go test -tags noasm ./...`; both must pass.
 
 ### Task 2: Cross-platform build and release workflow
 
 **Files:**
 - Create: `.github/workflows/chiru-media-engine.yml`
 
-- [ ] Add a workflow that runs Go tests on Linux AMD64 and builds five targets: Android ARMv7/ARM64 and Linux ARMv7/ARM64/AMD64.
-- [ ] Use `CGO_ENABLED=0` for Linux and Android ARM64; use the NDK external linker with `CGO_ENABLED=1` only for Android ARMv7; use `-tags noasm` for ARMv7; set `GOARM=7` for 32-bit ARM.
-- [ ] Upload build artifacts on PR and publish a checksum-bearing prerelease on pushes to this feature branch.
+- [x] Add a workflow that runs Go tests on Linux AMD64 and builds five targets: Android ARMv7/ARM64 and Linux ARMv7/ARM64/AMD64.
+- [x] Use `CGO_ENABLED=0` for Linux and Android ARM64; use the NDK external linker with `CGO_ENABLED=1` only for Android ARMv7; use `-tags noasm` for ARMv7; set `GOARM=7` for 32-bit ARM.
+- [x] Upload build artifacts on PR and publish a checksum-bearing prerelease on pushes to this feature branch.
 - [ ] Inspect the workflow run, build matrix, artifact names, checksums, and warnings.
 
 ### Task 3: Node adapter and safe integration
@@ -70,11 +70,11 @@
 - Modify: `src/services/ffmpeg.js`
 - Modify: `package.json`
 
-- [ ] Write Node tests that run the real Go helper for static sticker and WebP-to-PNG operations; verify safe handling of spaces in paths.
-- [ ] Add `test:media-engine` to `package.json` and confirm RED before adapter implementation.
-- [ ] Implement binary resolution and `execFile` adapter.
-- [ ] Route static `.s` processing and `.toimg` through the helper; keep existing FFmpeg path only for ENOENT; keep animation path unchanged.
-- [ ] Run Node media-engine tests, command/state tests, syntax check, and Go tests.
+- [x] Write Node tests that run the real Go helper for static sticker and WebP-to-PNG operations; verify safe handling of spaces in paths.
+- [x] Add `test:media-engine` to `package.json` and confirm RED before adapter implementation.
+- [x] Implement binary resolution and `execFile` adapter.
+- [x] Route static `.s` processing and `.toimg` through the helper; keep existing FFmpeg path only for ENOENT; keep animation path unchanged.
+- [x] Run Node media-engine tests, command/state tests, syntax check, and Go tests.
 
 ### Task 4: Termux installation and final verification
 
@@ -82,8 +82,8 @@
 - Modify: `scripts/install-whatsmeow-termux.sh`
 - Modify: `README.md` only where needed for the new optional binary.
 
-- [ ] Download the media-engine release matching the exact source commit and detected Android architecture.
-- [ ] Verify its SHA-256 before installing to `media-engine/dist/chiru-media-engine`.
-- [ ] Preserve current .env, SQLite files, and untracked user data during installer updates.
-- [ ] Run shell syntax checks and inspect the final installer diff.
+- [x] Download the media-engine release matching the exact source commit and detected Android architecture.
+- [x] Verify its SHA-256 before installing to `media-engine/dist/chiru-media-engine`.
+- [x] Preserve current .env, SQLite files, and untracked user data during installer updates.
+- [x] Run shell syntax checks and inspect the final installer diff.
 - [ ] Confirm all GitHub Actions jobs for the feature PR have completed successfully; do not claim real-device execution unless it was actually performed.
