@@ -1,8 +1,8 @@
 import { downloadMedia } from "../utils/download.js";
-import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
 import { sendStickerPack } from "./stickerPack.js";
 import { sendStickerBatch } from "./stickerTransport.js";
 import { enqueuePack } from "./packQueue.js";
+import { createLocalStickerBuffer } from "./localSticker.js";
 
 const MAX_IMAGES = 100;
 const MAX_STICKERS_PER_PACK = 60;
@@ -41,7 +41,8 @@ async function sendFullStickerPack(session) {
     await sendStickerBatch(session.sock, session.jid, stickers, {
         name: `Chiru-san-bot • ${session.requester}`,
         publisher: `Chiru-san-bot • ${session.requester}`,
-        description: `🌸 Lote de imagens • ${session.requester} • pack ${packNumber}`
+        description: `🌸 Lote de imagens • ${session.requester} • pack ${packNumber}`,
+        localOnly: true
     }, sendStickerPack);
     stickers.length = 0;
 }
@@ -63,21 +64,20 @@ async function drainSession(session) {
                     continue;
                 }
 
-                let cloudResult = null;
+                let localSticker = null;
                 const queued = await enqueuePack(async () => {
-                    cloudResult = await processMedia("sticker", media, {
-                        animated: false,
+                    localSticker = await createLocalStickerBuffer(media, {
                         packname: "Chiru-san-bot",
-                        publisher: session.requester
+                        author: session.requester
                     });
                 }, { awaitCompletion: true });
 
-                if (!queued?.success || !cloudResult?.data?.length || cloudResult.data.length > 1024 * 1024) {
+                if (!queued?.success || !localSticker?.length || localSticker.length > 1024 * 1024) {
                     session.failed++;
                     continue;
                 }
 
-                session.stickers.push(cloudResult.data);
+                session.stickers.push(localSticker);
                 session.processed++;
 
                 if (session.stickers.length >= MAX_STICKERS_PER_PACK) {
@@ -117,11 +117,6 @@ async function drainSession(session) {
 export async function startLote(sock, msg) {
     const key = sessionKey(msg);
     if (!key) return;
-    if (!isMelissaApiConfigured()) {
-        await sock.sendMessage(msg.key.remoteJid, { text: "☁️ O processamento em nuvem não está configurado neste bot." }, { quoted: msg });
-        return;
-    }
-
     const existing = sessions.get(key);
     if (existing) {
         await sock.sendMessage(msg.key.remoteJid, {
