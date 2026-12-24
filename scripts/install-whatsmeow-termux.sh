@@ -88,8 +88,9 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- || ! git -C "$TARGET" diff --cached --quiet --; then
-    fail "Há alterações locais em arquivos rastreados pelo Git. Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
+    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
