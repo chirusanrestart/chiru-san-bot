@@ -79,14 +79,14 @@ function createExif(packname, author) {
     return exif;
 }
 
-export async function createSticker(input, output, metadata, type = "image") {
+export async function createSticker(input, output, metadata, type = "image", mediaEngine = tryMediaEngine) {
     let temporaryInput = null;
     try {
         if (type === "video") {
             await encodeAnimatedSticker(input, output);
         } else {
-            const converted = await tryMediaEngine(
-                "sticker-webp",
+            const converted = await mediaEngine(
+                "gpu-sticker-webp",
                 [input, output, "80"]
             );
 

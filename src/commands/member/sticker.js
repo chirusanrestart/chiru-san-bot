@@ -1,8 +1,7 @@
 
 
 import { downloadMediaToFile } from "../../utils/download.js";
-import { createSticker, addStickerMetadataBuffer } from "../../services/sticker.js";
-import { processMedia, isMelissaApiConfigured } from "../../services/melissaApi.js";
+import { createSticker } from "../../services/sticker.js";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
@@ -152,23 +151,6 @@ export default {
                 downloadType,
                 input
             );
-
-            // Tenta a conversão remota; se a API falhar, mantém o pipeline local.
-            if (isMelissaApiConfigured()) {
-                try {
-                    const info = await fs.stat(input);
-                    if (info.size > 0 && info.size <= 12 * 1024 * 1024) {
-                        const original = await fs.readFile(input);
-                        const remote = await processMedia("sticker", original, { animated: type === "video" });
-                        const stickerWithMetadata = await addStickerMetadataBuffer(remote.data, stickerName, stickerName);
-                        await sendSticker(stickerWithMetadata);
-                        return;
-                    }
-                    console.warn("[Melissa API/.s] Mídia acima do limite remoto; usando conversão local.");
-                } catch (remoteError) {
-                    console.warn("[Melissa API/.s] Falhou; usando conversão local:", remoteError.message);
-                }
-            }
 
 
 
