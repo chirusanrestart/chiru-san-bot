@@ -187,12 +187,12 @@ ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
 
 MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$COMMIT"
 MEDIA_ENGINE_RELEASE_JSON="$TMP_DIR/media-engine-release.json"
-printf 'Consultando o motor multimídia compilado para o mesmo commit...\\n'
+printf 'Consultando o motor multimídia compilado para o mesmo commit...\n'
 MEDIA_ENGINE_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$MEDIA_ENGINE_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$MEDIA_ENGINE_RELEASE_TAG")" ||
   fail "Falha de rede ao consultar a release do Chiru Media Engine."
 
 if [ "$MEDIA_ENGINE_RELEASE_STATUS" = "404" ]; then
-  printf 'Release por tag ainda não localizada; consultando a lista pública...\\n'
+  printf 'Release por tag ainda não localizada; consultando a lista pública...\n'
   api_get "$API/releases?per_page=100" "$TMP_DIR/media-engine-releases.json"
   jq -e --arg tag "$MEDIA_ENGINE_RELEASE_TAG" '
     .[] | select(.tag_name == $tag)
@@ -212,7 +212,7 @@ MEDIA_ENGINE_CHECKSUM_URL="$(jq -er '
 ' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
   fail "A release do motor multimídia não contém SHA256SUMS."
 
-printf 'Baixando o motor multimídia %s...\\n' "$MEDIA_ENGINE_BINARY_NAME"
+printf 'Baixando o motor multimídia %s...\n' "$MEDIA_ENGINE_BINARY_NAME"
 curl -fLsS "$MEDIA_ENGINE_BINARY_URL" -o "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" ||
   fail "Não foi possível baixar o motor multimídia."
 
@@ -223,8 +223,8 @@ EXPECTED_MEDIA_ENGINE_SHA256="$(
   awk -v name="$MEDIA_ENGINE_BINARY_NAME" '
     NF >= 2 {
       filename = $NF
-      sub(/\\r$/, "", filename)
-      sub(/^\\*/, "", filename)
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
       while ((slash = index(filename, "/")) > 0) {
         filename = substr(filename, slash + 1)
       }
