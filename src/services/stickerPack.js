@@ -687,6 +687,7 @@ export async function createStickerPack(
                 // A mesma MediaKey do ZIP é reutilizada na thumbnail dentro do Go.
                 packPath: zipFile.filePath,
                 thumbnailPath,
+                cacheReferenceKey: options.cacheReferenceKey || "",
                 metadata: {
                     stickerPackID: stickerPackId,
                     name: options.name || "chiru san bot",
