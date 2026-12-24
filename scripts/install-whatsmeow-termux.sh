@@ -37,7 +37,7 @@ Uso:
 Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
-Defina CHIRU_WHATSMEOW_BRANCH=feat/chiru-media-engine-go para testar a PR de mídia.
+Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
 Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever.
 EOF
 }
