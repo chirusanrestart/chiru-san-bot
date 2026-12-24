@@ -10,7 +10,6 @@ on:
       - "src/services/loteCollector.js"
       - "src/services/stickerTransport.js"
       - "src/services/stickerPack.js"
-      - "src/services/downloadContentCache.js"
       - "src/services/downloader.js"
       - "src/commands/member/mp4.js"
       - "src/commands/member/**"
@@ -25,6 +24,9 @@ on:
       - "scripts/reset-baileys-auth.js"
       - "tests/baileysAuthStore.test.js"
       - "tests/whatsmeowSQLiteBridge.test.js"
+      - "tests/mediaReferenceKey.test.js"
+      - "tests/mp4MediaCache.test.js"
+      - "tests/legacyDownloadCacheCleanup.test.js"
       - "src/app.js"
       - "scripts/patch-whatsmeow-sticker-pack.mjs"
       - "scripts/check-syntax.mjs"
@@ -116,7 +118,7 @@ jobs:
 
       - name: Test Node-owned SQLite bridge, media cache and sticker transport
         working-directory: .
-        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/downloadContentCache.test.js tests/mediaReferenceKey.test.js
+        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/mediaReferenceKey.test.js tests/mp4MediaCache.test.js tests/legacyDownloadCacheCleanup.test.js
 
       - name: Test Go packages
         run: go test -race ./...
