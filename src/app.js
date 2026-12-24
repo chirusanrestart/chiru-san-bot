@@ -835,7 +835,14 @@ async function startWhatsmeowBotInternal() {
             return runtime.sendPollCreation(jid, name, options, selectableCount);
         },
 
-        async sendAudioSticker(jid, sticker, audio) {
+        async sendCachedAudioSticker(jid, cacheStickerReferenceKey, cacheAudioReferenceKey) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendCachedAudioSticker(jid, cacheStickerReferenceKey, cacheAudioReferenceKey);
+        },
+
+        async sendAudioSticker(jid, sticker, audio, cacheStickerReferenceKey = "", cacheAudioReferenceKey = "") {
             if (!runtime) {
                 throw new Error("O runtime Whatsmeow ainda não está inicializado.");
             }
@@ -846,7 +853,9 @@ async function startWhatsmeowBotInternal() {
                 return await runtime.sendAudioSticker(
                     jid,
                     preparedSticker.mediaPath,
-                    preparedAudio.mediaPath
+                    preparedAudio.mediaPath,
+                    cacheStickerReferenceKey,
+                    cacheAudioReferenceKey
                 );
             } finally {
                 await preparedAudio?.cleanup().catch(() => {});
