@@ -4,6 +4,7 @@ import { unlink, readFile, writeFile, mkdtemp, rm, stat } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { runFFmpegSticker } from "./ffmpeg.js";
+import { tryMediaEngine } from "./mediaEngine.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
 import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
@@ -79,16 +80,21 @@ function createExif(packname, author) {
 }
 
 export async function createSticker(input, output, metadata, type = "image") {
-    let stickerInput = input;
     let temporaryInput = null;
     try {
         if (type === "video") {
             await encodeAnimatedSticker(input, output);
         } else {
-            // Processamento estático local somente com FFmpeg e os backends já existentes.
-            temporaryInput = await prepareImageForSticker(input, output);
-            stickerInput = temporaryInput;
-            await runFFmpegSticker(stickerInput, output, "image");
+            const converted = await tryMediaEngine(
+                "sticker-webp",
+                [input, output, "80"]
+            );
+
+            if (!converted) {
+                // FFmpeg permanece como fallback quando o binário Go não está instalado.
+                temporaryInput = await prepareImageForSticker(input, output);
+                await runFFmpegSticker(temporaryInput, output, "image");
+            }
         }
 
         const img = new webp.Image();
