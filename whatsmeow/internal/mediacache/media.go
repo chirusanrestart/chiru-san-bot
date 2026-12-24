@@ -223,6 +223,49 @@ func (c *Cache) SaveMediaReference(
 	return nil
 }
 
+// InvalidateMediaReference removes a stale logical reference and the
+// content-addressed upload record it points to. This is used when WhatsApp
+// rejects a still-unexpired CDN reference, so the next normal send uploads anew.
+func (c *Cache) InvalidateMediaReference(
+	sessionScope string,
+	kind MediaKind,
+	referenceKey string,
+) error {
+	referenceEntryID, err := mediaReferenceEntryID(sessionScope, kind, referenceKey)
+	if err != nil {
+		return err
+	}
+	scopeHash := sha256.Sum256([]byte(strings.TrimSpace(sessionScope)))
+	contentPrefix := hex.EncodeToString(scopeHash[:]) + ":" + string(kind) + ":"
+
+	unlock := c.lockFor(referenceEntryID)
+	defer unlock()
+
+	c.mu.Lock()
+	referenceRecord, exists := c.entries[referenceEntryID]
+	delete(c.entries, referenceEntryID)
+	deleteErr := c.deleteEntryLocked(referenceEntryID)
+	if deleteErr != nil {
+		c.mu.Unlock()
+		return deleteErr
+	}
+	if exists {
+		for entryID, record := range c.entries {
+			if strings.HasPrefix(entryID, contentPrefix) &&
+				record.DirectPath == referenceRecord.DirectPath &&
+				bytes.Equal(record.MediaKey, referenceRecord.MediaKey) {
+				delete(c.entries, entryID)
+				if err := c.deleteEntryLocked(entryID); err != nil {
+					c.mu.Unlock()
+					return err
+				}
+			}
+		}
+	}
+	c.mu.Unlock()
+	return nil
+}
+
 func cloneUploadRecord(record uploadRecord) uploadRecord {
 	record.MediaKey = cloneBytes(record.MediaKey)
 	record.FileEncSHA256 = cloneBytes(record.FileEncSHA256)
