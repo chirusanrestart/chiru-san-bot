@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/chiru-media-engine-go
+      - integrate/go-gomaxprocs-media-cache-v2
     paths:
       - "media-engine/**"
       - "src/services/mediaEngine.js"
@@ -180,7 +181,7 @@ jobs:
 
   publish-test-release:
     name: Publish checksum-verified test binaries
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/chiru-media-engine-go'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2')
     needs:
       - build
     runs-on: ubuntu-latest
