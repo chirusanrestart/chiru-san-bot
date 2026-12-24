@@ -171,7 +171,7 @@ jobs:
 
   publish-test-release:
     name: Publish public Termux test binaries
-    if: github.event_name == 'push' && github.ref == 'refs/heads/migration/video-media-cache'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/migration/video-media-cache' || github.ref == 'refs/heads/test/go-auto-gomaxprocs')
     needs:
       - build
       - build-linux
