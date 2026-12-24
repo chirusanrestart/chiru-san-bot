@@ -13,6 +13,8 @@ on:
       - "tests/mediaEngine*.test.js"
       - "scripts/install-whatsmeow-termux.sh"
       - ".github/workflows/chiru-media-engine.yml"
+      - ".gitignore"
+      - "package.json"
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
