@@ -2,10 +2,17 @@ name: JavaScript syntax check
 
 on:
   push:
-    branches: [main]
+    branches: [main, migration/video-media-cache]
   pull_request:
-    branches: [main]
+    branches: [main, migration/whatsmeow]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: javascript-syntax-${{ github.ref }}
+  queue: max
 
 jobs:
   syntax:
