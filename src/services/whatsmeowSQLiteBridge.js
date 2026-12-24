@@ -6,6 +6,7 @@ import {
 } from "./mediaCacheDatabase.js";
 
 const MEDIA_CACHE_NAMESPACE = "whatsmeow-media-cache:v1";
+const DOWNLOAD_CONTENT_CACHE_PREFIX = "download-content:v1:";
 
 function validateRequest(request) {
     if (!request || !Number.isSafeInteger(request.id) || request.id < 1) {
@@ -21,7 +22,12 @@ function handleRequest(request) {
 
     switch (request.operation) {
         case "load":
-            return { entries: readMediaCacheRecords() };
+            return {
+                entries: Object.fromEntries(
+                    Object.entries(readMediaCacheRecords())
+                        .filter(([key]) => !key.startsWith(DOWNLOAD_CONTENT_CACHE_PREFIX))
+                )
+            };
 
         case "save":
             writeMediaCacheRecord(request.key, request.record);
