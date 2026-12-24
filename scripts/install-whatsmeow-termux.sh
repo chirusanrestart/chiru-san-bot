@@ -299,11 +299,14 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
     git -C "$TARGET" checkout --detach "$COMMIT" ||
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
-  elif git -C "$TARGET" merge-base --is-ancestor "$COMMIT^" "$CURRENT_HEAD" &&
-       git -C "$TARGET" diff --quiet "$COMMIT^" "$COMMIT" -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
-    printf 'O código do commit pai já está integrado e a atualização altera somente o instalador. Preservando o merge local.\n'
   else
-    fail "Os históricos divergem ou incluem mudanças de código não integradas. Nenhum commit será descartado."
+    COMMON_BASE="$(git -C "$TARGET" merge-base "$CURRENT_HEAD" "$COMMIT")"
+    if [ -n "$COMMON_BASE" ] &&
+       git -C "$TARGET" diff --quiet "$COMMON_BASE" "$COMMIT" -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
+      printf 'A branch remota contém somente atualizações do instalador desde o código já integrado. Preservando o merge local.\n'
+    else
+      fail "Os históricos divergem ou incluem mudanças de código não integradas. Nenhum commit será descartado."
+    fi
   fi
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
