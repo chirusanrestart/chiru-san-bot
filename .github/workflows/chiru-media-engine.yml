@@ -202,7 +202,7 @@ jobs:
         run: sha256sum release-assets/chiru-media-engine-* > release-assets/SHA256SUMS
 
       - name: Publish public test release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: chiru-media-engine-${{ github.sha }}
           name: Chiru Media Engine test ${{ github.sha }}
