@@ -193,15 +193,35 @@ func convertGPUFrameBatchToWebP(inputPaths []string, outputDir string, quality i
 	}
 
 	frames := make([]*image.NRGBA, 0, len(inputPaths))
+	var totalInputBytes int64
+	var expectedWidth, expectedHeight int
 	for index, inputPath := range inputPaths {
 		decoded, err := decodeImage(inputPath)
 		if err != nil {
 			return "", fmt.Errorf("decode input frame %d: %w", index+1, err)
 		}
+		bounds := decoded.Bounds()
+		width, height := bounds.Dx(), bounds.Dy()
+		if err := validateImageDimensions(width, height); err != nil {
+			return "", fmt.Errorf("input frame %d: %w", index+1, err)
+		}
+		if index == 0 {
+			expectedWidth, expectedHeight = width, height
+		} else if width != expectedWidth || height != expectedHeight {
+			return "", fmt.Errorf("input frame %d dimensions %dx%d do not match batch dimensions %dx%d", index+1, width, height, expectedWidth, expectedHeight)
+		}
+		frameBytes := int64(width) * int64(height) * 4
+		if frameBytes > maxGPUFrameBatchInputBytes-totalInputBytes {
+			return "", fmt.Errorf("combined frame input exceeds %d MiB", maxGPUFrameBatchInputBytes>>20)
+		}
 		normalized, err := contiguousNRGBA(decoded)
 		if err != nil {
 			return "", fmt.Errorf("normalize input frame %d: %w", index+1, err)
 		}
+		if int64(len(normalized.Pix)) != frameBytes {
+			return "", fmt.Errorf("input frame %d did not normalize to a tightly packed RGBA buffer", index+1)
+		}
+		totalInputBytes += frameBytes
 		frames = append(frames, normalized)
 	}
 
