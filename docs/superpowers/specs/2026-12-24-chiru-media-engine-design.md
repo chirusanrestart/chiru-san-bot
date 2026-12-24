@@ -6,7 +6,7 @@ Build a small, independently compiled Go media helper for Chiru. The first deliv
 
 ## Goals
 
-- Provide a standalone Go executable with no CGo requirement and no external runtime executable.
+- Provide a standalone Go executable whose media code has no CGo imports or native multimedia-library dependency. Android/ARMv7 uses the Go toolchain's required NDK external linker; all other targets use `CGO_ENABLED=0`.
 - Convert JPEG, PNG, GIF first frames, and WebP first frames into a 512x512 WebP sticker while preserving aspect ratio and transparent padding.
 - Decode a WebP sticker into PNG for `.toimg`, preserving transparency.
 - Bound input file size and decoded pixel count to avoid unbounded allocations.
