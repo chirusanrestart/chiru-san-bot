@@ -50,6 +50,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install Node dependencies
+        run: npm ci --ignore-scripts
+
       - name: Resolve pinned Go dependencies
         working-directory: media-engine
         run: go mod tidy
@@ -82,7 +85,7 @@ jobs:
       - name: Test Node media engine integration
         env:
           CHIRU_MEDIA_ENGINE_BIN: ${{ github.workspace }}/media-engine/dist/chiru-media-engine
-        run: node --test tests/mediaEngine.test.js tests/gpuCommand.test.js
+        run: node --test tests/mediaEngine.test.js tests/gpuCommand.test.js tests/localMediaIntegration.test.js
 
   build:
     name: Build ${{ matrix.name }}
