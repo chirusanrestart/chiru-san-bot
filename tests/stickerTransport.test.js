@@ -91,6 +91,39 @@ test("FigSom usa o transporte nativo do Whatsmeow sem passar pelo proto do Baile
     assert.deepEqual(calls, [["123@s.whatsapp.net", sticker, audio]]);
 });
 
+test("FigSom encaminha as duas chaves de referência ao transporte nativo", async () => {
+    const calls = [];
+    const sock = {
+        async sendAudioSticker(...args) {
+            calls.push(args);
+            return { messageId: "figsom-cached-reference" };
+        }
+    };
+    const sticker = Buffer.from("webp");
+    const audio = Buffer.from("ogg");
+    const keys = {
+        sticker: "a".repeat(64),
+        audio: "b".repeat(64)
+    };
+
+    const result = await sendStickerWithAudio(
+        sock,
+        "123@s.whatsapp.net",
+        sticker,
+        audio,
+        keys
+    );
+
+    assert.deepEqual(result, { messageId: "figsom-cached-reference" });
+    assert.deepEqual(calls, [[
+        "123@s.whatsapp.net",
+        sticker,
+        audio,
+        keys.sticker,
+        keys.audio
+    ]]);
+});
+
 test("resposta de lista expõe o identificador selecionado", () => {
     assert.equal(
         extractInteractiveResponseId({
