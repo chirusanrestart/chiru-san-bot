@@ -559,12 +559,16 @@ func uploadExpiry(response whatsmeow.UploadResponse, now time.Time) time.Time {
 			}
 		}
 	}
+	fallbackExpiry := now.Add(fallbackTTL)
 	if !earliest.IsZero() {
-		return earliest
+		if earliest.Before(fallbackExpiry) {
+			return earliest
+		}
+		return fallbackExpiry
 	}
-	// Some legacy upload responses omit the signed expiry. Keep those entries
+	// Some upload responses omit the signed expiry. Keep those entries
 	// only for a bounded fallback period; never treat them as permanent.
-	return now.Add(fallbackTTL)
+	return fallbackExpiry
 }
 
 func (c *Cache) saveEntryLocked(key string, record uploadRecord) error {
