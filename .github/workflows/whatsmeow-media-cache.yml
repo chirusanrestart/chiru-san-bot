@@ -49,6 +49,8 @@ on:
       - "whatsmeow/**"
       - "src/services/whatsmeowSQLiteBridge.js"
       - "src/services/loteCollector.js"
+      - "src/services/loteMediaCache.js"
+      - "src/services/packMediaCache.js"
       - "src/services/stickerTransport.js"
       - "src/services/stickerPack.js"
       - "src/services/downloader.js"
