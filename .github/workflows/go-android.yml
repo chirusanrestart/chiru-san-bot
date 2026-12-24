@@ -192,7 +192,7 @@ jobs:
         run: sha256sum release-assets/whatsmeow-android-* > release-assets/SHA256SUMS
 
       - name: Publish unauthenticated download release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: whatsmeow-test-${{ github.sha }}
           name: Whatsmeow Termux test ${{ github.sha }}
