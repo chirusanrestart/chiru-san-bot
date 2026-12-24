@@ -51,6 +51,7 @@ type runtimeCommand struct {
 	StickerPath        string          `json:"stickerPath,omitempty"`
 	AudioPath          string          `json:"audioPath,omitempty"`
 	MediaKind    string          `json:"mediaKind,omitempty"`
+	CacheReferenceKey string `json:"cacheReferenceKey,omitempty"`
 	MediaOptions json.RawMessage `json:"mediaOptions,omitempty"`
 	MediaMessage   json.RawMessage `json:"mediaMessage,omitempty"`
 	StickerPack        json.RawMessage `json:"stickerPack,omitempty"`
@@ -877,6 +878,45 @@ func handleCommand(
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
 
+	case "send_cached_media":
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			return nil, errors.New("WhatsApp ainda não está conectado")
+		}
+		if mediaCache == nil || client.Store == nil || client.Store.ID == nil {
+			return nil, errors.New("cache de mídia ou sessão WhatsApp indisponível")
+		}
+		if strings.TrimSpace(command.CacheReferenceKey) == "" {
+			return nil, errors.New("chave de referência de mídia não informada")
+		}
+		to, err := types.ParseJID(strings.TrimSpace(command.To))
+		if err != nil || to.IsEmpty() {
+			return nil, fmt.Errorf("destinatário WhatsApp inválido: %q", command.To)
+		}
+		kind := mediacache.MediaKind(strings.TrimSpace(command.MediaKind))
+		var options mediacache.MediaOptions
+		if len(command.MediaOptions) > 0 && string(command.MediaOptions) != "null" {
+			if err := json.Unmarshal(command.MediaOptions, &options); err != nil {
+				return nil, fmt.Errorf("decode cached media send options: %w", err)
+			}
+		}
+		message, err := mediaCache.GetMediaMessageByReference(
+			client.Store.ID.String(),
+			kind,
+			command.CacheReferenceKey,
+			options,
+		)
+		if errors.Is(err, mediacache.ErrCacheMiss) {
+			return map[string]any{"cacheHit": false}, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read WhatsApp media reference cache: %w", err)
+		}
+		response, err := client.SendMessage(ctx, to, message)
+		if err != nil {
+			return nil, fmt.Errorf("send cached WhatsApp media reference: %w", err)
+		}
+		return map[string]any{"cacheHit": true, "messageId": string(response.ID)}, nil
+
 	case "send_media":
 		if !client.IsConnected() || !client.IsLoggedIn() {
 			return nil, errors.New("WhatsApp ainda não está conectado")
@@ -922,6 +962,13 @@ func handleCommand(
 		)
 		if err != nil {
 			return nil, fmt.Errorf("send WhatsApp %s: %w", kind, err)
+		}
+		if strings.TrimSpace(command.CacheReferenceKey) != "" {
+			if cacheErr := mediaCache.SaveMediaReference(
+				sessionScope, kind, command.CacheReferenceKey, cacheKey,
+			); cacheErr != nil {
+				fmt.Fprintln(os.Stderr, "whatsmeow: could not save logical media reference:", cacheErr)
+			}
 		}
 		return map[string]any{"messageId": string(response.ID)}, nil
 
