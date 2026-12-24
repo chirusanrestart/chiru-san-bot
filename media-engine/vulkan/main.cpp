@@ -408,6 +408,7 @@ int main(int argc, char** argv) {
         sourcePixels > kMaximumPixels ||
         parameters.contentWidth == 0 || parameters.contentHeight == 0 ||
         parameters.contentWidth > kTargetSize || parameters.contentHeight > kTargetSize ||
+        parameters.offsetX > kTargetSize || parameters.offsetY > kTargetSize ||
         parameters.offsetX + parameters.contentWidth > kTargetSize ||
         parameters.offsetY + parameters.contentHeight > kTargetSize) {
         std::cerr << "VULKAN_ERROR|invalid image geometry\n";

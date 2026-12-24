@@ -149,17 +149,17 @@ jobs:
         run: go mod tidy
 
       - name: Set up Android SDK
-        if: matrix.ndk_target != ''
+        if: matrix.goos == 'android'
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
 
       - name: Install Android NDK and CMake
-        if: matrix.ndk_target != ''
+        if: matrix.goos == 'android'
         run: sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Install Vulkan shader compiler
-        if: matrix.ndk_target != ''
+        if: matrix.goos == 'android'
         run: |
           sudo apt-get update
           sudo apt-get install -y glslang-tools
@@ -191,7 +191,7 @@ jobs:
           retention-days: 14
 
       - name: Build Android Vulkan resize helper
-        if: matrix.ndk_target != ''
+        if: matrix.goos == 'android'
         shell: bash
         run: |
           set -euo pipefail
@@ -218,7 +218,7 @@ jobs:
             "media-engine/dist/chiru-media-vulkan-${{ matrix.artifact }}"
 
       - name: Upload Vulkan helper
-        if: matrix.ndk_target != ''
+        if: matrix.goos == 'android'
         uses: actions/upload-artifact@v6
         with:
           name: chiru-media-engine-vulkan-${{ matrix.artifact }}
