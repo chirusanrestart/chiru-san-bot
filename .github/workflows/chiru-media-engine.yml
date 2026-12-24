@@ -59,8 +59,6 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install Node dependencies
-
       - name: Resolve pinned Go dependencies
         working-directory: media-engine
         run: go mod tidy
