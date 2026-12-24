@@ -46,10 +46,10 @@ The logical key includes the operation name, source identity or normalized query
 - Missing key, missing row, expired row, or rejected WhatsApp reference is a cache miss.
 - Cache lookup failures in .s/.pack are logged and fall through to the current pipeline.
 - The Whatsmeow content-hash upload cache remains in place.
-- Node-owned download-content rows remain excluded from the Go bridge; Go-owned media reference rows remain within whatsmeow-media-cache:v1.
+- Legacy Node-owned download-content rows and files from the former downloads/content-cache directory are removed during media-cache database initialization. The Go bridge retains its namespace filter as a defensive boundary.
 - Baileys paths are unchanged and continue to use their current send flow.
 - The work stays on migration/video-media-cache; PR #47 remains draft until CI and device verification are complete.
 
 ## Next integrations
 
-Add the same logical-reference pattern to .lote, deterministic image conversions (.hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord), .togif, .figsom, and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. .mp3/.mp4 URL download caching remains a separate existing mechanism and must not be silently converted into persistent local artifact storage.
+Add the same logical-reference pattern to .lote, deterministic image conversions (.hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord), .togif, .figsom, and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. .mp4 URL sends derive a deterministic key from the normalized source URL and check the WhatsApp CDN before downloading. On a miss, the source is downloaded to a temporary file, uploaded once, and deleted after sending. No source or processed media bytes are persisted locally. .mp3 keeps its existing temporary-download flow without a persistent local media cache.
