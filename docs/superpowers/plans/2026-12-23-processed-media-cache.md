@@ -1,156 +1,96 @@
-# Shared Processed Media Cache Implementation Plan
+# WhatsApp Remote Media Reference Cache Implementation Plan
 
-> **For agentic workers:** Implement task-by-task with test-first changes. Keep each task independently verifiable and preserve existing fallbacks.
+> Execute in small, independently verifiable slices. Preserve the current fallback pipeline and the existing content-hash upload cache.
 
-**Goal:** Reuse downloaded source images and generated image, sticker, GIF, and pack artifacts when the source identity/content and every output-affecting option are identical.
+**Goal:** Reuse media that WhatsApp already hosts, without retaining source or processed media files on the phone. Persist only logical keys and WhatsApp upload metadata locally.
 
-**Architecture:** One Node-side content-addressed cache returns one or more Buffer artifacts. Metadata lives in `data/media-cache.sqlite` under `processed-media:v1:`; artifact bytes live under `downloads/processed-media-cache/`. Image/sticker source downloads can be reused by stable WhatsApp message identity. The Go bridge filters this Node-owned namespace just as it filters `download-content:v1:`.
+**Storage:** Existing Go-owned namespace in data/media-cache.sqlite. No media artifacts are written to a cache directory. Short-lived temp files used by an existing cache-miss processing pipeline are not cache artifacts and must continue to be cleaned up.
 
-**Tech Stack:** Node.js ESM, `node:sqlite`, SHA-256, Node filesystem APIs, existing Melissa API/FFmpeg/Whatsmeow services.
+**Expiry:** 24 hours maximum from upload. If WhatsApp supplies a signed CDN expiry, use the earlier of that expiry minus five minutes or upload time plus 24 hours. Cache hits never renew an existing reference. A rejected reference is invalidated and falls back to the existing pipeline.
 
-**Spec:** `docs/superpowers/specs/2026-12-23-processed-media-cache-design.md`
+**Branch:** migration/video-media-cache. Keep PR #47 draft; do not merge.
 
-## Global Constraints
+**Spec:** docs/superpowers/specs/2026-12-23-processed-media-cache-design.md
 
-- Keep work on `migration/video-media-cache`; keep PR #47 draft and do not merge.
-- Preserve the Whatsmeow Go upload cache and its existing `whatsmeow-media-cache:v1` records.
-- Do not expose Node-owned cache records to the Go JSON/SQLite bridge.
-- Default processed-cache TTL is six hours; default maximum size is 512 MiB.
-- Cache errors and misses must fall through to the existing processing pipeline.
-- Cache only complete, non-empty successful outputs; `.pack` requires at least five valid stickers.
-- Include all output-affecting options and a pipeline version in each key.
-- Keep marriage state changes, megapack history counters, message sends, and other command side effects outside cached producer callbacks.
-- Do not delete existing databases, auth state, Whatsmeow session data, or current media artifacts.
-- Raw source media artifacts and processed outputs must use private filesystem permissions.
+## Global constraints
 
-## Review Focus
+- Keep Go-owned Whatsmeow records in the existing namespace and preserve the Node bridge exclusion for download-content:v1:.
+- Never write source or processed media bytes to the reference cache.
+- Logical keys must include operation, source/query identity, and all output-affecting options.
+- Include WhatsApp account/session scope in the Go entry ID.
+- Copy the upload record's original ExpiresAt to aliases. Do not extend TTL on access.
+- Cache miss, lookup error, expiry, and server rejection must fall through to the current processing path.
+- Keep stateful side effects (megapack history, marriage registration, message sends) outside cache-key creation and lookup.
+- Keep Baileys fallback behavior unchanged.
+- Do not touch unrelated local files, session state, or user data.
 
-- Identical bytes but a different command/profile/duration/dimension must miss the cache. Test: operation/options key separation.
-- The same source with different sticker author/pack metadata must not reuse incompatible EXIF. Test: metadata options produce distinct keys.
-- A cache index whose file is missing, truncated, expired, or malformed must be treated as a miss. Test: invalid entry recreation.
-- Multi-output operations must return a complete matching set, never a sticker without its paired audio. Test: atomic two-artifact read/write.
-- Node-owned rows must remain in SQLite but must never be passed to Go. Test: bridge namespace isolation.
-- A quoted WhatsApp message must resolve to the same source identity across repeated command messages, while a different chat/participant/message/type must not collide. Test: source media identity separation.
+## Task 1: Bound WhatsApp upload references to 24 hours
 
----
+**Files:** whatsmeow/internal/mediacache/cache.go, cache_test.go
 
-### Task 1: Shared processed-artifact cache
+- [x] Add tests for signed CDN expiry beyond 24 hours and missing signed expiry.
+- [x] Cap uploadExpiry at upload time plus 24 hours while preserving earlier signed expiry and five-minute safety margin.
+- [ ] Run Go mediacache tests and verify CI.
 
-**Files:**
-- Create: `src/services/processedMediaCache.js`
-- Create: `tests/processedMediaCache.test.js`
+## Task 2: Add logical reference aliases to Go media cache
 
-**Interface:**
-```js
-getOrCreateMediaArtifacts({
-  operation,
-  input,             // Buffer or string
-  options = {},
-  produce,           // returns Buffer or Buffer[]
-  ttlMs,
-  maxCacheBytes,
-  cacheDirectory
-}) -> Promise<{ artifacts: Buffer[], cacheHit: boolean }>
-```
+**Files:** whatsmeow/internal/mediacache/cache.go, media.go, node_sqlite.go, media_test.go, stickerpack_test.go
 
-- [ ] **Step 1: Write failing tests** for persistent hit on identical input/operation/options; cache misses when input, operation, or options differ; one producer for concurrent identical calls; persistence of multiple artifacts; and regeneration after expiry/missing/corrupt files.
-- [ ] **Step 2: Run the test file and confirm the assertions fail because the cache service is not implemented.**
-- [ ] **Step 3: Implement the cache service.** Hash input bytes (or UTF-8 string), operation, stable option serialization, and cache version. Use a per-key temporary directory and atomic promotion. Store artifact count/sizes/access/expiry in SQLite. Keep in-flight deduplication and LRU eviction scoped to `processed-media:v1:`.
-- [ ] **Step 4: Run `node --test tests/processedMediaCache.test.js` and confirm all cases pass.**
-- [ ] **Step 5: Commit** as `feat(cache): add content-addressed processed media cache`.
+- [x] Add reference entry IDs scoped by session, media kind, and SHA-256 key.
+- [x] Add SaveMediaReference and GetMediaMessageByReference. Aliases copy the existing upload metadata and expiry without media bytes.
+- [x] Store sticker-pack protobuf metadata with the upload record so the pack can be reconstructed without its original ZIP or thumbnail files.
+- [x] Add invalidation for WhatsApp-rejected references; remove the matching content upload record so the next send really uploads again.
+- [x] Prune expired JSON and SQLite records on cache initialization.
+- [x] Add tests for alias reuse, expiry, invalidation, and pack metadata reload.
+- [ ] Run Go tests and build on CI; check SQLite bridge persistence.
 
-### Task 2: Reuse source image/sticker downloads by WhatsApp message identity
+## Task 3: Add deterministic Node-side reference keys
 
-**Files:**
-- Create: `src/utils/messageMediaCacheIdentity.js`
-- Modify: `src/utils/download.js`
-- Create: `tests/messageMediaCacheIdentity.test.js`
-- Create: `tests/mediaDownloadCache.test.js`
+**Files:** src/services/mediaReferenceKey.js, tests/mediaReferenceKey.test.js, .github/workflows/whatsmeow-media-cache.yml
 
-**Interfaces:**
-- `getMessageMediaCacheIdentity(msg, mediaType) -> string | null`
-- `downloadMediaCached(message, mediaType, identity) -> Promise<Buffer>`
+- [x] Add stable SHA-256 keys from operation, source identity/query, and stable-sorted options.
+- [x] Resolve quoted message identity from stanza ID/participant and direct media identity from message key.
+- [x] Add tests for stable serialization, source separation, quoted identity, and missing IDs.
+- [x] Include the new tests in the Whatsmeow CI workflow.
+- [x] Run the focused Node helper tests locally.
 
-- [ ] **Step 1: Write failing tests** for quoted message identity, directly attached media identity, separation by chat/participant/message/type, and null identity fallback.
-- [ ] **Step 2: Run tests and confirm the source identity helper is missing and repeated downloads are not deduplicated.**
-- [ ] **Step 3: Implement identity resolution.** Prefer `contextInfo.stanzaId` and quoted participant for replies; use `msg.key.id` and the current participant for media attached directly to the command. Always include chat JID and media type. Return null when no stable message key exists.
-- [ ] **Step 4: Implement `downloadMediaCached` with `getOrCreateMediaArtifacts` under operation `incoming-media-source`. On missing identity, call the existing `downloadMedia` path unchanged.
-- [ ] **Step 5: Run both tests and commit** as `feat(media): reuse received image downloads`.
+## Task 4: Integrate .s reference lookup
 
-### Task 3: Keep Node cache namespaces isolated from Go
+**Files:** src/commands/member/sticker.js, src/app.js, src/services/whatsmeowRuntime.js, whatsmeow/main.go
 
-**Files:**
-- Modify: `src/services/whatsmeowSQLiteBridge.js`
-- Modify: `tests/whatsmeowSQLiteBridge.test.js`
-- Create or modify: a Node-only bridge test that does not require a local Go toolchain.
+- [x] Add the send_cached_media command so Go can send a valid remote reference without receiving a media path.
+- [x] Check the logical key before downloading or converting the original source.
+- [x] Attach the logical key to the normal sticker send so Go saves the alias only after upload/send succeeds.
+- [x] Preserve animated-sticker metadata on cache hits.
+- [ ] Test direct media, quoted media, animation, missing identity, expiry, and server-rejected-reference fallback on a linked WhatsApp device.
 
-- [ ] **Step 1: Write a failing bridge test** that seeds valid Go records plus Node records under `download-content:v1:` and `processed-media:v1:`, sends a `load` request, and asserts only Go records are returned while both Node records remain readable in SQLite.
-- [ ] **Step 2: Run the bridge test and confirm the new processed-media record leaks before the filter change.**
-- [ ] **Step 3: Replace the single-prefix exclusion with an explicit list of Node-owned prefixes, including both existing and new prefixes. Do not change save/delete semantics for Go-owned keys.**
-- [ ] **Step 4: Run the Node-only bridge tests. CI remains responsible for the Go integration test; do not require installing Go in Termux.**
-- [ ] **Step 5: Commit** as `fix(whatsmeow): isolate all Node media cache namespaces`.
+## Task 5: Integrate .pack reference lookup
 
-### Task 4: Sticker creation and packs
+**Files:** src/commands/member/pack.js, src/services/stickerPack.js, whatsmeow/stickerpack.go, whatsmeow/internal/mediacache/cache.go, stickerpack_test.go
 
-**Files:**
-- Modify: `src/commands/member/sticker.js`
-- Modify: `src/commands/member/pack.js`
-- Modify: `src/services/loteCollector.js`
-- Test: focused sticker/pack cache tests under `tests/`
+- [x] Key a single pack by normalized query, requester, and output metadata.
+- [x] Keep rememberMegapack outside the cache so each request is recorded.
+- [x] Bypass the alias for batch pack commands.
+- [x] Save full pack metadata with the upload record and reconstruct it on a cache hit.
+- [ ] Test repeated .pack, a different requester, an incomplete pack, and an expired/rejected CDN reference on device.
 
-- [ ] **Step 1: Add failing tests** proving repeated `.s` against the same quoted message avoids a second source download and conversion; a re-upload of identical bytes avoids a second conversion; `.pack` with the same query and exact metadata skips Pinterest search/download/processing; different requester metadata or query misses; incomplete packs are not stored; and repeated `.lote` images reuse per-image sticker results.
-- [ ] **Step 2: Run those tests and confirm they fail because each current command invokes its producer again.**
-- [ ] **Step 3: Integrate source and processed caches.** Use source identity for `.s` and `.lote`; use content hashes for sticker conversion. For `.pack`, key on normalized query plus exact pack/requester metadata and pipeline version; keep `rememberMegapack` outside the producer.
-- [ ] **Step 4: Run the focused tests and relevant existing sticker transport tests.**
-- [ ] **Step 5: Commit** as `feat(stickers): reuse processed sticker and pack artifacts`.
+## Task 6: Extend aliases to remaining commands
 
-### Task 5: Image transformations and wedding-card rendering
+**Files:** command/service files as each path is inspected, with focused tests.
 
-**Files:**
-- Modify: `src/commands/member/hd.js`
-- Modify: `src/utils/hd-command.js`
-- Modify: `src/services/upscale.js`
-- Modify: `src/commands/member/toimg.js`
-- Modify: `src/commands/member/nord.js`
-- Modify: `src/services/weddingCard.js`
-- Test: focused image transformation/cache tests under `tests/`
+- [ ] .lote: one alias per source image and exact sticker settings.
+- [ ] .hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord: operation-specific keys from source message identity and transformation options. Skip aliases when source identity cannot be established.
+- [ ] .togif: key from source identity and duration/conversion options.
+- [ ] .figsom: treat sticker and audio as one atomic reference pair; never return one without the other.
+- [ ] .casar: cache only the deterministic final render. Keep registration, participant lookup, caption, and date effects uncached.
+- [ ] Preserve the current .mp3/.mp4 URL download cache; it is a separate flow and must not be confused with remote WhatsApp upload references.
 
-- [ ] **Step 1: Add failing tests** proving repeated source identity skips image download; repeat hits for each operation; and misses for different HD profiles, upscale dimensions/aspect settings, source bytes, and wedding SVG content.
-- [ ] **Step 2: Run the focused tests and confirm the cache is not consulted.**
-- [ ] **Step 3: Wrap the complete remote/local producer paths in the shared cache.** Use operation-specific keys; cache only the rendered wedding image keyed by the complete SVG, never the marriage record, participant lookup, caption, or current date generation. Route `.toimg` through the shared download utility so Whatsmeow-provided media download callbacks are also supported.
-- [ ] **Step 4: Run focused tests plus existing upscale, marriage, and syntax checks.**
-- [ ] **Step 5: Commit** as `feat(media): cache deterministic image transformations`.
+## Task 7: Verification and review
 
-### Task 6: Video and paired media outputs
-
-**Files:**
-- Modify: `src/commands/member/togif.js`
-- Modify: `src/commands/member/figsom.js`
-- Test: focused GIF/FigSom cache tests under `tests/`
-
-- [ ] **Step 1: Add failing tests** for repeated `.togif` with identical source/duration and repeated `.figsom` with identical source/settings; assert FigSom returns both sticker and audio from the same cache entry.
-- [ ] **Step 2: Run tests and confirm the producers execute again on repeat.**
-- [ ] **Step 3: Cache `.togif` output by source-file SHA-256 and duration; cache `.figsom` as one two-artifact result keyed by source-file SHA-256 and encoder settings. Keep current streaming download behavior for large videos.**
-- [ ] **Step 4: Run focused tests and existing `tests/gifConversion.test.js` and FigSom size-limit tests.**
-- [ ] **Step 5: Commit** as `feat(media): cache gif and figsom processing`.
-
-### Task 7: Audio download cache parity
-
-**Files:**
-- Modify: `src/commands/member/mp3.js`
-- Modify: `tests/downloadContentCache.test.js`
-
-- [ ] **Step 1: Add a failing audio-cache test** proving an identical audio URL and type reuse the saved file and do not invoke the downloader twice.
-- [ ] **Step 2: Run it and confirm the second request downloads again through the current `.mp3` command path.**
-- [ ] **Step 3: Change `.mp3` to use the existing `Downloader.downloadCached(url, { type: "audio" })` path, matching `.mp4`. Preserve returned MIME handling and cleanup semantics.**
-- [ ] **Step 4: Run audio/video download cache tests and the MP3 command tests.**
-- [ ] **Step 5: Commit** as `fix(mp3): reuse cached audio downloads`.
-
-### Task 8: Full verification
-
-- [ ] Run `node scripts/check-syntax.mjs`.
-- [ ] Run all focused cache, sticker, GIF, marriage, and media transport tests.
-- [ ] Run the repository's relevant Node test groups.
-- [ ] Confirm GitHub Actions runs Go tests and bridge integration tests on CI. A local Termux test must not claim Go integration passed when Go is unavailable.
-- [ ] Inspect the final diff for unintended changes and confirm `git status` does not contain unrelated local user data.
-- [ ] Report cache behavior and any unverified environment-dependent tests without claiming success prematurely.
+- [ ] Run the JavaScript syntax check.
+- [ ] Run tests/mediaReferenceKey.test.js and the existing Node media/transport tests.
+- [ ] Run go test -race ./... and go build ./... in GitHub Actions.
+- [ ] Verify the Go SQLite bridge persists aliases and prunes expired records.
+- [ ] Inspect the final diff and PR checks.
+- [ ] Device-test cache hit and fallback behavior with repeated .s and .pack commands.
+- [ ] Do not describe the implementation as production-ready until CI and device tests pass.
