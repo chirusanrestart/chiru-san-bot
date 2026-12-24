@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: whatsmeow-android-${{ github.ref }}
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   build:
