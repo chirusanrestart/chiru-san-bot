@@ -66,3 +66,35 @@ export function createMessageMediaReferenceKey(msg, operation, mediaType, option
     if (!identity) return null;
     return createMediaReferenceKey({ operation, identity, options });
 }
+
+function normalizeMediaSourceUrl(rawUrl) {
+    if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
+
+    try {
+        const url = new URL(rawUrl.trim());
+        if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+        url.hash = "";
+        for (const key of [...url.searchParams.keys()]) {
+            if (/^(utm_.+|fbclid|gclid|igshid)$/i.test(key)) {
+                url.searchParams.delete(key);
+            }
+        }
+        url.searchParams.sort();
+        return url.toString();
+    } catch {
+        return null;
+    }
+}
+
+export function createUrlMediaReferenceKey(rawUrl, operation, mediaType, options = {}) {
+    const sourceUrl = normalizeMediaSourceUrl(rawUrl);
+    if (!sourceUrl || typeof mediaType !== "string" || !mediaType.trim()) return null;
+    return createMediaReferenceKey({
+        operation,
+        identity: {
+            sourceUrl,
+            mediaType: mediaType.trim()
+        },
+        options
+    });
+}
