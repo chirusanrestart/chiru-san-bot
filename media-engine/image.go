@@ -185,7 +185,7 @@ func convertWebPToPNG(inputPath, outputPath string) error {
 		return fmt.Errorf("decode WebP header: %w", err)
 	}
 	if err := validateImageDimensions(config.Width, config.Height); err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind WebP: %w", err)
