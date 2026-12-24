@@ -74,6 +74,7 @@ permissions:
 
 concurrency:
   group: whatsmeow-media-cache-${{ github.workflow }}-${{ github.ref }}
+  queue: max
 
 jobs:
   test:
