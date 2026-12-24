@@ -15,6 +15,7 @@ on:
       - ".github/workflows/chiru-media-engine.yml"
       - ".gitignore"
       - "package.json"
+      - "docs/superpowers/**"
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
