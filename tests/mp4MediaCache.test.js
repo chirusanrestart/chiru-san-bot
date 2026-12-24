@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import mp4 from "../src/commands/member/mp4.js";
+import { executeMp4 } from "../src/commands/member/mp4.js";
 
 const message = {
     key: { remoteJid: "123@s.whatsapp.net", id: "COMMAND-1" },
@@ -13,8 +13,6 @@ const message = {
 const url = "https://youtu.be/video-cache-test";
 
 test("returns from the WhatsApp CDN cache before downloading the video", async () => {
-    assert.equal(typeof mp4.executeMp4, "function");
-
     let downloads = 0;
     let sends = 0;
     let cacheRequest;
@@ -28,7 +26,7 @@ test("returns from the WhatsApp CDN cache before downloading the video", async (
         }
     };
 
-    await mp4.executeMp4(sock, message, [url], {
+    await executeMp4(sock, message, [url], {
         download: async () => {
             downloads += 1;
             throw new Error("download must not run on a CDN cache hit");
@@ -61,7 +59,7 @@ test("uploads on a CDN miss, attaches the reference key, and removes the tempora
     };
 
     try {
-        await mp4.executeMp4(sock, message, [url], {
+        await executeMp4(sock, message, [url], {
             download: async requestedUrl => {
                 assert.equal(requestedUrl, url);
                 return {
@@ -100,7 +98,7 @@ test("falls back to the normal download pipeline when CDN lookup fails", async (
     };
 
     try {
-        await mp4.executeMp4(sock, message, [url], {
+        await executeMp4(sock, message, [url], {
             download: async () => {
                 downloads += 1;
                 return { file, title: "Fallback", contentType: "video/mp4" };
