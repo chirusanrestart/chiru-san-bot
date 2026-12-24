@@ -293,13 +293,15 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
-  if ! git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
-    fail "A instalação contém commits locais fora da branch de teste. Não vou descartar esse histórico."
+  if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
+    printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
+  elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
+    printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
+    git -C "$TARGET" checkout --detach "$COMMIT" ||
+      fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
+  else
+    fail "Os históricos não possuem relação segura. Nenhum commit será descartado."
   fi
-
-  printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
-  git -C "$TARGET" checkout --detach "$COMMIT" ||
-    fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
 
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
@@ -350,7 +352,8 @@ npm run test:state
 
 printf '\nInstalação/atualização preparada com sucesso!\n'
 printf 'Código e executável estão juntos em: %s\n' "$TARGET"
-printf 'Commit sincronizado: %s\n' "$COMMIT"
+printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
