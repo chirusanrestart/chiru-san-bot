@@ -1,0 +1,135 @@
+name: Whatsmeow media cache
+
+on:
+  push:
+    branches:
+      - migration/video-media-cache
+    paths:
+      - "whatsmeow/**"
+      - "src/services/whatsmeowSQLiteBridge.js"
+      - "src/services/loteCollector.js"
+      - "src/services/loteMediaCache.js"
+      - "src/services/packMediaCache.js"
+      - "src/services/stickerTransport.js"
+      - "src/services/stickerPack.js"
+      - "src/services/downloader.js"
+      - "src/commands/member/mp4.js"
+      - "src/commands/member/**"
+      - "src/utils/**"
+      - "src/services/mediaReferenceKey.js"
+      - "src/services/stickerAudio.js"
+      - "src/services/whatsmeowRuntime.js"
+      - "src/services/gachaDatabase.js"
+      - "src/services/authDatabase.js"
+      - "src/services/mediaCacheDatabase.js"
+      - "src/services/baileysAuthStore.js"
+      - "scripts/reset-baileys-auth.js"
+      - "tests/baileysAuthStore.test.js"
+      - "tests/whatsmeowSQLiteBridge.test.js"
+      - "tests/mediaReferenceKey.test.js"
+      - "tests/mp4MediaCache.test.js"
+      - "tests/mp3MediaCache.test.js"
+      - "tests/loteMediaCache.test.js"
+      - "tests/stickerCommandMediaCache.test.js"
+      - "tests/packMediaCache.test.js"
+      - "tests/derivedMediaCommandCache.test.js"
+      - "tests/legacyDownloadCacheCleanup.test.js"
+      - "src/app.js"
+      - "scripts/patch-whatsmeow-sticker-pack.mjs"
+      - "scripts/check-syntax.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".env.example"
+      - ".gitignore"
+      - "README.md"
+      - ".github/workflows/whatsmeow-media-cache.yml"
+  pull_request:
+    branches:
+      - migration/whatsmeow
+    paths:
+      - "whatsmeow/**"
+      - "src/services/whatsmeowSQLiteBridge.js"
+      - "src/services/loteCollector.js"
+      - "src/services/loteMediaCache.js"
+      - "src/services/packMediaCache.js"
+      - "src/services/stickerTransport.js"
+      - "src/services/stickerPack.js"
+      - "src/services/downloader.js"
+      - "src/commands/member/mp4.js"
+      - "src/commands/member/**"
+      - "src/utils/**"
+      - "src/services/mediaReferenceKey.js"
+      - "src/services/stickerAudio.js"
+      - "src/services/whatsmeowRuntime.js"
+      - "tests/**"
+      - "src/services/gachaDatabase.js"
+      - "src/services/authDatabase.js"
+      - "src/services/mediaCacheDatabase.js"
+      - "src/services/baileysAuthStore.js"
+      - "scripts/reset-baileys-auth.js"
+      - "tests/baileysAuthStore.test.js"
+      - "tests/whatsmeowSQLiteBridge.test.js"
+      - "tests/whatsmeowMediaDownload.test.js"
+      - "tests/stickerTransport.test.js"
+      - "package-lock.json"
+      - ".env.example"
+      - ".gitignore"
+      - "README.md"
+      - ".github/workflows/whatsmeow-media-cache.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whatsmeow-media-cache-${{ github.workflow }}-${{ github.ref }}
+  queue: max
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: whatsmeow
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Node.js dependencies
+        working-directory: .
+        run: npm install --ignore-scripts --no-save --package-lock=false --no-audit --no-fund
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: whatsmeow/go.mod
+
+      - name: Resolve Go dependencies
+        run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
+
+      - name: Check JavaScript syntax
+        working-directory: .
+        run: npm run check:syntax
+
+      - name: Test Node state and SQLite services
+        working-directory: .
+        run: npm run test:state
+
+      - name: Test Node-owned SQLite bridge, media cache and sticker transport
+        working-directory: .
+        run: node --test tests/whatsmeowSQLiteBridge.test.js tests/whatsmeowMediaDownload.test.js tests/stickerTransport.test.js tests/mediaReferenceKey.test.js tests/mp4MediaCache.test.js tests/mp3MediaCache.test.js tests/loteMediaCache.test.js tests/stickerCommandMediaCache.test.js tests/packMediaCache.test.js tests/derivedMediaCommandCache.test.js tests/legacyDownloadCacheCleanup.test.js
+
+      - name: Test Go packages
+        run: go test -race ./...
+
+      - name: Build Go packages
+        run: go build ./...

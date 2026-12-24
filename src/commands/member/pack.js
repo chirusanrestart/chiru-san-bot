@@ -4,6 +4,10 @@ import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
+import {
+    createStickerPackReferenceKey,
+    sendCachedStickerPack
+} from "../../services/packMediaCache.js";
 import { sendStickerPack } from "../../services/stickerPack.js";
 import { enqueuePack } from "../../services/packQueue.js";
 import { searchPinterest } from "../../services/pinterestScraper.js";
@@ -427,6 +431,15 @@ export default {
         const requester = String(
             msg.pushName || msg.verifiedBizName || "usuário"
         ).trim();
+        const author = `Chiru san bot • ${requester}`;
+        const packOptions = {
+            name: `Chiru-san-bot • ${requester}`,
+            publisher: author,
+            description: `🌸 Pack solicitado por ${requester}`
+        };
+        const cacheReferenceKey = msg.packBatch
+            ? null
+            : createStickerPackReferenceKey(query, requester, packOptions);
 
         // Registra o pedido antes de entrar na fila, para que o histórico sobreviva
         // mesmo se o bot reiniciar enquanto o pack estiver aguardando.
@@ -436,6 +449,10 @@ export default {
             query,
             requester
         });
+
+        if (await sendCachedStickerPack(sock, from, cacheReferenceKey)) {
+            return;
+        }
 
         let statusMessageKey = null;
         let lastStatusText = "";
@@ -477,7 +494,6 @@ export default {
 
                  console.log(`📦 [pack ${id}] Iniciando "${query}" solicitado por ${requester}`);
 
-                const author = `Chiru san bot • ${requester}`;
 
                 if (isMelissaApiConfigured()) {
                     try {
@@ -515,12 +531,9 @@ export default {
                 }
 
                 const stickerCount = stickers.length;
-                await sendStickerPack(sock, from, stickers, {
-                    // O título do pack é identidade do bot + quem pediu.
-                    // A pesquisa continua sendo usada apenas para encontrar as imagens.
-                    name: `Chiru-san-bot • ${requester}`,
-                    publisher: author,
-                    description: `🌸 Pack solicitado por ${requester}`
+                const stickerDelivery = await sendStickerPack(sock, from, stickers, {
+                    ...packOptions,
+                    cacheReferenceKey: cacheReferenceKey || ""
                 });
 
                 packSucceeded = true;
@@ -528,11 +541,14 @@ export default {
                 stickers.length = 0;
                 stickers = [];
                 if (!msg.packBatch) {
-                    await updateSingleStatus(`✅ Pack de *${query}* concluído com ${stickerCount} figurinhas!`);
+                    const deliveryMessage = stickerDelivery?.mode === "individual"
+                        ? `✅ ${stickerCount} figurinhas de *${query}* enviadas individualmente!`
+                        : `✅ Pack de *${query}* concluído com ${stickerCount} figurinhas!`;
+                    await updateSingleStatus(deliveryMessage);
                     await sock.sendMessage(from, { react: { text: "✅", key: msg.key } });
                 }
 
-                console.log(`✅ [pack ${id}] Concluído "${query}" (${stickerCount} stickers)`);
+                console.log(`✅ [pack ${id}] Concluído "${query}" (${stickerCount} stickers; envio: ${stickerDelivery?.mode || "unknown"})`);
             } catch (e) {
                 console.error(`❌ [pack ${id}] Erro em "${query}":`, e);
 

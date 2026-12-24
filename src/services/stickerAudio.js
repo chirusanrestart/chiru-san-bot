@@ -56,8 +56,18 @@ export async function extractStickerAudio(input, output, duration = 5) {
     return output;
 }
 
-export async function sendStickerWithAudio(sock, jid, sticker, audio) {
+export async function sendStickerWithAudio(sock, jid, sticker, audio, cacheReferenceKeys = {}) {
     assertFigSomPayloadSizes(sticker?.length, audio?.length);
+
+    if (typeof sock?.sendAudioSticker === "function") {
+        const stickerKey = cacheReferenceKeys.sticker || "";
+        const audioKey = cacheReferenceKeys.audio || "";
+        if (!stickerKey && !audioKey) {
+            return sock.sendAudioSticker(jid, sticker, audio);
+        }
+        return sock.sendAudioSticker(jid, sticker, audio, stickerKey, audioKey);
+    }
+
     patchStickerAudioProto();
 
     const stickerContent = await generateWAMessageContent(
