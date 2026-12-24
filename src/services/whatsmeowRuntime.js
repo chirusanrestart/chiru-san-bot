@@ -182,8 +182,10 @@ export async function startWhatsmeowRuntime({
             messageFromMe: Boolean(key.fromMe),
             messageParticipant: key.participant || ""
         }),
-        sendMedia: (to, mediaPath, mediaKind, mediaOptions = {}) =>
-            sendCommand("send_media", { to, mediaPath, mediaKind, mediaOptions }, MEDIA_COMMAND_TIMEOUT_MS),
+        sendMedia: (to, mediaPath, mediaKind, mediaOptions = {}, cacheReferenceKey = "") =>
+            sendCommand("send_media", { to, mediaPath, mediaKind, mediaOptions, cacheReferenceKey }, MEDIA_COMMAND_TIMEOUT_MS),
+        sendCachedMedia: (to, mediaKind, cacheReferenceKey, mediaOptions = {}) =>
+            sendCommand("send_cached_media", { to, mediaKind, cacheReferenceKey, mediaOptions }, MEDIA_COMMAND_TIMEOUT_MS),
         sendStickerPackPayload: (to, stickerPack) =>
             sendCommand("send_sticker_pack", { to, stickerPack }, MEDIA_COMMAND_TIMEOUT_MS),
         sendAudioSticker: (to, stickerPath, audioPath) =>
