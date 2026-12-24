@@ -108,7 +108,7 @@ func TestKeyForStickerPackIncludesAccountArchiveAndThumbnail(t *testing.T) {
 }
 
 func TestUploadStickerPackReusesZIPAndThumbnailAfterCacheReload(t *testing.T) {
-	now := time.Date(2026, 12, 23, 21, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	zipExpiresAt := now.Add(4 * time.Hour)
 	thumbnailExpiresAt := now.Add(2 * time.Hour)
 	zipData := []byte("complete sticker pack ZIP")
@@ -262,7 +262,7 @@ func TestUploadStickerPackDoesNotCacheZIPWhenThumbnailUploadFails(t *testing.T) 
 }
 
 func TestUploadStickerPackReuploadsWhenEarlierCDNReferenceExpires(t *testing.T) {
-	now := time.Date(2026, 12, 23, 21, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	zipData := []byte("reusable sticker pack ZIP")
 	zipHash := sha256.Sum256(zipData)
 	thumbnail := []byte("reusable JPEG thumbnail")
@@ -319,7 +319,7 @@ func TestUploadStickerPackReuploadsWhenEarlierCDNReferenceExpires(t *testing.T) 
 }
 
 func TestStickerPackLogicalReferenceRestoresPackMetadataWithoutSourceFiles(t *testing.T) {
-	now := time.Date(2026, 12, 23, 22, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	zipData := []byte("logical reference sticker pack ZIP")
 	zipHash := sha256.Sum256(zipData)
 	thumbnail := []byte("logical reference JPEG thumbnail")
