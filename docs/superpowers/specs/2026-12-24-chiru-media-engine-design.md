@@ -53,7 +53,7 @@ The chosen codec is pinned to `github.com/gen2brain/vpx v0.4.1`. Image scaling u
 
 - Unit tests cover aspect-ratio fit, transparent padding, WebP round-trip, PNG alpha preservation, invalid inputs, pixel limits, and JPEG orientation.
 - The Go test suite passes with pure-Go build tags.
-- GitHub Actions produces all five target binaries with CGO disabled.
+- GitHub Actions produces all five target binaries. Linux targets and Android/ARM64 use CGO disabled; Android/ARMv7 uses NDK external linking only.
 - Node integration tests invoke the actual built helper for both commands.
 - The Termux installer validates SHA-256 before installing the media helper.
 - Existing Node command tests and Go Whatsmeow tests are still green.
