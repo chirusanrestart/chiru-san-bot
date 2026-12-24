@@ -294,15 +294,17 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
-    printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
+    printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\\n'
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
-    printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
+    printf 'Atualizando somente os arquivos rastreados pelo Git...\\n'
     git -C "$TARGET" checkout --detach "$COMMIT" ||
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
+  elif git -C "$TARGET" merge-base --is-ancestor "$COMMIT^" "$CURRENT_HEAD" &&
+       git -C "$TARGET" diff --quiet "$COMMIT^" "$COMMIT" -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
+    printf 'O código do commit pai já está integrado e a atualização altera somente o instalador. Preservando o merge local.\\n'
   else
-    fail "Os históricos não possuem relação segura. Nenhum commit será descartado."
+    fail "Os históricos divergem ou incluem mudanças de código não integradas. Nenhum commit será descartado."
   fi
-
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
   fi
