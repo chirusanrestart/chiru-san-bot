@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -9,6 +9,10 @@ import {
 } from "./gachaDatabase.js";
 
 const LEGACY_NAMESPACE = "whatsmeow-media-cache:v1";
+const LEGACY_DOWNLOAD_CONTENT_PREFIX = "download-content:v1:";
+const LEGACY_DOWNLOAD_CONTENT_DIR = path.resolve(
+    process.env.CHIRU_LEGACY_DOWNLOAD_CONTENT_CACHE_DIR?.trim() || path.join("downloads", "content-cache")
+);
 
 function resolveMediaCacheDatabasePath() {
     const configured = process.env.MEDIA_CACHE_DB_FILE?.trim();
@@ -41,6 +45,16 @@ function createSchema(target) {
         "record_key TEXT PRIMARY KEY, data_json TEXT NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID;"
     );
     schemaReady = true;
+}
+
+function removeLegacyLocalDownloadCache(target) {
+    target.prepare("DELETE FROM media_cache_records WHERE record_key LIKE ?")
+        .run(LEGACY_DOWNLOAD_CONTENT_PREFIX + "%");
+    try {
+        rmSync(LEGACY_DOWNLOAD_CONTENT_DIR, { recursive: true, force: true });
+    } catch (error) {
+        warn("⚠️ Não foi possível remover todos os arquivos do antigo cache local de downloads.", error);
+    }
 }
 
 function migrateLegacyMediaCacheRecords(target) {
@@ -111,6 +125,7 @@ function openDatabase() {
         database = target;
         databasePersistent = true;
         migrateLegacyMediaCacheRecords(target);
+        removeLegacyLocalDownloadCache(target);
         return database;
     } catch (error) {
         try { target?.close(); } catch {}
