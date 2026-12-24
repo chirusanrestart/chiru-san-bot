@@ -44,6 +44,10 @@ jobs:
         with:
           node-version: 24
 
+      - name: Resolve pinned Go dependencies
+        working-directory: media-engine
+        run: go mod tidy
+
       - name: Test media engine CLI contract
         run: node --test tests/mediaEngineCli.test.js
 
@@ -109,9 +113,9 @@ jobs:
           cache: true
           cache-dependency-path: media-engine/go.mod
 
-      - name: Download Go dependencies
+      - name: Resolve pinned Go dependencies
         working-directory: media-engine
-        run: go mod download
+        run: go mod tidy
 
       - name: Build standalone media engine
         working-directory: media-engine
