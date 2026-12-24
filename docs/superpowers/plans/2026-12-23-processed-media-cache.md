@@ -78,19 +78,19 @@
 
 **Files:** command/service files as each path is inspected, with focused tests.
 
-- [ ] .lote: one alias per source image and exact sticker settings. The current collector streams images into packs before the final batch set is known; changing it to preflight a complete batch needs a separate behavior-preserving design.
+- [x] .lote: derive source-image identities and a pack alias from the ordered source list and exact pack options. Lookup occurs once the streaming collector has assembled the completed pack, so it avoids re-creating/re-uploading a repeated pack but does not skip downloading or converting the photos.
 - [x] .hd, .hd2–.hd6, .upscale, .upscale2, .toimg, .nord: operation-specific keys from source message identity and exact transformation options. Skip aliases when source identity cannot be established.
 - [x] .togif: key from source video identity and duration/conversion options.
 - [x] .figsom: separate sticker and audio aliases; both references are required for a hit and rejected pairs are invalidated together.
-- [ ] .casar: cache only the deterministic final render. Keep registration, participant lookup, caption, and date effects uncached.
+- [x] .casar reviewed and intentionally excluded: marriage registration permits one successful creation per pair/group, so a repeat command exits before rendering. A final-render alias would not create a useful repeat hit; registration and participant lookup stay uncached.
 - [x] .mp4: derive a key from the normalized source URL, check the WhatsApp CDN before downloading, attach the key on upload, and keep the downloaded source file temporary only.
 - [x] .mp3: probe normalized URL reference keys for audio/mpeg and audio/mp4 before downloading, attach the matching MIME key on upload, and keep the downloaded audio temporary only.
 - [x] Remove the old persistent local source-download cache, its DB rows, and its files during database initialization.
 
 ## Task 7: Verification and review
 
-- [ ] Run the JavaScript syntax check.
-- [ ] Run tests/mediaReferenceKey.test.js, tests/mp4MediaCache.test.js, tests/mp3MediaCache.test.js, tests/legacyDownloadCacheCleanup.test.js, and the existing Node media/transport tests.
+- [x] Run the JavaScript syntax check in GitHub Actions.
+- [ ] Run tests/mediaReferenceKey.test.js, tests/mp4MediaCache.test.js, tests/mp3MediaCache.test.js, tests/loteMediaCache.test.js, tests/packMediaCache.test.js, tests/stickerCommandMediaCache.test.js, tests/derivedMediaCommandCache.test.js, tests/legacyDownloadCacheCleanup.test.js, and the existing Node media/transport tests on the latest commit.
 - [ ] Run go test -race ./... and go build ./... in GitHub Actions.
 - [ ] Verify the Go SQLite bridge persists aliases and prunes expired records.
 - [ ] Inspect the final diff and PR checks.

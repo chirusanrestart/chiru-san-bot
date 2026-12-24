@@ -41,6 +41,7 @@ The logical key includes the operation name, source identity or normalized query
 - .figsom: two separate keys, one for the animated WebP and one for OGG audio. The Go path treats the pair atomically: both must be available before it skips processing.
 - .mp4: key from normalized source URL. Lookup happens before download; source bytes stay temporary and are deleted after sending.
 - .mp3: probes URL-derived keys for both audio/mpeg and audio/mp4 before downloading. The selected MIME key is attached to the upload; audio bytes stay temporary and are deleted after sending.
+- .lote: derives stable source-image identities and a completed-pack alias from the ordered source list and exact pack metadata. Because the collector streams images, lookup happens only after each pack is assembled; a hit skips repacking/reuploading the final pack but does not skip source download or image conversion.
 - Generic Go reference lookup supports image, video, audio, document, sticker, and sticker-pack message kinds. The logical-key alias contains only WhatsApp upload metadata and expiry.
 
 ## Failure and compatibility behavior
@@ -54,4 +55,4 @@ The logical key includes the operation name, source identity or normalized query
 
 ## Next integrations
 
-Add the same logical-reference pattern to .lote and .casar render output where a stable pre-processing key can be derived. Do not cache metadata-only commands, AI generation, or externally stateful actions. No source or processed media bytes are persisted locally.
+No further command integration is currently justified. .casar is intentionally excluded: marriage creation is a one-time stateful action per pair/group, and repeated commands are rejected before rendering, so a render alias would not provide a useful repeat hit. Do not cache metadata-only commands, AI generation, or externally stateful actions. No source or processed media bytes are persisted locally.
