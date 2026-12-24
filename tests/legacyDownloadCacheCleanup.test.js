@@ -5,14 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+const originalCwd = process.cwd();
 const root = mkdtempSync(path.join(os.tmpdir(), "chiru-legacy-download-cache-"));
+process.chdir(root);
 const databasePath = path.join(root, "media-cache.sqlite");
-const legacyDirectory = path.join(root, "downloads", "content-cache");
+const legacyDirectory = path.resolve("downloads", "content-cache");
 const legacyKey = "download-content:v1:" + "a".repeat(64);
 
 process.env.GACHA_DB_FILE = path.join(root, "gacha.sqlite");
 process.env.MEDIA_CACHE_DB_FILE = databasePath;
-process.env.CHIRU_LEGACY_DOWNLOAD_CONTENT_CACHE_DIR = legacyDirectory;
 
 mkdirSync(legacyDirectory, { recursive: true });
 writeFileSync(path.join(legacyDirectory, "old-video.mp4"), Buffer.from("old local cache artifact"));
@@ -35,5 +36,6 @@ test("removes legacy local download-cache files and rows when media SQLite opens
 });
 
 test.after(() => {
+    process.chdir(originalCwd);
     rmSync(root, { recursive: true, force: true });
 });
