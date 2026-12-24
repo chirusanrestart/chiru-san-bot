@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 )
 
 func usage() string {
@@ -34,9 +35,11 @@ func run(args []string) error {
 		}
 		quality := 80
 		if len(args) == 4 {
-			if _, err := fmt.Sscanf(args[3], "%d", &quality); err != nil {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
 				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
 			}
+			quality = parsedQuality
 		}
 		if quality < 1 || quality > 100 {
 			return fmt.Errorf("invalid quality %d: must be from 1 to 100", quality)
