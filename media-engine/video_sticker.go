@@ -60,7 +60,7 @@ func newVideoFrameSampler(timescale uint32, trackDuration uint64) (*videoFrameSa
 	}, nil
 }
 
-func (s *videoFrameSampler) finalFrameDurationTicks(relativePTS int64) (int64, error) {
+func (s *videoFrameSampler) finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks int64) (int64, error) {
 	if s == nil {
 		return 0, errors.New("video frame sampler is nil")
 	}
@@ -70,6 +70,9 @@ func (s *videoFrameSampler) finalFrameDurationTicks(relativePTS int64) (int64, e
 	}
 
 	durationTicks := s.intervalTicks
+	if lastObservedIntervalTicks > 0 {
+		durationTicks = lastObservedIntervalTicks
+	}
 	if s.trackDurationTicks > relativePTS {
 		durationTicks = s.trackDurationTicks - relativePTS
 	}
@@ -326,6 +329,7 @@ func streamVideoFrames(
 	var batchBytes int64
 	var pendingPixels *image.NRGBA
 	var pendingPTS int64
+	var lastObservedIntervalTicks int64
 
 	flush := func() error {
 		if err := flushVideoFrameBatch(encoder, batch, &stats); err != nil {
@@ -369,6 +373,7 @@ func streamVideoFrames(
 			if duration <= 0 {
 				return stats, errors.New("video decoder produced a zero-length frame interval")
 			}
+			lastObservedIntervalTicks = deltaTicks
 			batch = append(batch, videoAnimationFrame{
 				pixels: pendingPixels,
 				duration: duration,
@@ -391,7 +396,7 @@ func streamVideoFrames(
 
 	if pendingPixels != nil {
 		relativePTS := pendingPTS - sampler.firstPTS
-			remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS)
+			remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks)
 		if remainingErr != nil {
 			return stats, remainingErr
 		}
