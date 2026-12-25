@@ -6,6 +6,7 @@ on:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
       - test/figsom-brother-presets
+      - test/go-video-webp-pipeline
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
@@ -54,10 +55,12 @@ jobs:
         run: go mod tidy
 
       - name: Test media engine CLI contract
-        run: node --test tests/mediaEngineCli.test.js
+        run: node --test tests/mediaEngineCli.test.js tests/videoStickerBackend.test.js
 
       - name: Test Go packages
         working-directory: media-engine
+        env:
+          RUN_GO_VIDEO_STICKER_INTEGRATION: "1"
         run: go test ./...
 
       - name: Test pure-Go fallback build

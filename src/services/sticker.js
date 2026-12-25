@@ -8,6 +8,7 @@ import { tryMediaEngine } from "./mediaEngine.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
 import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
+import { encodeVideoSticker } from "./videoStickerBackend.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -83,10 +84,12 @@ export async function createSticker(input, output, metadata, type = "image", med
     let temporaryInput = null;
     try {
         if (type === "video") {
-            await encodeAnimatedSticker(
+            await encodeVideoSticker(
                 input,
                 output,
-                maxAnimatedStickerBytes
+                maxAnimatedStickerBytes,
+                mediaEngine,
+                encodeAnimatedSticker
             );
         } else {
             const converted = await mediaEngine(

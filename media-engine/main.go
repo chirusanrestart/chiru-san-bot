@@ -13,12 +13,18 @@ func usage() string {
 		"Usage:\n" +
 		"  chiru-media-engine sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"  chiru-media-engine gif-sticker-webp INPUT.gif OUTPUT.webp [QUALITY]\n" +
-		"  chiru-media-engine webp-to-png INPUT OUTPUT\n  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n  chiru-media-engine gpu-frame-batch OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...]\n" +
+		"  chiru-media-engine video-sticker-webp INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES]\n" +
+		"  chiru-media-engine webp-to-png INPUT OUTPUT\n" +
+		"  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n" +
+		"  chiru-media-engine gpu-frame-batch OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...]\n" +
 		"\n" +
 		"Commands:\n" +
-		"  sticker-webp  Fit a still image into a transparent 512x512 WebP sticker.\n" +
-		"  gif-sticker-webp  Encode an animated GIF as WebP using the experimental pure-Go path.\n" +
-		"  webp-to-png   Decode the first WebP frame into a PNG image.\n  gpu-sticker-webp  Resize one still image to a 512x512 WebP sticker using Vulkan when available.\n  gpu-frame-batch  Resize 1-32 equal-sized still frames in one Vulkan session, with CPU fallback.\n"
+		"  sticker-webp        Convert a still image into a 512x512 WebP sticker.\n" +
+		"  gif-sticker-webp    Convert an animated GIF with the experimental pure-Go encoder.\n" +
+		"  video-sticker-webp  Decode MP4/WebM in Go and encode an animated WebP without FFmpeg.\n" +
+		"  webp-to-png         Decode the first WebP frame into a PNG image.\n" +
+		"  gpu-sticker-webp    Resize a still image with Vulkan when available.\n" +
+		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session, with CPU fallback.\n"
 }
 
 func run(args []string) error {
@@ -80,6 +86,33 @@ func run(args []string) error {
 			return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[2])
 		}
 		report, err := convertGPUFrameBatchToWebP(args[3:], args[1], quality)
+		if err != nil {
+			return err
+		}
+		fmt.Println(report)
+		return nil
+
+	case "video-sticker-webp":
+		if len(args) < 3 || len(args) > 5 {
+			return errors.New("video-sticker-webp expects INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES]\n" + usage())
+		}
+		quality := defaultVideoQuality
+		if len(args) >= 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil || parsedQuality < 1 || parsedQuality > 100 {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		maxOutputBytes := maxAnimatedStickerOutput
+		if len(args) == 5 {
+			parsedLimit, err := strconv.Atoi(args[4])
+			if err != nil || parsedLimit < 1 || parsedLimit > maxAnimatedStickerOutput {
+				return fmt.Errorf("invalid output byte limit %q: must be an integer from 1 to %d", args[4], maxAnimatedStickerOutput)
+			}
+			maxOutputBytes = parsedLimit
+		}
+		report, err := convertVideoToAnimatedWebP(args[1], args[2], quality, maxOutputBytes)
 		if err != nil {
 			return err
 		}
