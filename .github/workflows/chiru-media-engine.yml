@@ -5,28 +5,6 @@ on:
     branches:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
-    paths:
-      - "media-engine/**"
-      - "src/commands/member/gpu.js"
-      - "src/commands/member/sticker.js"
-      - "src/commands/member/figsom.js"
-      - "src/services/localSticker.js"
-      - "src/services/advancedSticker.js"
-      - "src/services/loteCollector.js"
-      - "src/services/stickerPack.js"
-      - "src/services/weddingCard.js"
-      - "src/app.js"
-      - "tests/localMediaIntegration.test.js"
-      - "tests/gpuCommand.test.js"
-      - "src/services/mediaEngine.js"
-      - "src/services/sticker.js"
-      - "src/services/ffmpeg.js"
-      - "tests/mediaEngine*.test.js"
-      - "scripts/install-whatsmeow-termux.sh"
-      - ".github/workflows/chiru-media-engine.yml"
-      - ".gitignore"
-      - "package.json"
-      - "docs/superpowers/**"
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
