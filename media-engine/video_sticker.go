@@ -200,9 +200,9 @@ type videoEncodeStats struct {
 	cpuFrames int
 }
 
-func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool) {
+func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) {
 	if len(frames) == 0 {
-		return nil, false
+		return nil, false, errors.New("video frame batch is empty")
 	}
 	if width, height, err := validateRGBAFrameBatch(frames); err == nil {
 		contentWidth, contentHeight, offsetX, offsetY, geometryErr := gpuFitGeometry(width, height, stickerSize)
@@ -211,7 +211,7 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool) {
 				frames, contentWidth, contentHeight, offsetX, offsetY,
 			)
 			if gpuErr == nil {
-				return resized, true
+				return resized, true, nil
 			}
 		}
 	}
@@ -220,11 +220,11 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool) {
 	for index, frame := range frames {
 		fitted, err := fitToSquare(frame, stickerSize)
 		if err != nil {
-			return nil, false
+			return nil, false, fmt.Errorf("CPU resize video frame %d: %w", index+1, err)
 		}
 		resized[index] = fitted
 	}
-	return resized, false
+	return resized, false, nil
 }
 
 func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimationFrame, stats *videoEncodeStats) error {
@@ -242,7 +242,10 @@ func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimation
 		pixels[index] = frame.pixels
 	}
 
-	resized, usedGPU := resizeVideoFrameBatch(pixels)
+	resized, usedGPU, resizeErr := resizeVideoFrameBatch(pixels)
+	if resizeErr != nil {
+		return resizeErr
+	}
 	if len(resized) != len(batch) {
 		return errors.New("video frame resize returned an unexpected frame count")
 	}
