@@ -4,12 +4,17 @@ import { createMahoragaEngine } from "../src/services/mahoragaEngine.js";
 
 function createStore() {
     const records = new Map();
+    let writeCount = 0;
     return {
         records,
+        get writeCount() {
+            return writeCount;
+        },
         read(key) {
             return records.get(key);
         },
         write(key, value) {
+            writeCount++;
             records.set(key, structuredClone(value));
             return true;
         },
@@ -177,6 +182,7 @@ test("learns a shorter send interval after four stable observations and persists
     }
 
     assert.equal(first.getInterval("pinterest-send"), 400);
+    assert.equal(store.writeCount, 1, "persists only when the learned recommendation changes");
 
     const restarted = createEngine(store);
     assert.equal(restarted.getInterval("pinterest-send"), 400);
