@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/wreq-ytdlp-bridge
+      - feat/chiru-media-engine-go
   pull_request:
     branches:
       - feat/chiru-media-engine-go
@@ -184,3 +185,39 @@ jobs:
         run: |
           chmod 755 "$CHIRU_WREQ_BRIDGE_BIN"
           python -m unittest discover -s tests/wreq_bridge -p "test_*.py" -v
+
+
+  publish-test-release:
+    name: Publish checksum-verified Android test binaries
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/wreq-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go')
+    needs:
+      - rust-tests
+      - build
+      - python-bridge-integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android bridge binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: chiru-wreq-bridge-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate release checksums
+        run: |
+          cd release-assets
+          sha256sum chiru-wreq-bridge-android-* > SHA256SUMS
+
+      - name: Publish exact-commit test binaries
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: chiru-wreq-bridge-${{ github.sha }}
+          name: Chiru wreq yt-dlp bridge test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          overwrite_files: true
