@@ -102,8 +102,8 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
+  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package-lock.json' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package-lock.json'; then
     fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
@@ -382,6 +382,12 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     cp -p "$TARGET/.env" "$ENV_BACKUP"
   fi
 
+  PACKAGE_LOCK_BACKUP=""
+  if [ -f "$TARGET/package-lock.json" ] && ! git -C "$TARGET" diff --quiet -- package-lock.json; then
+    PACKAGE_LOCK_BACKUP="$TMP_DIR/package-lock.json"
+    cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
+  fi
+
   printf 'Buscando o commit exato da branch remota...\n'
   git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
     fail "Não foi possível buscar a branch remota. A instalação existente foi mantida."
@@ -395,8 +401,13 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
-    git -C "$TARGET" checkout --detach "$COMMIT" ||
+    if ! git -C "$TARGET" checkout --detach "$COMMIT"; then
+      if [ -n "$PACKAGE_LOCK_BACKUP" ]; then cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"; fi
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
+    fi
+    if [ -n "$PACKAGE_LOCK_BACKUP" ]; then
+      cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
+    fi
   else
     COMMON_BASE="$(git -C "$TARGET" merge-base "$CURRENT_HEAD" "$COMMIT")"
     if [ -n "$COMMON_BASE" ] &&
