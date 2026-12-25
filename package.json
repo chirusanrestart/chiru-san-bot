@@ -26,7 +26,7 @@
     "test:relationships": "node --test tests/relationshipStore.test.js",
     "test:state": "node --test tests/baileysAuthStore.test.js && node --test tests/sqliteState.test.js tests/aiModelPreferences.test.js tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/groupRanking.test.js tests/groupRankCommand.test.js tests/groupWelcome.test.js tests/rankCommandLimiter.test.js tests/relationshipStore.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js",
     "test:akinator": "node --test tests/akinatorService.test.js",
-    "test:pinterest": "node --test tests/pinterestCommand.test.js tests/pinterestSendQueue.test.js tests/mahoragaEngine.test.js"
+    "test:pinterest": "node --test tests/pinterestCommand.test.js tests/pinterestSendQueue.test.js tests/mahoragaEngine.test.js tests/pinterestScraper.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
