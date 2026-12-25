@@ -78,7 +78,7 @@ export async function executePinterest(sock, msg, args = [], {
     let requestedCount = DEFAULT_RESULTS;
     const lastArgument = normalizedArgs.at(-1) || "";
 
-    if (/^-?\d+$/.test(lastArgument)) {
+    if (/^-?\d+(?:\.\d+)?$/.test(lastArgument)) {
         requestedCount = Number(lastArgument);
         normalizedArgs.pop();
         if (!Number.isSafeInteger(requestedCount) || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > MAX_RESULTS) {
