@@ -1,16 +1,16 @@
-use std::{sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 
 use axum::{
     Router,
     body::{Body, to_bytes},
     extract::State,
-    http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode},
     routing::post,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use url::Url;
-use wreq::{Client, redirect::Policy};
+use wreq::{Client, Method, redirect::Policy};
 use wreq_util::Emulation;
 
 pub const MAX_REQUEST_BODY: usize = 1 << 20;
@@ -35,9 +35,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(token: String) -> Result<Self, wreq::Error> {
+    pub fn new(token: String) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         if token.len() < 32 {
-            return Err(wreq::Error::builder().build());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "bridge token must contain at least 32 characters",
+            ).into());
         }
 
         let client = Client::builder()
@@ -185,21 +188,26 @@ async fn proxy_request(
 
     let remote_status = upstream.status().as_u16();
     let remote_url = upstream.url().as_str().to_owned();
+    let response_headers: Vec<(String, Vec<u8>)> = upstream
+        .headers()
+        .iter()
+        .map(|(name, value)| (name.as_str().to_owned(), value.as_bytes().to_vec()))
+        .collect();
     let body_stream = upstream.bytes_stream();
+
     let mut response = Response::new(Body::from_stream(body_stream));
     *response.status_mut() = StatusCode::OK;
 
-    for (name, value) in upstream.headers().iter() {
-        let name_text = name.as_str();
-        if HOP_BY_HOP_HEADERS.contains(&name_text)
-            || matches!(name_text, "x-chiru-remote-status" | "x-chiru-final-url")
+    for (name_text, value_bytes) in response_headers {
+        if HOP_BY_HOP_HEADERS.contains(&name_text.as_str())
+            || matches!(name_text.as_str(), "x-chiru-remote-status" | "x-chiru-final-url")
         {
             continue;
         }
         let Ok(response_name) = HeaderName::from_bytes(name_text.as_bytes()) else {
             continue;
         };
-        let Ok(response_value) = HeaderValue::from_bytes(value.as_bytes()) else {
+        let Ok(response_value) = HeaderValue::from_bytes(&value_bytes) else {
             continue;
         };
         response.headers_mut().append(response_name, response_value);
