@@ -3,7 +3,7 @@ const PARTICIPANT_ADDRESS_FIELDS = ["id", "jid", "lid", "phoneNumber"];
 function normalizeParticipantAddress(value) {
     if (typeof value !== "string") return "";
     const address = value.trim().toLowerCase();
-    const match = /^(\\d+)(?::\\d+)?(@(?:s\\.whatsapp\\.net|lid))$/.exec(address);
+    const match = /^(\d+)(?::\d+)?(@(?:s\.whatsapp\.net|lid))$/.exec(address);
     return match ? match[1] + match[2] : address;
 }
 

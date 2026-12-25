@@ -102,3 +102,33 @@ test("Whatsmeow compatibility preserves the alternate group participant JID", ()
     assert.equal(result.key.participant, senderPhone);
     assert.equal(result.key.participantAlt, senderLid);
 });
+
+
+test("matches a device-qualified phone JID against the participant phone number", () => {
+    const metadata = {
+        participants: [{
+            id: "123456789012345:2@lid",
+            lid: "123456789012345@lid",
+            phoneNumber: "5598999999999@s.whatsapp.net",
+            isAdmin: true
+        }]
+    };
+    assert.equal(isGroupAdmin(metadata, ["5598999999999:1@s.whatsapp.net"]), true);
+});
+
+test("does not confuse a phone JID with a numerically identical LID", () => {
+    const metadata = {
+        participants: [{
+            id: "123456789012345@s.whatsapp.net",
+            admin: "admin"
+        }]
+    };
+    assert.equal(findGroupParticipant(metadata, ["123456789012345@lid"]), null);
+    assert.equal(isGroupAdmin(metadata, ["123456789012345@lid"]), false);
+});
+
+test("recognizes boolean Whatsmeow admin flags", () => {
+    assert.equal(isGroupAdmin({
+        participants: [{ id: senderLid, isSuperAdmin: true }]
+    }, [senderLid]), true);
+});

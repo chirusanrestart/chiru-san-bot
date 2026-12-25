@@ -63,7 +63,7 @@ export default {
             return;
         }
 
-        if (isAdmin(target)) {
+        if (isGroupAdminParticipant(target)) {
             await reply("🛡️ Não vou remover um administrador do grupo.");
             return;
         }

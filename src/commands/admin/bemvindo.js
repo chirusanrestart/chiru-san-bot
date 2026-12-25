@@ -15,7 +15,6 @@ export default {
 
     async execute(sock, msg, args = []) {
         const jid = msg.key?.remoteJid;
-        const sender = msg.key?.participant || msg.key?.remoteJid;
 
         if (!jid?.endsWith("@g.us")) {
             await sock.sendMessage(jid, {
