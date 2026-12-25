@@ -59,6 +59,8 @@ jobs:
 
       - name: Test Go packages
         working-directory: media-engine
+        env:
+          RUN_GO_VIDEO_STICKER_INTEGRATION: "1"
         run: go test ./...
 
       - name: Test pure-Go fallback build
