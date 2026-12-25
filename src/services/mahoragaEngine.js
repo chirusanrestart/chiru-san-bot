@@ -90,11 +90,16 @@ export function createMahoragaEngine({
     wallNow = () => Date.now(),
     environment = defaultEnvironment(),
     storage = defaultStorage(),
-    onChange = change => console.log(
-        "[Mahoraga] " + change.taskType + ": concorrência " +
-        change.previousConcurrency + " → " + change.concurrency +
-        " (" + change.reason + ")."
-    )
+    onChange = change => {
+        const updates = [];
+        if (change.previousConcurrency !== change.concurrency) {
+            updates.push("concorrência " + change.previousConcurrency + " → " + change.concurrency);
+        }
+        if (change.previousIntervalMs !== change.intervalMs) {
+            updates.push("intervalo " + change.previousIntervalMs + "ms → " + change.intervalMs + "ms");
+        }
+        console.log("[Mahoraga] " + change.taskType + ": " + updates.join(" | ") + " (" + change.reason + ").");
+    }
 } = {}) {
     const minimum = Math.max(1, Math.floor(Number(minConcurrency) || 1));
     const maximum = Math.max(minimum, Math.floor(Number(maxConcurrency) || minimum));
@@ -239,6 +244,7 @@ export function createMahoragaEngine({
         const previousConcurrency = profile.recommendedConcurrency;
         const previousIntervalMs = profile.recommendedIntervalMs;
         let reason = "observação";
+        let intervalReason = "estabilidade ainda sendo observada";
 
         profile.sampleCount++;
         if (success) profile.successCount++;
@@ -306,6 +312,7 @@ export function createMahoragaEngine({
                 maximumInterval
             );
             profile.intervalSuccessStreak = 0;
+            intervalReason = "falha na operação";
         } else if (intervalPressure) {
             profile.recommendedIntervalMs = clampInterval(
                 profile.recommendedIntervalMs + intervalStep,
@@ -313,6 +320,11 @@ export function createMahoragaEngine({
                 maximumInterval
             );
             profile.intervalSuccessStreak = 0;
+            intervalReason = memoryRatio >= softMemory
+                ? "pressão de memória"
+                : cpuPercent > targetCpu
+                    ? "pressão de CPU"
+                    : "latência aumentou";
         } else {
             profile.intervalSuccessStreak++;
             if (profile.intervalSuccessStreak >= 4) {
@@ -322,6 +334,7 @@ export function createMahoragaEngine({
                     maximumInterval
                 );
                 profile.intervalSuccessStreak = 0;
+                intervalReason = "quatro operações estáveis";
             }
         }
 
@@ -351,7 +364,9 @@ export function createMahoragaEngine({
                 concurrency: profile.recommendedConcurrency,
                 previousIntervalMs,
                 intervalMs: profile.recommendedIntervalMs,
-                reason,
+                reason: profile.recommendedIntervalMs !== previousIntervalMs
+                    ? intervalReason
+                    : reason,
                 sampleCount: profile.sampleCount,
                 memoryPercent: memoryRatio * 100,
                 cpuPercent
