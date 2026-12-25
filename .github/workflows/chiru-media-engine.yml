@@ -5,9 +5,11 @@ on:
     branches:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
+      - test/figsom-brother-presets
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
+      - feat/chiru-media-engine-go
   workflow_dispatch:
 
 permissions:
@@ -36,6 +38,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24
+
+      - name: Install FFmpeg for animated sticker tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Test animated sticker presets and FIGSOM size budget
+        env:
+          RUN_FFMPEG_STICKER_INTEGRATION: "1"
+        run: node --test tests/advancedStickerPresets.test.js
 
       - name: Resolve pinned Go dependencies
         working-directory: media-engine
