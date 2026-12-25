@@ -352,21 +352,23 @@ export function createMahoragaEngine({
         profile.memoryLimitBytes = memoryLimit;
         profile.updatedAt = wallNow();
 
-        persistProfile(profile);
+        const concurrencyChanged = profile.recommendedConcurrency !== previousConcurrency;
+        const intervalChanged = profile.recommendedIntervalMs !== previousIntervalMs;
 
-        if (
-            profile.recommendedConcurrency !== previousConcurrency ||
-            profile.recommendedIntervalMs !== previousIntervalMs
-        ) {
+        // Pinterest sends are frequent. Persist learned pacing changes, not every
+        // successful image, because the existing SQLite backend uses DatabaseSync.
+        if (taskType !== "pinterest-send" || concurrencyChanged || intervalChanged) {
+            persistProfile(profile);
+        }
+
+        if (concurrencyChanged || intervalChanged) {
             onChange({
                 taskType,
                 previousConcurrency,
                 concurrency: profile.recommendedConcurrency,
                 previousIntervalMs,
                 intervalMs: profile.recommendedIntervalMs,
-                reason: profile.recommendedIntervalMs !== previousIntervalMs
-                    ? intervalReason
-                    : reason,
+                reason: intervalChanged ? intervalReason : reason,
                 sampleCount: profile.sampleCount,
                 memoryPercent: memoryRatio * 100,
                 cpuPercent
