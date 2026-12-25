@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import secrets
+import selectors
 import subprocess
 import sys
 import urllib.request
@@ -120,6 +121,16 @@ class ChiruWreqRH(RequestHandler):
 
     def _validate(self, request):
         super()._validate(request)
+        if not self.verify:
+            raise UnsupportedRequest("Disabling TLS certificate verification is not supported by Chiru wreq")
+        if self.legacy_ssl_support:
+            raise UnsupportedRequest("Legacy SSL configuration is not supported by Chiru wreq")
+        if self.source_address:
+            raise UnsupportedRequest("Source-address binding is not supported by Chiru wreq")
+        if self._client_cert:
+            raise UnsupportedRequest("Client certificates are not supported by Chiru wreq")
+        if self.prefer_system_certs:
+            raise UnsupportedRequest("System certificate preference is not supported by Chiru wreq")
         if request.method not in SUPPORTED_METHODS:
             raise UnsupportedRequest(f"HTTP method is not supported by Chiru wreq: {request.method}")
         if request.data is not None and not isinstance(request.data, bytes):
@@ -247,21 +258,39 @@ def main(argv=None):
             bufsize=1,
             env=bridge_env,
         )
-        ready_line = process.stdout.readline().strip()
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            if not selector.select(timeout=10):
+                raise TimeoutError("Timed out waiting for the local bridge to become ready")
+            ready_line = process.stdout.readline().strip()
         if not ready_line.startswith("READY "):
             raise RuntimeError(f"Bridge did not become ready: {ready_line or 'no startup message'}")
         port = int(ready_line.split(maxsplit=1)[1])
         if not 1 <= port <= 65535:
             raise RuntimeError(f"Bridge returned an invalid port: {port}")
 
+        previous_port = os.environ.get("CHIRU_WREQ_BRIDGE_PORT")
+        previous_token = os.environ.get("CHIRU_WREQ_TOKEN")
+        previous_argv = sys.argv
         os.environ["CHIRU_WREQ_BRIDGE_PORT"] = str(port)
         os.environ["CHIRU_WREQ_TOKEN"] = token
         sys.argv = ["yt-dlp", *(sys.argv[1:] if argv is None else argv)]
         try:
-            result = yt_dlp.main()
-            return int(result or 0)
-        except SystemExit as exit_error:
-            return int(exit_error.code or 0)
+            try:
+                result = yt_dlp.main()
+                return int(result or 0)
+            except SystemExit as exit_error:
+                return int(exit_error.code or 0)
+        finally:
+            sys.argv = previous_argv
+            if previous_port is None:
+                os.environ.pop("CHIRU_WREQ_BRIDGE_PORT", None)
+            else:
+                os.environ["CHIRU_WREQ_BRIDGE_PORT"] = previous_port
+            if previous_token is None:
+                os.environ.pop("CHIRU_WREQ_TOKEN", None)
+            else:
+                os.environ["CHIRU_WREQ_TOKEN"] = previous_token
     except (OSError, ValueError, RuntimeError) as error:
         print(f"[Chiru wreq] Cannot start local bridge: {error}", file=sys.stderr)
         return 1
