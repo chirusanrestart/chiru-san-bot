@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 const RUBY_SCRIPT = fileURLToPath(new URL("../../scripts/pinterest-search.rb", import.meta.url));
 const MAX_RESULTS = 120;
-const ALLOWED_IMAGE_HOST = /(?:^|\\.)pinimg\\.com$/i;
-const PIN_URL = /^https:\\/\\/(?:www\\.)?pinterest\\.com\\/pin\\/\\d+\\/?$/i;
+const ALLOWED_IMAGE_HOST = /(?:^|\.)pinimg\.com$/i;
+const PIN_URL = /^https:\/\/(?:www\.)?pinterest\.com\/pin\/\d+\/?$/i;
 
 export function isPinterestImageUrl(value) {
     try {
@@ -65,7 +65,7 @@ export async function searchPinterest(query, max = 60, {
             pinUrl: pinUrl || null,
             title: String(pin.title || ""),
             description: String(pin.description || ""),
-            animated: Boolean(pin.animated) || /\\.gif(?:[?#]|$)/i.test(url)
+            animated: Boolean(pin.animated) || /\.gif(?:[?#]|$)/i.test(url)
         });
         if (results.length >= limit) break;
     }
