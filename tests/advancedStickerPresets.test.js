@@ -47,7 +47,7 @@ test("rejects invalid or oversized FIGSOM audio sizes", () => {
     assert.throws(() => getFigSomStickerBudget(0), /áudio/i);
     assert.throws(() => getFigSomStickerBudget(-1), /áudio/i);
     assert.throws(() => getFigSomStickerBudget(256_001), /256\.000 bytes/);
-    assert.throws(() => getFigSomStickerBudget(995_901), /orçamento/i);
+    assert.throws(() => getFigSomStickerBudget(250_000, 254_100), /orçamento/i);
 });
 
 const hasFFmpeg = process.env.RUN_FFMPEG_STICKER_INTEGRATION === "1";
