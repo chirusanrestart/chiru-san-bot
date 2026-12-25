@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
+import { getYtDlpLaunch } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -135,7 +136,8 @@ export default class Downloader {
 
 function runDownload(args) {
   return new Promise((resolve, reject) => {
-    const yt = spawn("yt-dlp", args);
+    const launch = getYtDlpLaunch(args);
+    const yt = spawn(launch.command, launch.args);
     let outputData = "";
     let errorData = "";
     let settled = false;
@@ -144,8 +146,11 @@ function runDownload(args) {
       if (settled) return;
       settled = true;
       if (error?.code === "ENOENT") {
-        const unavailable = new Error("yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
-        unavailable.code = "YTDLP_NOT_INSTALLED";
+        const isBridgeMode = launch.command === "python3";
+        const unavailable = new Error(isBridgeMode
+          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_WREQ_YTDLP ou instale Python 3 para usar a ponte experimental."
+          : "yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
+        unavailable.code = isBridgeMode ? "PYTHON3_NOT_INSTALLED" : "YTDLP_NOT_INSTALLED";
         reject(unavailable);
         return;
       }

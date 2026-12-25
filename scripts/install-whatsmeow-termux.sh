@@ -119,6 +119,7 @@ case "$ARCH" in
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
     RUST_BINARY_NAME="chiru-http-probe-android-arm64"
+    WREQ_BINARY_NAME="chiru-wreq-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
   arm|armv7|armv7l)
@@ -126,6 +127,7 @@ case "$ARCH" in
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
     RUST_BINARY_NAME="chiru-http-probe-android-armv7"
+    WREQ_BINARY_NAME="chiru-wreq-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
   *)
@@ -340,6 +342,52 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 
+INSTALL_WREQ_BRIDGE=0
+if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] && grep -q '^CHIRU_WREQ_YTDLP=1$' "$TARGET/.env"; then
+  INSTALL_WREQ_BRIDGE=1
+fi
+
+if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
+WREQ_RELEASE_TAG="chiru-wreq-bridge-$COMMIT"
+WREQ_RELEASE_JSON="$TMP_DIR/wreq-release.json"
+printf 'Consultando a ponte yt-dlp/wreq pré-compilada...\n'
+WREQ_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$WREQ_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$WREQ_RELEASE_TAG")" ||
+  fail "Falha de rede ao consultar a release da ponte wreq."
+
+if [ "$WREQ_RELEASE_STATUS" = "404" ]; then
+  api_get "$API/releases?per_page=100" "$TMP_DIR/wreq-releases.json"
+  jq -e --arg tag "$WREQ_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/wreq-releases.json" > "$WREQ_RELEASE_JSON" ||
+    fail "A compilação da ponte wreq $WREQ_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Wreq yt-dlp bridge terminar e execute novamente."
+elif [ "$WREQ_RELEASE_STATUS" != "200" ]; then
+  fail "A API pública do GitHub respondeu HTTP $WREQ_RELEASE_STATUS ao consultar a ponte wreq."
+fi
+
+WREQ_BINARY_URL="$(jq -er --arg name "$WREQ_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$WREQ_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release da ponte wreq não contém $WREQ_BINARY_NAME."
+WREQ_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$WREQ_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release da ponte wreq não contém SHA256SUMS."
+
+printf 'Baixando a ponte wreq %s...\n' "$WREQ_BINARY_NAME"
+curl -fLsS "$WREQ_BINARY_URL" -o "$TMP_DIR/$WREQ_BINARY_NAME" ||
+  fail "Não foi possível baixar a ponte wreq."
+curl -fLsS "$WREQ_CHECKSUM_URL" -o "$TMP_DIR/wreq-SHA256SUMS" ||
+  fail "Não foi possível baixar os checksums da ponte wreq."
+
+EXPECTED_WREQ_SHA256="$(awk -v name="$WREQ_BINARY_NAME" '
+  NF >= 2 {
+    filename = $NF
+    sub(/\r$/, "", filename)
+    sub(/^\*/, "", filename)
+    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
+    if (filename == name) { print $1; exit }
+  }
+' "$TMP_DIR/wreq-SHA256SUMS")"
+[[ "$EXPECTED_WREQ_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum da ponte wreq está ausente ou inválido."
+ACTUAL_WREQ_SHA256="$(sha256sum "$TMP_DIR/$WREQ_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_WREQ_SHA256" = "$EXPECTED_WREQ_SHA256" ] ||
+  fail "O checksum da ponte wreq não confere. O arquivo foi rejeitado."
+fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
@@ -424,6 +472,10 @@ install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/c
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
 mkdir -p "$TARGET/experiments/wreq-armv7/dist"
 install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
+if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
+  mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
+  install -m 700 "$TMP_DIR/$WREQ_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"
+fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\n'
   dpkg -i "$TMP_DIR/ruby-termux-armv7.deb" ||
@@ -456,6 +508,23 @@ set_env "AUTH_DB_FILE" "data/auth.sqlite"
 set_env "WHATSMEOW_DB_FILE" "data/whatsmeow.sqlite"
 set_env "MEDIA_CACHE_DB_FILE" "data/media-cache.sqlite"
 
+if grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE"; then
+  printf 'Ponte wreq ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
+  pkg install -y python python-yt-dlp ||
+    fail "Não foi possível instalar Python e python-yt-dlp pelo Termux."
+  command -v python3 >/dev/null 2>&1 ||
+    fail "python3 não ficou disponível após a instalação."
+  python3 -c '
+import sys
+import yt_dlp
+from yt_dlp.version import __version__
+expected = "2026.12.12"
+if __version__ != expected:
+    print(f"yt-dlp esperado: {expected}; instalado: {__version__}", file=sys.stderr)
+    sys.exit(1)
+' || fail "A ponte wreq exige o módulo yt-dlp 2026.12.12. Atualize o pacote Termux python-yt-dlp antes de ativá-la."
+fi
+
 cd "$TARGET"
 printf '\nInstalando dependências Node.js...\n'
 npm install --no-audit --no-fund
@@ -474,6 +543,8 @@ printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
 printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
 printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ponte wreq: %s/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge\n' "$TARGET"
+printf 'Ponte wreq habilitada: %s\n' "$(grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
 printf 'Ruby instalado: %s\n' "$(ruby --version)"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
