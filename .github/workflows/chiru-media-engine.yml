@@ -6,6 +6,7 @@ on:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
       - test/figsom-brother-presets
+      - test/go-video-webp-pipeline
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
