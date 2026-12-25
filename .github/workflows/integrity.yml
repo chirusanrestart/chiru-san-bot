@@ -43,6 +43,9 @@ jobs:
       - name: Test group rankings
         run: npm run test:rank
 
+      - name: Test group admin recognition
+        run: node --test tests/groupAdminRecognition.test.js
+
       - name: Test GIF conversion
         run: npm run test:gif
 
