@@ -258,7 +258,7 @@ func TestFinalVideoFramePreservesLowFrameRateTrackDuration(t *testing.T) {
 	if sampler.intervalTicks != 4 {
 		t.Fatalf("sampler interval=%d, want 4 ticks", sampler.intervalTicks)
 	}
-	got, err := sampler.finalFrameDurationTicks(40)
+	got, err := sampler.finalFrameDurationTicks(40, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestFinalVideoFrameUsesFPSIntervalWhenTrackDurationIsUnknown(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := sampler.finalFrameDurationTicks(40)
+	got, err := sampler.finalFrameDurationTicks(40, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestFinalVideoFrameDurationIsCappedAtStickerLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := sampler.finalFrameDurationTicks(1500)
+	got, err := sampler.finalFrameDurationTicks(1500, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,5 +424,22 @@ func TestVideoFrameToNRGBAAcceptsPadded420Strides(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("padded video frame did not preserve its expected RGBA pixels")
+	}
+}
+
+func TestFinalVideoFrameUsesLastObservedIntervalWhenTrackDurationIsUnknown(t *testing.T) {
+	sampler, err := newVideoFrameSampler(50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sampler.intervalTicks != 4 {
+		t.Fatalf("sampler interval=%d, want 4 ticks", sampler.intervalTicks)
+	}
+	got, err := sampler.finalFrameDurationTicks(40, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 10 {
+		t.Fatalf("final frame duration=%d ticks, want last observed 10-tick interval", got)
 	}
 }
