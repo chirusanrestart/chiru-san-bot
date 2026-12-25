@@ -327,13 +327,14 @@ func TestConvertVideoToAnimatedWebPRealContainers(t *testing.T) {
 		args      []string
 	}{
 		{
-			name:      "MP4 H264",
+			name:      "MP4 H264 with B-frames",
 			extension: ".mp4",
 			args: []string{
 				"-hide_banner", "-loglevel", "error", "-y",
-				"-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10",
-				"-t", "0.6", "-an", "-c:v", "libx264", "-preset", "ultrafast",
-				"-profile:v", "baseline", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+				"-f", "lavfi", "-i", "testsrc2=size=96x64:rate=24",
+				"-t", "1.2", "-an", "-c:v", "libx264", "-preset", "ultrafast",
+				"-profile:v", "main", "-bf", "3", "-g", "24",
+				"-pix_fmt", "yuv420p", "-movflags", "+faststart",
 			},
 		},
 		{
