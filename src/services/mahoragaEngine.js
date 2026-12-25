@@ -113,6 +113,7 @@ export function createMahoragaEngine({
     const hardMemory = Math.min(0.99, Math.max(softMemory + 0.01, Number(hardMemoryPercent) || 0.88));
     const profiles = new Map();
     const activeTasks = new Map();
+    const intervalEnabledTasks = new Set();
     const environmentKey = makeEnvironmentKey(environment);
 
     let memoryLimitProvider = typeof getMemoryLimitBytes === "function"
@@ -243,6 +244,7 @@ export function createMahoragaEngine({
         const previousAverage = profile.averageDurationMs;
         const previousConcurrency = profile.recommendedConcurrency;
         const previousIntervalMs = profile.recommendedIntervalMs;
+        const adaptiveIntervalEnabled = intervalEnabledTasks.has(taskType);
         let reason = "observação";
         let intervalReason = "estabilidade ainda sendo observada";
 
@@ -297,44 +299,46 @@ export function createMahoragaEngine({
             profile.successStreak = 0;
         }
 
-        const intervalPressure =
-            memoryRatio >= softMemory ||
-            cpuPercent > targetCpu ||
-            (previousAverage > 0 && durationMs > previousAverage * 1.5);
+        if (adaptiveIntervalEnabled) {
+            const intervalPressure =
+                memoryRatio >= softMemory ||
+                cpuPercent > targetCpu ||
+                (previousAverage > 0 && durationMs > previousAverage * 1.5);
 
-        if (!success) {
-            profile.recommendedIntervalMs = clampInterval(
-                Math.max(
-                    profile.recommendedIntervalMs + intervalStep,
-                    Math.ceil(profile.recommendedIntervalMs * 1.5)
-                ),
-                minimumInterval,
-                maximumInterval
-            );
-            profile.intervalSuccessStreak = 0;
-            intervalReason = "falha na operação";
-        } else if (intervalPressure) {
-            profile.recommendedIntervalMs = clampInterval(
-                profile.recommendedIntervalMs + intervalStep,
-                minimumInterval,
-                maximumInterval
-            );
-            profile.intervalSuccessStreak = 0;
-            intervalReason = memoryRatio >= softMemory
-                ? "pressão de memória"
-                : cpuPercent > targetCpu
-                    ? "pressão de CPU"
-                    : "latência aumentou";
-        } else {
-            profile.intervalSuccessStreak++;
-            if (profile.intervalSuccessStreak >= 4) {
+            if (!success) {
                 profile.recommendedIntervalMs = clampInterval(
-                    profile.recommendedIntervalMs - intervalStep,
+                    Math.max(
+                        profile.recommendedIntervalMs + intervalStep,
+                        Math.ceil(profile.recommendedIntervalMs * 1.5)
+                    ),
                     minimumInterval,
                     maximumInterval
                 );
                 profile.intervalSuccessStreak = 0;
-                intervalReason = "quatro operações estáveis";
+                intervalReason = "falha na operação";
+            } else if (intervalPressure) {
+                profile.recommendedIntervalMs = clampInterval(
+                    profile.recommendedIntervalMs + intervalStep,
+                    minimumInterval,
+                    maximumInterval
+                );
+                profile.intervalSuccessStreak = 0;
+                intervalReason = memoryRatio >= softMemory
+                    ? "pressão de memória"
+                    : cpuPercent > targetCpu
+                        ? "pressão de CPU"
+                        : "latência aumentou";
+            } else {
+                profile.intervalSuccessStreak++;
+                if (profile.intervalSuccessStreak >= 4) {
+                    profile.recommendedIntervalMs = clampInterval(
+                        profile.recommendedIntervalMs - intervalStep,
+                        minimumInterval,
+                        maximumInterval
+                    );
+                    profile.intervalSuccessStreak = 0;
+                    intervalReason = "quatro operações estáveis";
+                }
             }
         }
 
@@ -357,7 +361,7 @@ export function createMahoragaEngine({
 
         // Pinterest sends are frequent. Persist learned pacing changes, not every
         // successful image, because the existing SQLite backend uses DatabaseSync.
-        if (taskType !== "pinterest-send" || concurrencyChanged || intervalChanged) {
+        if (!adaptiveIntervalEnabled || concurrencyChanged || intervalChanged) {
             persistProfile(profile);
         }
 
@@ -451,6 +455,7 @@ export function createMahoragaEngine({
 
     function getInterval(taskTypeValue, fallback = initialInterval) {
         const taskType = normalizeTaskType(taskTypeValue);
+        intervalEnabledTasks.add(taskType);
         const profile = loadProfile(taskType);
         return clampInterval(
             profile.recommendedIntervalMs ?? fallback,
