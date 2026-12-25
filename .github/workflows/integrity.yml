@@ -51,3 +51,6 @@ jobs:
 
       - name: Test AI providers
         run: npm run test:ai
+
+      - name: Test Mahoraga adaptive learning
+        run: npm run test:mahoraga
