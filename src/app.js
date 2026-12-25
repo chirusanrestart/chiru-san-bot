@@ -59,6 +59,7 @@ import { CPU_CONTROL, RESOURCE_CONTROL } from "../config/performance.js";
 import { createCpuLoadController } from "./services/cpuLoadController.js";
 import { createResourceController } from "./services/resourceController.js";
 import { createPerformanceMonitor } from "./services/performanceMonitor.js";
+import { mahoragaEngine } from "./services/mahoragaEngine.js";
 
 let rl = null;
 
@@ -317,6 +318,8 @@ const resourceController = createResourceController({
     }
 });
 
+mahoragaEngine.setMemoryLimitProvider(() => resourceController.getMemoryLimitBytes() || os.totalmem());
+
 function hasCpuCapacity() {
     return (
         activeMessageTasks + activeAutoStickerJobs <
@@ -335,9 +338,15 @@ if (CPU_CONTROL.enabled !== false) {
 }
 
 if (RESOURCE_CONTROL.enabled !== false) {
-    resourceController.start().catch(error => {
-        console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
-    });
+    resourceController.start()
+        .then(() => {
+            mahoragaEngine.start(["auto-sticker"]);
+            console.log("🧠 Mahoraga carregou o aprendizado persistente do auto-sticker.");
+        })
+        .catch(error => {
+            console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
+            mahoragaEngine.start(["auto-sticker"]);
+        });
 }
 
 async function scheduleAutoSticker(sock, msg) {
@@ -389,7 +398,7 @@ function scheduleAutoStickerFlush(sock, jid) {
 
 function drainAutoStickerJobs() {
     while (
-        activeAutoStickerJobs < AUTO_STICKER_CONCURRENCY &&
+        activeAutoStickerJobs < mahoragaEngine.getConcurrency("auto-sticker", AUTO_STICKER_CONCURRENCY) &&
         hasCpuCapacity() &&
         autoStickerJobs.length > 0
     ) {
@@ -397,7 +406,9 @@ function drainAutoStickerJobs() {
         activeAutoStickerJobs++;
 
         Promise.resolve()
-            .then(() => performanceMonitor.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg)))
+            .then(() => performanceMonitor.measure("auto-sticker", () =>
+                mahoragaEngine.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg))
+            ))
             .catch(error => {
                 console.error("❌ Erro auto-sticker:", error);
             })
