@@ -53,13 +53,13 @@ export default {
             "figsom-audio",
             "video",
             {
-                duration: 5,
+                duration: 15.1,
                 mimetype: "audio/ogg; codecs=opus",
                 pushToTalk: true,
                 channels: 1,
                 sampleRate: 48000,
                 bitrate: 32000,
-                pipeline: "figsom-v2"
+                pipeline: "figsom-v3"
             }
         );
 
