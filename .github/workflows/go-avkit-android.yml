@@ -77,13 +77,13 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-          CGO_ENABLED: \${{ matrix.cgo_enabled }}
+          CGO_ENABLED: ${{ matrix.cgo_enabled }}
         run: |
-          if [ -n "\${{ matrix.ndk_target }}" ]; then
+          if [ -n "${{ matrix.ndk_target }}" ]; then
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
             export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-            export CC="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang"
-            export CXX="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang++"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
           fi
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/${{ matrix.output }}" .
