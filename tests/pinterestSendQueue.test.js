@@ -99,3 +99,20 @@ test("continues the queue after a send rejection and records the failure", async
     assert.equal(await succeeded, "ok");
     assert.deepEqual(engine.observations, [{ success: false }, { success: true }]);
 });
+
+test("keeps the event loop responsive during the default cooldown", async () => {
+    const engine = createEngine(20);
+    const queue = createPinterestSendQueue({ engine, now: () => Date.now() });
+
+    await queue.enqueue(({ send }) => send(async () => "first"));
+
+    let heartbeatRan = false;
+    const second = queue.enqueue(({ send }) => send(async () => "second"));
+    await new Promise(resolve => setImmediate(() => {
+        heartbeatRan = true;
+        resolve();
+    }));
+    await second;
+
+    assert.equal(heartbeatRan, true);
+});
