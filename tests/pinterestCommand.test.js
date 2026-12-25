@@ -170,3 +170,19 @@ test("reports when image downloads fail", async () => {
 
     assert.ok(sock.sent.at(-1).content.text.includes("não consegui baixar as imagens"));
 });
+
+test("rejects fractional image counts", async () => {
+    const sock = createSocket();
+    let searched = false;
+
+    await executePinterest(sock, message, ["najimi", "osana", "2.5"], {
+        search: async () => {
+            searched = true;
+            return [];
+        },
+        sendQueue: immediateSendQueue
+    });
+
+    assert.equal(searched, false);
+    assert.ok(sock.sent.at(-1).content.text.includes("1 e 100"));
+});
