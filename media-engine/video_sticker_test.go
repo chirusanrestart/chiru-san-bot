@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,5 +308,89 @@ func TestVideoFrameBatchMemoryLimit(t *testing.T) {
 	}
 	if !videoFrameBatchWouldExceedLimit(limit+1, 1) {
 		t.Fatal("an already oversized batch must be flushed")
+	}
+}
+
+func TestConvertVideoToAnimatedWebPRealContainers(t *testing.T) {
+	if os.Getenv("RUN_GO_VIDEO_STICKER_INTEGRATION") != "1" {
+		t.Skip("set RUN_GO_VIDEO_STICKER_INTEGRATION=1 to generate real MP4/WebM fixtures with FFmpeg")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is only needed to generate synthetic test fixtures")
+	}
+
+	tests := []struct {
+		name      string
+		extension string
+		args      []string
+	}{
+		{
+			name:      "MP4 H264",
+			extension: ".mp4",
+			args: []string{
+				"-hide_banner", "-loglevel", "error", "-y",
+				"-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10",
+				"-t", "0.6", "-an", "-c:v", "libx264", "-preset", "ultrafast",
+				"-profile:v", "baseline", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+			},
+		},
+		{
+			name:      "WebM VP8",
+			extension: ".webm",
+			args: []string{
+				"-hide_banner", "-loglevel", "error", "-y",
+				"-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10",
+				"-t", "0.6", "-an", "-c:v", "libvpx", "-deadline", "realtime",
+				"-cpu-used", "8", "-b:v", "100k", "-pix_fmt", "yuv420p",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			input := filepath.Join(dir, "source"+test.extension)
+			output := filepath.Join(dir, "sticker.webp")
+			args := append(append([]string(nil), test.args...), input)
+			cmd := exec.Command(ffmpeg, args...)
+			if outputBytes, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("create synthetic %s fixture: %v: %s", test.name, err, outputBytes)
+			}
+
+			report, err := convertVideoToAnimatedWebP(input, output, 76, maxAnimatedStickerOutput)
+			if err != nil {
+				t.Fatalf("convertVideoToAnimatedWebP: %v", err)
+			}
+			if !strings.Contains(report, "decoder=go-avkit") || !strings.Contains(report, "encoder=Go-WebP") {
+				t.Fatalf("unexpected backend report: %s", report)
+			}
+
+			file, err := os.Open(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			features, featureErr := deepwebp.GetFeatures(file)
+			closeErr := file.Close()
+			if featureErr != nil {
+				t.Fatalf("inspect output WebP: %v", featureErr)
+			}
+			if closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if !features.HasAnimation || features.FrameCount < 2 {
+				t.Fatalf("expected a multi-frame animated WebP, got animation=%v frames=%d", features.HasAnimation, features.FrameCount)
+			}
+			if features.Width != stickerSize || features.Height != stickerSize {
+				t.Fatalf("got %dx%d output, want %dx%d", features.Width, features.Height, stickerSize, stickerSize)
+			}
+			info, err := os.Stat(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() <= 0 || info.Size() > maxAnimatedStickerOutput {
+				t.Fatalf("output size %d outside [1,%d]", info.Size(), maxAnimatedStickerOutput)
+			}
+		})
 	}
 }
