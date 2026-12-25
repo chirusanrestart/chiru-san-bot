@@ -257,6 +257,13 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) 
 	return resized, false, nil
 }
 
+func videoFrameBatchWouldExceedLimit(currentBytes, nextFrameBytes int64) bool {
+	if currentBytes < 0 || nextFrameBytes < 0 || currentBytes > maxGPUFrameBatchInputBytes {
+		return true
+	}
+	return currentBytes > 0 && nextFrameBytes > maxGPUFrameBatchInputBytes-currentBytes
+}
+
 func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimationFrame, stats *videoEncodeStats) error {
 	if len(batch) == 0 {
 		return nil
@@ -307,6 +314,7 @@ func streamVideoFrames(
 	}
 
 	batch := make([]videoAnimationFrame, 0, maxGPUFrameBatchFrames)
+	var batchBytes int64
 	var pendingPixels *image.NRGBA
 	var pendingPTS int64
 
@@ -314,7 +322,11 @@ func streamVideoFrames(
 		if err := flushVideoFrameBatch(encoder, batch, &stats); err != nil {
 			return err
 		}
+		for index := range batch {
+			batch[index] = videoAnimationFrame{}
+		}
 		batch = batch[:0]
+		batchBytes = 0
 		return nil
 	}
 
@@ -333,11 +345,13 @@ func streamVideoFrames(
 			continue
 		}
 
-		pixels, frameErr := videoFrameToNRGBA(decoded)
-		if frameErr != nil {
-			return stats, frameErr
-		}
 		if pendingPixels != nil {
+			pendingBytes := int64(len(pendingPixels.Pix))
+			if videoFrameBatchWouldExceedLimit(batchBytes, pendingBytes) {
+				if err := flush(); err != nil {
+					return stats, err
+				}
+			}
 			deltaTicks := decoded.PTS - pendingPTS
 			duration, durationErr := videoTicksToDuration(deltaTicks, timescale)
 			if durationErr != nil {
@@ -350,11 +364,17 @@ func streamVideoFrames(
 				pixels: pendingPixels,
 				duration: duration,
 			})
-			if len(batch) >= maxGPUFrameBatchFrames {
+			batchBytes += pendingBytes
+			if len(batch) >= maxGPUFrameBatchFrames || batchBytes >= maxGPUFrameBatchInputBytes {
 				if err := flush(); err != nil {
 					return stats, err
 				}
 			}
+		}
+
+		pixels, frameErr := videoFrameToNRGBA(decoded)
+		if frameErr != nil {
+			return stats, frameErr
 		}
 		pendingPixels = pixels
 		pendingPTS = decoded.PTS
