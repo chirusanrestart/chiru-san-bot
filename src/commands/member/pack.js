@@ -8,7 +8,7 @@ import { createMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 import { sendStickerPack } from "../../services/stickerPack.js";
 import { enqueuePack } from "../../services/packQueue.js";
 import { searchPinterest } from "../../services/pinterestScraper.js";
-import { searchPinterest as searchPinterestApi, downloadPinterestImage, processStickerPack, processPinterestStickerPack, isMelissaApiConfigured } from "../../services/melissaApi.js";
+import { downloadPinterestImage, processStickerPack, isMelissaApiConfigured } from "../../services/melissaApi.js";
 import webp from "node-webpmux";
 import { runFFmpegSticker } from "../../services/ffmpeg.js";
 import { tryTurboJpegSticker } from "../../services/turbojpeg.js";
@@ -37,54 +37,25 @@ const shuffle = input => {
 const isAnimated = url => /\.gif(?:[?#]|$)/i.test(String(url || ""));
 
 async function findImages(query) {
+    const pins = await searchPinterest(query, MAX_CANDIDATES);
     const all = [];
     const seen = new Set();
 
-    const add = list => {
-        for (const x of list || []) {
-            if (all.length >= MAX_CANDIDATES) break;
-            if (!x?.url || seen.has(x.url)) continue;
-            seen.add(x.url);
-            all.push({ ...x, animated: x.animated || isAnimated(x.url) });
-        }
-    };
-
-    // Melissa API primeiro para Pinterest; o scraper original permanece intacto
-    // como fallback e como fonte complementar quando forem necessárias mais imagens.
-    if (isMelissaApiConfigured() && all.length < MAX_CANDIDATES) {
-        try {
-            const apiResult = await searchPinterestApi(query, { min: 1, max: 60 });
-            const apiPins = (apiResult.results || []).map(pin => ({
-                ...pin,
-                url: pin.src || pin.url,
-                pinUrl: pin.pinUrl || null,
-                source: "melissa-api",
-                animated: /\.gif(?:[?#]|$)/i.test(String(pin.src || pin.url || ""))
-            }));
-            add(apiPins);
-            console.log(`[Melissa API/Pinterest] ${apiPins.length} resultados, ${apiResult.duplicates_removed || 0} duplicatas removidas pela API.`);
-        } catch (error) {
-            console.warn("[Melissa API/Pinterest] Falhou; usando scraper local:", error.message);
-        }
-    }
-
-    if (all.length < Math.min(MAX_CANDIDATES, TOTAL * 2)) {
-        try {
-            const pins = await searchPinterest(query, Math.min(MAX_CANDIDATES, Math.max(TOTAL * 2, 80)));
-            add(pins.map(pin => ({ ...pin, source: "pinterest" })));
-        } catch (error) {
-            console.warn("[Pinterest local] Pesquisa complementar falhou:", error.message);
-        }
+    for (const pin of pins || []) {
+        if (all.length >= MAX_CANDIDATES) break;
+        if (!pin?.url || seen.has(pin.url)) continue;
+        seen.add(pin.url);
+        all.push({ ...pin, animated: Boolean(pin.animated) || isAnimated(pin.url) });
     }
 
     const selected = [
-        ...shuffle(all.filter(x => x.animated)).slice(0, 30),
-        ...shuffle(all.filter(x => !x.animated)).slice(0, 30)
+        ...shuffle(all.filter(item => item.animated)).slice(0, 30),
+        ...shuffle(all.filter(item => !item.animated)).slice(0, 30)
     ];
 
-    for (const x of shuffle(all)) {
+    for (const item of shuffle(all)) {
         if (selected.length >= TOTAL) break;
-        if (!selected.some(y => y.url === x.url)) selected.push(x);
+        if (!selected.some(existing => existing.url === item.url)) selected.push(item);
     }
 
     return shuffle(selected).slice(0, TOTAL);
@@ -392,23 +363,6 @@ async function makeStickers(items, dir, packname, author) {
 }
 
 
-async function makeStickersFromCloud(query, packname, author) {
-    const results = await processPinterestStickerPack(query, packname, author);
-    const stickers = [];
-
-    // A API já baixa, converte, redimensiona e grava os metadados.
-    // O bot só decodifica os WebP finais para entregar ao WhatsApp.
-    for (const result of results) {
-        if (!result?.ok || typeof result.data !== "string") continue;
-        const sticker = Buffer.from(result.data, "base64");
-        if (!sticker.length || sticker.length > MAX_STICKER) continue;
-        stickers.push(sticker);
-    }
-
-    console.log(`☁️ [Melissa API] "${query}": ${stickers.length}/60 figurinhas prontas na nuvem.`);
-    return stickers;
-}
-
 export default {
     name: "pack",
     aliases: ["stickerpack", "figpack"],
@@ -511,31 +465,19 @@ export default {
                  console.log(`📦 [pack ${id}] Iniciando "${query}" solicitado por ${requester}`);
 
 
-                if (isMelissaApiConfigured()) {
-                    try {
-                        // Caminho principal: a nuvem pesquisa, baixa e converte o pack inteiro.
-                        stickers = await makeStickersFromCloud(query, query, author);
-                    } catch (cloudError) {
-                        console.warn(`☁️ [pack ${id}] Falha no processamento autônomo da nuvem; usando fallback local:`, cloudError.message);
+                candidates = await findImages(query);
+                if (!candidates.length) {
+                    if (msg.packBatch) msg.packBatch.failed = true;
+                    else {
+                        await updateSingleStatus(`❌ Não encontrei imagens suficientes para *${query}*.`);
+                        await sock.sendMessage(from, { react: { text: "❌", key: msg.key } });
                     }
+                    return;
                 }
 
-                // Fallback local preservado para quando a API estiver indisponível
-                // ou não conseguir entregar figurinhas suficientes.
-                if (stickers.length < 5) {
-                    candidates = await findImages(query);
-                    if (!candidates.length) {
-                        if (msg.packBatch) msg.packBatch.failed = true;
-                        else {
-                            await updateSingleStatus(`❌ Não encontrei imagens suficientes para *${query}*.`);
-                            await sock.sendMessage(from, { react: { text: "❌", key: msg.key } });
-                        }
-                        return;
-                    }
-                    stickers = await makeStickers(candidates, dir, query, author);
-                    candidates.length = 0;
-                    candidates = [];
-                }
+                stickers = await makeStickers(candidates, dir, query, author);
+                candidates.length = 0;
+                candidates = [];
 
                 if (stickers.length < 5) {
                     if (msg.packBatch) msg.packBatch.failed = true;
