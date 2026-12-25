@@ -1,95 +1,74 @@
-/**
- * Scraper Pinterest que funciona em 2026
- * Lê __PWS_INITIAL_PROPS__ em vez de regex em /pin/
- */
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 
-async function fetchPinterestHtml(url) {
-    const res = await fetch(url, {
-        headers: {
-            "User-Agent":
-                "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-        },
-        signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.text();
+const execFileAsync = promisify(execFile);
+const RUBY_SCRIPT = fileURLToPath(new URL("../../scripts/pinterest-search.rb", import.meta.url));
+const MAX_RESULTS = 120;
+const ALLOWED_IMAGE_HOST = /(?:^|\\.)pinimg\\.com$/i;
+const PIN_URL = /^https:\\/\\/(?:www\\.)?pinterest\\.com\\/pin\\/\\d+\\/?$/i;
+
+export function isPinterestImageUrl(value) {
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && ALLOWED_IMAGE_HOST.test(url.hostname);
+    } catch {
+        return false;
+    }
 }
 
-function extractPinsFromInitialProps(html) {
-    const match = html.match(
-        /id="__PWS_INITIAL_PROPS__"[^>]*>(\{[\s\S]*?\})<\/script>/
-    );
-    if (!match) return [];
+export async function searchPinterest(query, max = 60, {
+    execFileImpl = execFileAsync
+} = {}) {
+    const normalizedQuery = String(query || "").trim();
+    if (!normalizedQuery) throw new TypeError("A pesquisa do Pinterest está vazia.");
 
-    let data;
-    try {
-        data = JSON.parse(match[1]);
-    } catch {
-        return [];
+    const limit = Number(max);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_RESULTS) {
+        throw new RangeError("A quantidade de resultados Pinterest precisa estar entre 1 e 120.");
     }
 
-    const pinsMap = data?.initialReduxState?.pins || {};
+    const command = process.env.CHIRU_RUBY_BIN?.trim() || "ruby";
+    const { stdout } = await execFileImpl(command, [
+        RUBY_SCRIPT,
+        normalizedQuery,
+        String(limit)
+    ], {
+        timeout: 45_000,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+        encoding: "utf8"
+    });
+
+    let pins;
+    try {
+        pins = JSON.parse(stdout);
+    } catch (error) {
+        throw new Error("O provider Ruby do Pinterest retornou JSON inválido.", { cause: error });
+    }
+    if (!Array.isArray(pins)) {
+        throw new TypeError("O provider Ruby do Pinterest retornou uma lista inválida.");
+    }
+
+    const seen = new Set();
     const results = [];
+    for (const pin of pins) {
+        const url = typeof pin?.url === "string" ? pin.url : "";
+        if (!isPinterestImageUrl(url) || seen.has(url)) continue;
+        seen.add(url);
 
-    for (const pin of Object.values(pinsMap)) {
-        if (!pin || typeof pin !== "object") continue;
-
-        const images = pin.images || {};
-        // prioriza a maior resolução disponível
-        const best =
-            images.orig ||
-            images.originals ||
-            images["736x"] ||
-            images["564x"] ||
-            images["474x"] ||
-            images["236x"];
-
-        const url = best?.url;
-        if (!url) continue;
-
+        const rawPinUrl = typeof pin.pinUrl === "string" ? pin.pinUrl : "";
+        const pinUrl = PIN_URL.test(rawPinUrl) ? rawPinUrl : "";
         results.push({
-            id: pin.id,
-            url, // imagem
-            pinUrl: pin.id
-                ? `https://www.pinterest.com/pin/${pin.id}/`
-                : null,
-            title: pin.grid_title || pin.title || "",
-            description: pin.description || "",
-            animated: /\.gif(?:[?#]|$)/i.test(url),
+            id: pin.id == null ? "" : String(pin.id),
+            url,
+            pinUrl: pinUrl || null,
+            title: String(pin.title || ""),
+            description: String(pin.description || ""),
+            animated: Boolean(pin.animated) || /\\.gif(?:[?#]|$)/i.test(url)
         });
+        if (results.length >= limit) break;
     }
 
     return results;
-}
-
-export async function searchPinterest(query, max = 60) {
-    const encoded = encodeURIComponent(query);
-    const urls = [
-        `https://www.pinterest.com/search/pins/?q=${encoded}`,
-        `https://pinterest.com/search/pins/?q=${encoded}`,
-    ];
-
-    for (const url of urls) {
-        try {
-            const html = await fetchPinterestHtml(url);
-            const pins = extractPinsFromInitialProps(html);
-            if (pins.length) {
-                // remove duplicatas por URL de imagem
-                const seen = new Set();
-                const unique = [];
-                for (const p of pins) {
-                    if (seen.has(p.url)) continue;
-                    seen.add(p.url);
-                    unique.push(p);
-                    if (unique.length >= max) break;
-                }
-                return unique;
-            }
-        } catch (err) {
-            console.log(`Falha em ${url}:`, err.message);
-        }
-    }
-    return [];
 }
