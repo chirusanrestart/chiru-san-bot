@@ -12,6 +12,7 @@ import { downloadPinterestImage, processStickerPack, isMelissaApiConfigured } fr
 import webp from "node-webpmux";
 import { runFFmpegSticker } from "../../services/ffmpeg.js";
 import { tryTurboJpegSticker } from "../../services/turbojpeg.js";
+import { runMediaEngine } from "../../services/mediaEngine.js";
 import { rememberMegapack } from "../../services/megapackHistory.js";
 
 const run = promisify(execFile);
@@ -227,6 +228,21 @@ async function download(url, file, pinUrl) {
 
 async function convert(input, output, animated) {
     // JPEG estático: TurboJPEG + cwebp; FFmpeg atende os demais formatos e animações.
+    // Go Media Engine é o primeiro encoder local para imagens e GIFs.
+    // Se o binário não existir ou rejeitar a mídia, os fallbacks atuais continuam.
+    try {
+        await runMediaEngine(
+            animated ? "gif-sticker-webp" : "sticker-webp",
+            animated ? [input, output, "76"] : [input, output, "80"]
+        );
+        if ((await fs.stat(output)).size <= MAX_STICKER) return;
+        await fs.unlink(output).catch(() => {});
+        console.warn("[Media Engine] WebP excedeu 1 MB; usando fallback local.");
+    } catch (error) {
+        await fs.unlink(output).catch(() => {});
+        console.warn("[Media Engine] Encoder Go indisponível para esta mídia; usando fallback:", error.message);
+    }
+
     if (!animated) {
         // JPEG estático: TurboJPEG + cwebp continua como segunda alternativa.
         for (const quality of [80, 55]) {
