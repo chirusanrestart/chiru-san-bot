@@ -181,6 +181,11 @@ test("Gacha leaderboard keeps ranking order, stable ties, and bounded limits", a
             coins: 30, shards: 4, wins: 1000000, losses: 1, pulls: 7,
             characters: { froggit: { level: 4 }, whimsun: { level: 5 } }
         };
+        for (let index = 0; index < 30; index++) {
+            state.users[`leader-fill-${index}@s.whatsapp.net`] = {
+                wins: 0, pulls: 0, characters: {}
+            };
+        }
     });
 
     const topThree = await service.getGachaLeaderboard(3);
