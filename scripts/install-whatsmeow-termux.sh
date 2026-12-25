@@ -483,6 +483,21 @@ fi
 command -v ruby >/dev/null 2>&1 || fail "Ruby não ficou disponível após a instalação."
 command -v gem >/dev/null 2>&1 || fail "RubyGems não ficou disponível após a instalação."
 
+ruby -e '
+  required = Gem::Version.new("3.0.0")
+  current = Gem::Version.new(RUBY_VERSION)
+  abort "pinterest-dl exige Ruby 3.0 ou superior; encontrado #{RUBY_VERSION}" if current < required
+' || fail "A versão do Ruby não atende ao requisito do pinterest-dl."
+
+if ! ruby -e 'gem "pinterest-dl", "= 2.5.0"; require "pinterest-dl"; exit(PinterestDL::VERSION == "2.5.0" ? 0 : 1)' >/dev/null 2>&1; then
+  printf 'Instalando pinterest-dl 2.5.0 (Ruby puro, sem dependências de runtime)...\\n'
+  gem install --user-install --no-document --version 2.5.0 pinterest-dl ||
+    fail "Não foi possível instalar pinterest-dl 2.5.0."
+fi
+
+ruby -e 'gem "pinterest-dl", "= 2.5.0"; require "pinterest-dl"; abort "pinterest-dl 2.5.0 não ficou disponível" unless PinterestDL::VERSION == "2.5.0"' ||
+  fail "Não foi possível validar pinterest-dl 2.5.0."
+
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"
 
