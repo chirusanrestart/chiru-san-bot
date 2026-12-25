@@ -28,16 +28,22 @@ jobs:
             goos: linux
             goarch: amd64
             goarm: ""
+            cgo_enabled: "0"
+            ndk_target: ""
             output: go-avkit-linux-amd64
           - name: Android ARMv7
             goos: android
             goarch: arm
             goarm: "7"
+            cgo_enabled: "1"
+            ndk_target: armv7a-linux-androideabi24
             output: go-avkit-android-armv7
           - name: Android ARM64
             goos: android
             goarch: arm64
             goarm: ""
+            cgo_enabled: "0"
+            ndk_target: ""
             output: go-avkit-android-arm64
 
     steps:
@@ -55,14 +61,30 @@ jobs:
         working-directory: experiments/go-avkit
         run: go mod tidy
 
+      - name: Set up Android SDK for ARMv7 external linking
+        if: matrix.ndk_target != ''
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK for ARMv7 external linking
+        if: matrix.ndk_target != ''
+        run: sdkmanager --install "ndk;27.2.12479018"
+
       - name: Build pure-Go probe
         working-directory: experiments/go-avkit
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-          CGO_ENABLED: "0"
+          CGO_ENABLED: \${{ matrix.cgo_enabled }}
         run: |
+          if [ -n "\${{ matrix.ndk_target }}" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang++"
+          fi
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/${{ matrix.output }}" .
 
