@@ -7,7 +7,7 @@ import {
 } from "./gachaService.js";
 import { getSansItem } from "./sansShop.js";
 import { GACHA_CHARACTERS } from "./gachaCatalog.js";
-import { mutateGachaState, readGachaState } from "./gachaStore.js";
+import { mutateGachaState, peekGachaUser, readGachaState } from "./gachaStore.js";
 import { createGachaSessionId, findGachaSession, listGachaSessions } from "./gachaSessionManager.js";
 
 export const GACHA_CHALLENGE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -121,7 +121,7 @@ export async function respondGachaChallenge(groupJid, targetJid, accept, now = D
             return { ok: true, rejected: true };
         }
 
-        const challengerProfile = state.users[battle.challenger];
+        const challengerProfile = peekGachaUser(state, battle.challenger);
         const targetProfile = ensureGachaProfile(state, target);
         const challengerCharacter = getCharacter(challengerProfile, battle.challengerCharacterId);
         const targetCharacter = targetProfile?.equippedId ? getCharacter(targetProfile, targetProfile.equippedId) : null;
@@ -168,8 +168,8 @@ export async function performGachaBattleAction(groupJid, actorJid, action, now =
         if (battle.turn !== actor) return { ok: false, reason: "not_your_turn" };
 
         const opponent = getOtherPlayer(battle, actor);
-        const actorProfile = state.users[actor];
-        const opponentProfile = state.users[opponent];
+        const actorProfile = action === "usar" ? state.users[actor] : peekGachaUser(state, actor);
+        const opponentProfile = peekGachaUser(state, opponent);
         const actorCharacterId = battle.challenger === actor ? battle.challengerCharacterId : battle.targetCharacterId;
         const opponentCharacterId = battle.challenger === opponent ? battle.challengerCharacterId : battle.targetCharacterId;
         const actorCharacter = getCharacter(actorProfile, actorCharacterId);
