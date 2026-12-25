@@ -35,7 +35,7 @@ test("sends at most five verified Pinterest images", async () => {
         fetchImpl: async url => ({
             ok: true, status: 200, url,
             headers: { get: name => name === "content-type" ? "image/jpeg" : name === "content-length" ? "4" : null },
-            async arrayBuffer() { return Uint8Array.from([255, 216, 255, 217]).buffer; }
+            body: new ReadableStream({ start(controller) { controller.enqueue(Uint8Array.from([255, 216, 255, 217])); controller.close(); } })
         })
     });
     assert.equal(requestedMax, 5);
