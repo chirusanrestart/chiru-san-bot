@@ -1,6 +1,8 @@
 import { searchPinterest } from "../../services/pinterestScraper.js";
+import { pinterestSendQueue } from "../../services/pinterestSendQueue.js";
 
-const MAX_RESULTS = 5;
+const DEFAULT_RESULTS = 20;
+const MAX_RESULTS = 100;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_IMAGE_HOST = /(?:^|\.)pinimg\.com$/i;
 
@@ -66,26 +68,42 @@ async function downloadPinterestImage(url, fetchImpl) {
 
 export async function executePinterest(sock, msg, args = [], {
     search = searchPinterest,
-    fetchImpl = fetch
+    fetchImpl = fetch,
+    sendQueue = pinterestSendQueue
 } = {}) {
     const jid = msg.key?.remoteJid;
-    const query = args.join(" ").trim();
-
     if (!jid) return;
+
+    const normalizedArgs = Array.isArray(args) ? args.map(value => String(value)) : [];
+    let requestedCount = DEFAULT_RESULTS;
+    const lastArgument = normalizedArgs.at(-1) || "";
+
+    if (/^-?\d+$/.test(lastArgument)) {
+        requestedCount = Number(lastArgument);
+        normalizedArgs.pop();
+        if (!Number.isSafeInteger(requestedCount) || requestedCount < 1 || requestedCount > MAX_RESULTS) {
+            await sock.sendMessage(jid, {
+                text: "⚠️ A quantidade precisa estar entre 1 e 100 imagens. Exemplo: .pin najimi osana 60"
+            }, { quoted: msg });
+            return;
+        }
+    }
+
+    const query = normalizedArgs.join(" ").trim();
     if (!query) {
         await sock.sendMessage(jid, {
-            text: "📌 Envie o que deseja pesquisar no Pinterest.\nExemplo: .pinterest anime wallpaper"
+            text: "📌 Envie o que deseja pesquisar no Pinterest.\nExemplo: .pin najimi osana 60\nA quantidade é opcional e pode variar de 1 a 100."
         }, { quoted: msg });
         return;
     }
 
     await sock.sendMessage(jid, {
-        text: `🔎 Pesquisando *${query.slice(0, 120)}* no Pinterest...`
+        text: "🔎 Pesquisando *" + query.slice(0, 120) + "* no Pinterest (até " + requestedCount + " imagens)..."
     }, { quoted: msg });
 
     let pins;
     try {
-        pins = await search(query, MAX_RESULTS);
+        pins = await search(query, requestedCount);
     } catch (error) {
         console.error("[PINTEREST] Falha na pesquisa:", error);
         await sock.sendMessage(jid, {
@@ -96,7 +114,7 @@ export async function executePinterest(sock, msg, args = [], {
 
     const results = (Array.isArray(pins) ? pins : [])
         .filter(pin => typeof pin?.url === "string" && isAllowedImageUrl(pin.url))
-        .slice(0, MAX_RESULTS);
+        .slice(0, requestedCount);
 
     if (!results.length) {
         await sock.sendMessage(jid, {
@@ -108,19 +126,24 @@ export async function executePinterest(sock, msg, args = [], {
     let sent = 0;
     for (const [index, pin] of results.entries()) {
         try {
-            const { bytes, contentType } = await downloadPinterestImage(pin.url, fetchImpl);
-            const title = String(pin.title || `Resultado ${index + 1}`)
-                .replace(/[\r\n\t]+/g, " ")
-                .slice(0, 120);
-            const pinUrl = typeof pin.pinUrl === "string" && /^https:\/\/(?:www\.)?pinterest\.com\/pin\/\d+\/?$/i.test(pin.pinUrl)
-                ? pin.pinUrl
-                : "";
+            await sendQueue.enqueue(async ({ send }) => {
+                const { bytes, contentType } = await downloadPinterestImage(pin.url, fetchImpl);
+                const title = String(pin.title || ("Resultado " + (index + 1)))
+                    .replace(/[\r\n\t]+/g, " ")
+                    .slice(0, 120);
+                const pinUrl = typeof pin.pinUrl === "string" &&
+                    /^https:\/\/(?:www\.)?pinterest\.com\/pin\/\d+\/?$/i.test(pin.pinUrl)
+                    ? pin.pinUrl
+                    : "";
 
-            await sock.sendMessage(jid, {
-                image: bytes,
-                mimetype: contentType,
-                caption: `📌 ${title}${pinUrl ? `\n🔗 ${pinUrl}` : ""}\n📍 Pinterest • ${index + 1}/${results.length}`
-            }, { quoted: msg });
+                await send(() => sock.sendMessage(jid, {
+                    image: bytes,
+                    mimetype: contentType,
+                    caption: "📌 " + title +
+                        (pinUrl ? "\n🔗 " + pinUrl : "") +
+                        "\n📍 Pinterest • " + (index + 1) + "/" + results.length
+                }, { quoted: msg }));
+            });
             sent++;
         } catch (error) {
             console.warn("[PINTEREST] Não foi possível enviar um resultado:", error.message);
@@ -135,7 +158,7 @@ export async function executePinterest(sock, msg, args = [], {
     }
 
     await sock.sendMessage(jid, {
-        text: `✅ Pesquisa concluída: ${sent} de ${results.length} imagens enviadas.`
+        text: "✅ Pesquisa concluída: " + sent + " de " + results.length + " imagens enviadas."
     }, { quoted: msg });
 }
 
