@@ -61,6 +61,7 @@ test("persiste o aprendizado e recupera a concorrência após recriar o engine",
     }
 
     assert.equal(first.getConcurrency("auto-sticker"), 3);
+    assert.equal(first.getProfile("auto-sticker").recommendedIntervalMs, 500);
     assert.equal(store.records.size, 1);
 
     const restarted = createEngine(store);
@@ -191,6 +192,7 @@ test("learns a shorter send interval after four stable observations and persists
 
 test("increases the send interval after a failed send", () => {
     const engine = createEngine(createStore());
+    engine.getInterval("pinterest-send");
 
     engine.observe("pinterest-send", {
         success: false,
