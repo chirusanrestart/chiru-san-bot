@@ -4,7 +4,7 @@ import { stat, unlink } from "node:fs/promises";
 import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
-const MAX_DURATION = 10;
+const MAX_DURATION = 15.1;
 const PROFILES = [
     { size: 512, fps: 15, quality: 73 },
     { size: 256, fps: 15, quality: 67 },
