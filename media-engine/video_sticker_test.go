@@ -394,3 +394,35 @@ func TestConvertVideoToAnimatedWebPRealContainers(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoFrameToNRGBAAcceptsPadded420Strides(t *testing.T) {
+	frame := &decode.Frame{
+		Y: []byte{
+			16, 32, 48, 0,
+			64, 80, 96, 0,
+			112, 128, 144,
+		},
+		Cb: []byte{96, 160, 0, 112, 176},
+		Cr: []byte{160, 96, 0, 176, 112},
+		YStride: 4, CStride: 3,
+		Width: 3, Height: 3,
+		Chroma: decode.Chroma420, BitDepth: 8, BitDepthC: 8,
+	}
+	got, err := videoFrameToNRGBA(frame)
+	if err != nil {
+		t.Fatalf("padded video planes should be accepted: %v", err)
+	}
+	source := &image.YCbCr{
+		Y: frame.Y, Cb: frame.Cb, Cr: frame.Cr,
+		YStride: frame.YStride, CStride: frame.CStride,
+		SubsampleRatio: image.YCbCrSubsampleRatio420,
+		Rect: image.Rect(0, 0, frame.Width, frame.Height),
+	}
+	want, err := contiguousNRGBA(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("padded video frame did not preserve its expected RGBA pixels")
+	}
+}
