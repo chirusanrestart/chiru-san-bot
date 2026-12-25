@@ -162,7 +162,7 @@ func TestVideoFrameSamplerEnforcesDurationAndFrameLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	selectedCount := 0
-	for pts := int64(0); pts <= maxVideoStickerFrames+2; pts++ {
+	for pts := int64(0); pts <= int64(maxVideoStickerFrames+2); pts++ {
 		selected, stop, err := sampler.selectFrame(pts)
 		if err != nil {
 			t.Fatal(err)
