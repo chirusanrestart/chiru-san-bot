@@ -46,6 +46,7 @@ impl AppState {
         let client = Client::builder()
             .emulation(Emulation::Chrome147)
             .redirect(Policy::limited(10))
+            .no_proxy()
             .connect_timeout(Duration::from_secs(30))
             .read_timeout(Duration::from_secs(30))
             .cookie_store(true)
