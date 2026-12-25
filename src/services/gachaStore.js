@@ -13,6 +13,7 @@ const BATTLE_NAMESPACE = "classic:battle";
 let statePromise = null;
 let state = null;
 let mutationQueue = Promise.resolve();
+const readOnlyUsersByView = new WeakMap();
 
 function createEmptyState() {
     return { version: 1, updatedAt: null, users: {}, battles: {} };
@@ -108,6 +109,7 @@ function createTrackedStateView(source, dirtyUsers, dirtyBattles) {
             return Reflect.get(target, property, receiver);
         }
     });
+    readOnlyUsersByView.set(view, source.users);
     return { draft, view };
 }
 
@@ -209,4 +211,14 @@ export async function flushGachaState() {
     await mutationQueue;
     checkpointGachaDatabase();
     return true;
+}
+
+
+/**
+ * Returns a committed user record without marking it dirty.
+ * Callers must treat the returned record as read-only; mutations must go
+ * through state.users so copy-on-write and SQLite persistence stay intact.
+ */
+export function peekGachaUser(stateView, userJid) {
+    return readOnlyUsersByView.get(stateView)?.[userJid];
 }
