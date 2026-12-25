@@ -86,6 +86,33 @@ func run(args []string) error {
 		fmt.Println(report)
 		return nil
 
+	case "video-sticker-webp":
+		if len(args) < 3 || len(args) > 5 {
+			return errors.New("video-sticker-webp expects INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES]\n" + usage())
+		}
+		quality := defaultVideoQuality
+		if len(args) >= 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil || parsedQuality < 1 || parsedQuality > 100 {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		maxOutputBytes := maxAnimatedStickerOutput
+		if len(args) == 5 {
+			parsedLimit, err := strconv.Atoi(args[4])
+			if err != nil || parsedLimit < 1 || parsedLimit > maxAnimatedStickerOutput {
+				return fmt.Errorf("invalid output byte limit %q: must be an integer from 1 to %d", args[4], maxAnimatedStickerOutput)
+			}
+			maxOutputBytes = parsedLimit
+		}
+		report, err := convertVideoToAnimatedWebP(args[1], args[2], quality, maxOutputBytes)
+		if err != nil {
+			return err
+		}
+		fmt.Println(report)
+		return nil
+
 	case "gif-sticker-webp":
 		if len(args) < 3 || len(args) > 4 {
 			return errors.New("gif-sticker-webp expects INPUT.gif OUTPUT.webp [QUALITY]\n" + usage())
