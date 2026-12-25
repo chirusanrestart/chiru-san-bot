@@ -44,11 +44,8 @@ export function createPinterestSendQueue({
         }
 
         return engine.measure(TASK_TYPE, async () => {
-            try {
-                return await operation();
-            } finally {
-                lastSendAt = Number(now());
-            }
+            lastSendAt = Number(now());
+            return operation();
         });
     }
 
