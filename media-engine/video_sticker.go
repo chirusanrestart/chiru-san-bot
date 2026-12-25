@@ -114,12 +114,12 @@ func videoFrameToNRGBA(frame *decode.Frame) (*image.NRGBA, error) {
 	}
 
 	chromaWidth, chromaHeight := frame.ChromaSize()
-	if frame.YStride < frame.Width || frame.CStride < chromaWidth {
-		return nil, errors.New("decoded video frame has an invalid plane stride")
+	if frame.YStride != frame.Width || frame.CStride != chromaWidth {
+		return nil, errors.New("decoded video frame planes must be tightly packed")
 	}
-	if len(frame.Y) < frame.YStride*(frame.Height-1)+frame.Width ||
-		len(frame.Cb) < frame.CStride*(chromaHeight-1)+chromaWidth ||
-		len(frame.Cr) < frame.CStride*(chromaHeight-1)+chromaWidth {
+	if len(frame.Y) < frame.Width*frame.Height ||
+		len(frame.Cb) < chromaWidth*chromaHeight ||
+		len(frame.Cr) < chromaWidth*chromaHeight {
 		return nil, errors.New("decoded video frame has a truncated YUV plane")
 	}
 
