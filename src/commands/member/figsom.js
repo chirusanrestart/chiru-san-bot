@@ -42,10 +42,10 @@ export default {
             "figsom-sticker",
             "video",
             {
-                duration: 5,
+                duration: 15.1,
                 animated: true,
                 mimetype: "image/webp",
-                pipeline: "figsom-v2"
+                pipeline: "figsom-v3"
             }
         );
         const cacheAudioReferenceKey = createMessageMediaReferenceKey(
@@ -107,7 +107,7 @@ export default {
             await extractStickerAudio(
                 input,
                 audioOutput,
-                5
+                15.1
             );
 
             const audioBytes = (await fs.stat(audioOutput)).size;
