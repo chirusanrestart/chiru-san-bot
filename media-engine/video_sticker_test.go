@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"image"
+	"image/color"
 	"reflect"
 	"testing"
 	"time"
 
+	deepwebp "github.com/deepteams/webp"
+	"github.com/deepteams/webp/animation"
 	"github.com/go-avkit/decode"
 )
 
@@ -121,5 +125,123 @@ func TestVideoFrameIntervalTicksTargetsAtMost15FPS(t *testing.T) {
 	}
 	if _, err := videoFrameIntervalTicks(0); err == nil {
 		t.Fatal("expected a zero timescale to be rejected")
+	}
+}
+
+func TestVideoFrameSamplerSelectsNoMoreThan15FPS(t *testing.T) {
+	sampler, err := newVideoFrameSampler(30, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct {
+		pts      int64
+		selected bool
+	}{
+		{pts: 0, selected: true},
+		{pts: 1, selected: false},
+		{pts: 2, selected: true},
+		{pts: 3, selected: false},
+		{pts: 4, selected: true},
+	} {
+		selected, stop, err := sampler.selectFrame(sample.pts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stop {
+			t.Fatalf("sampler stopped unexpectedly at PTS %d", sample.pts)
+		}
+		if selected != sample.selected {
+			t.Fatalf("PTS %d selected=%v, want %v", sample.pts, selected, sample.selected)
+		}
+	}
+}
+
+func TestVideoFrameSamplerEnforcesDurationAndFrameLimits(t *testing.T) {
+	sampler, err := newVideoFrameSampler(15, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selectedCount := 0
+	for pts := int64(0); pts <= maxVideoStickerFrames+2; pts++ {
+		selected, stop, err := sampler.selectFrame(pts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stop {
+			break
+		}
+		if selected {
+			selectedCount++
+		}
+	}
+	if selectedCount != maxVideoStickerFrames {
+		t.Fatalf("selected %d frames, want the hard limit %d", selectedCount, maxVideoStickerFrames)
+	}
+	if selectedCount > maxVideoStickerFrames {
+		t.Fatalf("selected more than %d frames", maxVideoStickerFrames)
+	}
+}
+
+func TestVideoFrameSamplerRejectsNonMonotonicPTSAndSkipsDuplicates(t *testing.T) {
+	sampler, err := newVideoFrameSampler(30, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected, _, err := sampler.selectFrame(0); err != nil || !selected {
+		t.Fatalf("first frame selected=%v err=%v", selected, err)
+	}
+	if selected, _, err := sampler.selectFrame(0); err != nil || selected {
+		t.Fatalf("duplicate PTS selected=%v err=%v, want skipped", selected, err)
+	}
+	if _, _, err := sampler.selectFrame(2); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sampler.selectFrame(1); err == nil {
+		t.Fatal("expected non-monotonic PTS to be rejected")
+	}
+}
+
+func TestFlushVideoFrameBatchBuildsAnimatedWebP(t *testing.T) {
+	t.Setenv("CHIRU_MEDIA_VULKAN_BIN", t.TempDir()+"/missing-vulkan-helper")
+	var output bytes.Buffer
+	encoder := animation.NewEncoder(&output, stickerSize, stickerSize, &animation.EncodeOptions{
+		Quality: 76, LoopCount: 0,
+	})
+	if encoder == nil {
+		t.Fatal("expected animated WebP encoder")
+	}
+
+	first := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	second := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	first.SetNRGBA(1, 1, color.NRGBA{R: 255, A: 255})
+	second.SetNRGBA(6, 6, color.NRGBA{B: 255, A: 255})
+	batch := []videoAnimationFrame{
+		{pixels: first, duration: 100 * time.Millisecond},
+		{pixels: second, duration: 120 * time.Millisecond},
+	}
+	stats := videoEncodeStats{}
+	if err := flushVideoFrameBatch(encoder, batch, &stats); err != nil {
+		_ = encoder.Close()
+		t.Fatalf("flushVideoFrameBatch returned error: %v", err)
+	}
+	if err := encoder.Close(); err != nil {
+		t.Fatalf("finalize animated WebP: %v", err)
+	}
+	if stats.frames != 2 || stats.cpuFrames != 2 || stats.gpuFrames != 0 {
+		t.Fatalf("unexpected backend/frame stats: %+v", stats)
+	}
+
+	features, err := deepwebp.GetFeatures(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatalf("inspect output WebP: %v", err)
+	}
+	if !features.HasAnimation {
+		t.Fatal("expected animated WebP output")
+	}
+	if features.FrameCount != 2 {
+		t.Fatalf("got %d frames, want 2", features.FrameCount)
+	}
+	if features.Width != stickerSize || features.Height != stickerSize {
+		t.Fatalf("got %dx%d output, want %dx%d", features.Width, features.Height, stickerSize, stickerSize)
 	}
 }
