@@ -20,9 +20,9 @@ begin
 
     id = pin[:id] || pin["id"]
     raw_pin_url = pin[:pin_url] || pin["pin_url"]
-    pin_url = if raw_pin_url.to_s.match?(%r{\\Ahttps://(?:www\\.)?pinterest\\.com/pin/\\d+/?\\z}i)
+    pin_url = if raw_pin_url.to_s.match?(%r{\Ahttps://(?:www\.)?pinterest\.com/pin/\d+/?\z}i)
                 raw_pin_url
-              elsif id.to_s.match?(/\\A\\d+\\z/)
+              elsif id.to_s.match?(/\A\d+\z/)
                 "https://www.pinterest.com/pin/#{id}/"
               end
 
@@ -32,7 +32,7 @@ begin
       pinUrl: pin_url,
       title: pin[:title] || pin["title"] || "",
       description: pin[:description] || pin["description"] || "",
-      animated: image_url.match?(/\\.gif(?:[?#]|$)/i)
+      animated: image_url.match?(/\.gif(?:[?#]|$)/i)
     }
   end
 
