@@ -30,13 +30,17 @@ class FakeConnection:
 
 
 class TestChiruWreqRequestHandler(unittest.TestCase):
-    def setUp(self):
-        self.handler = ADAPTER.ChiruWreqRH(
+    def make_handler(self, **options):
+        return ADAPTER.ChiruWreqRH(
             logger=FakeLogger(),
             headers={},
             timeout=10,
             proxies={},
+            **options,
         )
+
+    def setUp(self):
+        self.handler = self.make_handler()
 
     def test_handler_is_registered_before_ytdlp_builds_director(self):
         self.assertIs(_REQUEST_HANDLERS["ChiruWreq"], ADAPTER.ChiruWreqRH)
@@ -69,6 +73,27 @@ class TestChiruWreqRequestHandler(unittest.TestCase):
         )
         with self.assertRaises(UnsupportedRequest):
             self.handler.validate(request)
+
+    def test_rejects_disabled_tls_verification(self):
+        handler = self.make_handler(verify=False)
+        with self.assertRaises(UnsupportedRequest):
+            handler.validate(Request("https://example.com/resource"))
+
+    def test_rejects_client_certificate_and_source_address_options(self):
+        handler = self.make_handler(
+            client_cert={"client_certificate": "/tmp/client.pem"},
+        )
+        with self.assertRaises(UnsupportedRequest):
+            handler.validate(Request("https://example.com/resource"))
+
+        handler = self.make_handler(source_address="127.0.0.1")
+        with self.assertRaises(UnsupportedRequest):
+            handler.validate(Request("https://example.com/resource"))
+
+    def test_rejects_legacy_ssl_configuration(self):
+        handler = self.make_handler(legacy_ssl_support=True)
+        with self.assertRaises(UnsupportedRequest):
+            handler.validate(Request("https://example.com/resource"))
 
     def test_response_body_reads_incrementally_and_closes_connection(self):
         raw = io.BytesIO(b"abcdef")
