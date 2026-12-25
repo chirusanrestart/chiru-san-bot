@@ -33,10 +33,13 @@ test("serializes jobs from concurrent Pinterest requests in FIFO order", async (
     });
     const events = [];
     let releaseFirst;
+    let markFirstStarted;
     const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+    const firstStarted = new Promise(resolve => { markFirstStarted = resolve; });
 
     const first = queue.enqueue(async () => {
         events.push("first-start");
+        markFirstStarted();
         await firstGate;
         events.push("first-end");
     });
@@ -45,8 +48,7 @@ test("serializes jobs from concurrent Pinterest requests in FIFO order", async (
         events.push("second-end");
     });
 
-    await Promise.resolve();
-    await Promise.resolve();
+    await firstStarted;
     assert.deepEqual(events, ["first-start"]);
 
     releaseFirst();
