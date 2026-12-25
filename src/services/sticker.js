@@ -7,7 +7,10 @@ import { runFFmpegSticker } from "./ffmpeg.js";
 import { tryMediaEngine } from "./mediaEngine.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
 import webp from "node-webpmux";
-import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
+import {
+    MAX_ANIMATED_STICKER_BYTES,
+    MAX_ANIMATED_STICKER_ENCODED_BYTES
+} from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,10 +29,8 @@ export async function encodeVideoSticker(
     fallbackEncoder = encodeAnimatedSticker
 ) {
     if (resolveVideoStickerBackend() === "go") {
-        const args = [input, output, "76"];
-        if (maxAnimatedStickerBytes !== undefined) {
-            args.push(String(maxAnimatedStickerBytes));
-        }
+        const outputBudget = maxAnimatedStickerBytes ?? MAX_ANIMATED_STICKER_ENCODED_BYTES;
+        const args = [input, output, "76", String(outputBudget)];
         const converted = await mediaEngine("video-sticker-webp", args);
         if (!converted) {
             throw new Error("The Go video sticker backend was selected, but the media engine binary is unavailable.");
