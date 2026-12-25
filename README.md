@@ -1,5 +1,7 @@
 # Chiru-san Bot 🌸
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/chirusanrestart/chiru-san-bot?utm_source=badge)
+
 **Chiru-san Bot é um bot de WhatsApp desenvolvido em Node.js com Baileys, com criação de figurinhas com som (áudio), figurinhas animadas, inteligência artificial e personagens interativos.** O projeto também reúne comandos para mídia, automação e gerenciamento de grupos.
 
 Se você procura um **bot de WhatsApp para criar figurinha com som**, converter vídeos em figurinhas animadas ou conversar com personagens por IA, conheça os recursos do Chiru-san Bot.
@@ -154,6 +156,16 @@ npm run test:marriage
 npm run test:gacha
 npm run test:multirpg
 ```
+
+## ⚡ Benchmarks
+
+Os benchmarks em `bench/` medem o trabalho feito a cada mensagem de grupo (ranking, `CommandHandler`, limites de comandos) e os comandos do Gacha (invocação, batalha e ranking). Eles usam um banco SQLite em memória e nunca tocam nos arquivos de `data/`.
+
+```bash
+npm run bench
+```
+
+O [CodSpeed](https://app.codspeed.io/chirusanrestart/chiru-san-bot) roda esses benchmarks em cada pull request e na branch `main`, e comenta no pull request quando o desempenho muda.
 
 ## 🔐 Privacidade e segurança
 

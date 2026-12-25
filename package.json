@@ -23,7 +23,8 @@
     "test:multirpg": "node --test tests/multigacha.test.js",
     "test:relationships": "node --test tests/relationshipStore.test.js",
     "test:state": "node --test tests/baileysAuthStore.test.js && node --test tests/sqliteState.test.js tests/aiModelPreferences.test.js tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/groupRanking.test.js tests/groupRankCommand.test.js tests/groupWelcome.test.js tests/rankCommandLimiter.test.js tests/relationshipStore.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js",
-    "test:akinator": "node --test tests/akinatorService.test.js"
+    "test:akinator": "node --test tests/akinatorService.test.js",
+    "bench": "vitest bench --run"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
@@ -42,5 +43,10 @@
   },
   "engines": {
     "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@codspeed/vitest-plugin": "^6.1.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }
