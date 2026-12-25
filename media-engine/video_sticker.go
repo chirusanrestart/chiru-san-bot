@@ -126,6 +126,18 @@ func (s *videoFrameSampler) selectFrame(pts int64) (selected, stop bool, err err
 	return true, false, nil
 }
 
+func planeContainsFrameData(plane []byte, stride, rows, rowWidth int) bool {
+	if stride < rowWidth || rows <= 0 || rowWidth <= 0 {
+		return false
+	}
+	maxInt := int(^uint(0) >> 1)
+	if rows-1 > (maxInt-rowWidth)/stride {
+		return false
+	}
+	requiredBytes := (rows-1)*stride + rowWidth
+	return len(plane) >= requiredBytes
+}
+
 func videoFrameToNRGBA(frame *decode.Frame) (*image.NRGBA, error) {
 	if frame == nil {
 		return nil, errors.New("decoded video frame is nil")
@@ -144,13 +156,10 @@ func videoFrameToNRGBA(frame *decode.Frame) (*image.NRGBA, error) {
 	}
 
 	chromaWidth, chromaHeight := frame.ChromaSize()
-	if frame.YStride != frame.Width || frame.CStride != chromaWidth {
-		return nil, errors.New("decoded video frame planes must be tightly packed")
-	}
-	if len(frame.Y) < frame.Width*frame.Height ||
-		len(frame.Cb) < chromaWidth*chromaHeight ||
-		len(frame.Cr) < chromaWidth*chromaHeight {
-		return nil, errors.New("decoded video frame has a truncated YUV plane")
+	if !planeContainsFrameData(frame.Y, frame.YStride, frame.Height, frame.Width) ||
+		!planeContainsFrameData(frame.Cb, frame.CStride, chromaHeight, chromaWidth) ||
+		!planeContainsFrameData(frame.Cr, frame.CStride, chromaHeight, chromaWidth) {
+		return nil, errors.New("decoded video frame has an invalid stride or truncated YUV plane")
 	}
 
 	source := &image.YCbCr{
