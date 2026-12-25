@@ -81,7 +81,7 @@ export async function executePinterest(sock, msg, args = [], {
     if (/^-?\d+$/.test(lastArgument)) {
         requestedCount = Number(lastArgument);
         normalizedArgs.pop();
-        if (!Number.isSafeInteger(requestedCount) || requestedCount < 1 || requestedCount > MAX_RESULTS) {
+        if (!Number.isSafeInteger(requestedCount) || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > MAX_RESULTS) {
             await sock.sendMessage(jid, {
                 text: "⚠️ A quantidade precisa estar entre 1 e 100 imagens. Exemplo: .pin najimi osana 60"
             }, { quoted: msg });
