@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeVideoSticker, resolveVideoStickerBackend } from "../src/services/sticker.js";
+import { encodeVideoSticker, resolveVideoStickerBackend } from "../src/services/videoStickerBackend.js";
 
 test("video sticker backend defaults to the existing FFmpeg route", () => {
     assert.equal(resolveVideoStickerBackend(""), "ffmpeg");
