@@ -290,3 +290,19 @@ func TestFinalVideoFrameDurationIsCappedAtStickerLimit(t *testing.T) {
 		t.Fatalf("final frame duration=%d ticks, want 10 ticks to 15.1s limit", got)
 	}
 }
+
+func TestVideoFrameBatchMemoryLimit(t *testing.T) {
+	const limit = int64(maxGPUFrameBatchInputBytes)
+	if videoFrameBatchWouldExceedLimit(24<<20, 8<<20) {
+		t.Fatal("batch exactly at the memory limit should be accepted")
+	}
+	if !videoFrameBatchWouldExceedLimit(24<<20, (8<<20)+1) {
+		t.Fatal("batch above the memory limit should flush before appending")
+	}
+	if videoFrameBatchWouldExceedLimit(0, limit+1) {
+		t.Fatal("a single oversized frame must be admitted so it can use the CPU fallback")
+	}
+	if !videoFrameBatchWouldExceedLimit(limit+1, 1) {
+		t.Fatal("an already oversized batch must be flushed")
+	}
+}
