@@ -186,3 +186,23 @@ test("rejects fractional image counts", async () => {
     assert.equal(searched, false);
     assert.ok(sock.sent.at(-1).content.text.includes("1 e 100"));
 });
+
+test("routes every Pinterest image through the shared send queue", async () => {
+    const sock = createSocket();
+    let queued = 0;
+    const sendQueue = {
+        async enqueue(work) {
+            queued++;
+            return work({ send: operation => operation() });
+        }
+    };
+
+    await executePinterest(sock, message, ["najimi", "osana", "2"], {
+        search: async () => createPins(2),
+        fetchImpl: createImageFetch(),
+        sendQueue
+    });
+
+    assert.equal(queued, 2);
+    assert.equal(sock.sent.filter(item => item.content.image).length, 2);
+});
