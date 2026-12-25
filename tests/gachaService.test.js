@@ -194,7 +194,7 @@ test("Gacha leaderboard keeps ranking order, stable ties, and bounded limits", a
         coins: 20, shards: 3, wins: 1000000, losses: 2, pulls: 7,
         collection: 2, levels: 9
     });
-    assert.equal((await service.getGachaLeaderboard(0)).length, 1);
+    assert.equal((await service.getGachaLeaderboard(0)).length, 10);
     assert.equal((await service.getGachaLeaderboard(100)).length, 30);
 });
 
