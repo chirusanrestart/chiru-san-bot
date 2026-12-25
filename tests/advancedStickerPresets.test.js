@@ -52,7 +52,7 @@ test("rejects invalid or oversized FIGSOM audio sizes", () => {
 
 const hasFFmpeg = process.env.RUN_FFMPEG_STICKER_INTEGRATION === "1";
 
-test("FFmpeg creates a 15.1-second source sticker within the audio-aware WebP budget", {
+test("FFmpeg preserves 15.1 seconds of animation within the audio-aware WebP budget", {
     skip: !hasFFmpeg
 }, async () => {
     const directory = await mkdtemp(join(tmpdir(), "chiru-figsom-preset-"));
@@ -75,7 +75,7 @@ test("FFmpeg creates a 15.1-second source sticker within the audio-aware WebP bu
 
         await execFileAsync("ffmpeg", [
             "-hide_banner", "-loglevel", "error", "-y",
-            "-i", input, "-t", "5", "-vn",
+            "-i", input, "-t", "15.1", "-vn",
             "-ac", "1", "-ar", "48000", "-c:a", "libopus",
             "-b:a", "32k", "-avoid_negative_ts", "make_zero",
             audio
@@ -86,6 +86,9 @@ test("FFmpeg creates a 15.1-second source sticker within the audio-aware WebP bu
         assert.ok(webpBudget > 0);
 
         await encodeAnimatedSticker(input, output, webpBudget);
+
+        const { stdout: stickerInfo } = await execFileAsync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", output]);
+        assert.ok(Math.abs(Number(stickerInfo.trim()) - 15.1) < 0.2, `Expected 15.1 seconds, got ${stickerInfo.trim()}`);
 
         const stickerBytes = (await stat(output)).size;
         assert.ok(stickerBytes > 0);
