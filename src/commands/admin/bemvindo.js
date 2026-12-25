@@ -37,7 +37,7 @@ export default {
             if (["on", "ativar", "ligar"].includes(action)) {
                 await setWelcomeEnabled(jid, true);
                 await sock.sendMessage(jid, {
-                    text: "╭━━━〔 🌸 BOAS-VINDAS 〕━━━╮\n│\n│ 💗 As boas-vindas foram ativadas!\n│ ✨ Cada nova pessoa será recebida por aqui.\n│\n╰━━━━━━━━━━━━━━━━━━━━━━╯"
+                    text: "╭━━━〔 🌸 BOAS-VINDAS 〕━━━╮n│\n│ 💗 As boas-vindas foram ativadas!\n│ ✨ Cada nova pessoa será recebida por aqui.\n│\n╰━━━━━━━━━━━━━━━━━━━━━━╯"
                 }, { quoted: msg });
                 return;
             }

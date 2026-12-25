@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 process.env.GACHA_DB_FILE = ":memory:";
 
+import { findGroupParticipant, isGroupAdmin } from "../src/services/groupAdmin.js";
+
 const [
     { default: autoStickerCommand },
     { default: welcomeCommand },
