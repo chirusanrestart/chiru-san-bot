@@ -12,6 +12,10 @@ const PROFILE_PREFIX = "mahoraga:v1:";
 const DEFAULT_MAX_CONCURRENCY = 8;
 const DEFAULT_MIN_CONCURRENCY = 1;
 const DEFAULT_INITIAL_CONCURRENCY = 2;
+const DEFAULT_MIN_INTERVAL_MS = 100;
+const DEFAULT_MAX_INTERVAL_MS = 3000;
+const DEFAULT_INITIAL_INTERVAL_MS = 500;
+const DEFAULT_INTERVAL_STEP_MS = 100;
 
 function normalizeTaskType(value) {
     const taskType = String(value || "").trim().toLowerCase();
@@ -22,6 +26,12 @@ function normalizeTaskType(value) {
 }
 
 function clampConcurrency(value, minimum, maximum) {
+    const parsed = Math.floor(Number(value));
+    if (!Number.isFinite(parsed)) return minimum;
+    return Math.min(maximum, Math.max(minimum, parsed));
+}
+
+function clampInterval(value, minimum, maximum) {
     const parsed = Math.floor(Number(value));
     if (!Number.isFinite(parsed)) return minimum;
     return Math.min(maximum, Math.max(minimum, parsed));
@@ -65,6 +75,10 @@ export function createMahoragaEngine({
     minConcurrency = DEFAULT_MIN_CONCURRENCY,
     maxConcurrency = DEFAULT_MAX_CONCURRENCY,
     initialConcurrency = DEFAULT_INITIAL_CONCURRENCY,
+    minIntervalMs = DEFAULT_MIN_INTERVAL_MS,
+    maxIntervalMs = DEFAULT_MAX_INTERVAL_MS,
+    initialIntervalMs = DEFAULT_INITIAL_INTERVAL_MS,
+    intervalStepMs = DEFAULT_INTERVAL_STEP_MS,
     targetCpuPercent = 85,
     softMemoryPercent = 0.78,
     hardMemoryPercent = 0.88,
@@ -85,6 +99,10 @@ export function createMahoragaEngine({
     const minimum = Math.max(1, Math.floor(Number(minConcurrency) || 1));
     const maximum = Math.max(minimum, Math.floor(Number(maxConcurrency) || minimum));
     const initial = clampConcurrency(initialConcurrency, minimum, maximum);
+    const minimumInterval = Math.max(1, Math.floor(Number(minIntervalMs) || DEFAULT_MIN_INTERVAL_MS));
+    const maximumInterval = Math.max(minimumInterval, Math.floor(Number(maxIntervalMs) || DEFAULT_MAX_INTERVAL_MS));
+    const initialInterval = clampInterval(initialIntervalMs, minimumInterval, maximumInterval);
+    const intervalStep = Math.max(1, Math.floor(Number(intervalStepMs) || DEFAULT_INTERVAL_STEP_MS));
     const targetCpu = Math.max(1, Number(targetCpuPercent) || 85);
     const softMemory = Math.min(0.99, Math.max(0.1, Number(softMemoryPercent) || 0.78));
     const hardMemory = Math.min(0.99, Math.max(softMemory + 0.01, Number(hardMemoryPercent) || 0.88));
@@ -120,6 +138,8 @@ export function createMahoragaEngine({
             taskType,
             memoryLimitBytes: currentMemoryLimit(),
             recommendedConcurrency: initial,
+            recommendedIntervalMs: initialInterval,
+            intervalSuccessStreak: 0,
             sampleCount: 0,
             successCount: 0,
             failureCount: 0,
@@ -172,7 +192,13 @@ export function createMahoragaEngine({
                     profile.recommendedConcurrency,
                     minimum,
                     maximum
-                )
+                ),
+                recommendedIntervalMs: clampInterval(
+                    profile.recommendedIntervalMs ?? initialInterval,
+                    minimumInterval,
+                    maximumInterval
+                ),
+                intervalSuccessStreak: Math.max(0, Math.floor(Number(profile.intervalSuccessStreak) || 0))
             };
         }
 
@@ -211,6 +237,7 @@ export function createMahoragaEngine({
         const memoryRatio = rssBytes / memoryLimit;
         const previousAverage = profile.averageDurationMs;
         const previousConcurrency = profile.recommendedConcurrency;
+        const previousIntervalMs = profile.recommendedIntervalMs;
         let reason = "observação";
 
         profile.sampleCount++;
@@ -264,6 +291,40 @@ export function createMahoragaEngine({
             profile.successStreak = 0;
         }
 
+        const intervalPressure =
+            memoryRatio >= softMemory ||
+            cpuPercent > targetCpu ||
+            (previousAverage > 0 && durationMs > previousAverage * 1.5);
+
+        if (!success) {
+            profile.recommendedIntervalMs = clampInterval(
+                Math.max(
+                    profile.recommendedIntervalMs + intervalStep,
+                    Math.ceil(profile.recommendedIntervalMs * 1.5)
+                ),
+                minimumInterval,
+                maximumInterval
+            );
+            profile.intervalSuccessStreak = 0;
+        } else if (intervalPressure) {
+            profile.recommendedIntervalMs = clampInterval(
+                profile.recommendedIntervalMs + intervalStep,
+                minimumInterval,
+                maximumInterval
+            );
+            profile.intervalSuccessStreak = 0;
+        } else {
+            profile.intervalSuccessStreak++;
+            if (profile.intervalSuccessStreak >= 4) {
+                profile.recommendedIntervalMs = clampInterval(
+                    profile.recommendedIntervalMs - intervalStep,
+                    minimumInterval,
+                    maximumInterval
+                );
+                profile.intervalSuccessStreak = 0;
+            }
+        }
+
         const alpha = profile.sampleCount === 1 ? 1 : 0.2;
         profile.averageDurationMs = profile.averageDurationMs === 0
             ? durationMs
@@ -280,11 +341,16 @@ export function createMahoragaEngine({
 
         persistProfile(profile);
 
-        if (profile.recommendedConcurrency !== previousConcurrency) {
+        if (
+            profile.recommendedConcurrency !== previousConcurrency ||
+            profile.recommendedIntervalMs !== previousIntervalMs
+        ) {
             onChange({
                 taskType,
                 previousConcurrency,
                 concurrency: profile.recommendedConcurrency,
+                previousIntervalMs,
+                intervalMs: profile.recommendedIntervalMs,
                 reason,
                 sampleCount: profile.sampleCount,
                 memoryPercent: memoryRatio * 100,
@@ -366,6 +432,16 @@ export function createMahoragaEngine({
         );
     }
 
+    function getInterval(taskTypeValue, fallback = initialInterval) {
+        const taskType = normalizeTaskType(taskTypeValue);
+        const profile = loadProfile(taskType);
+        return clampInterval(
+            profile.recommendedIntervalMs ?? fallback,
+            minimumInterval,
+            maximumInterval
+        );
+    }
+
     function getProfile(taskTypeValue) {
         const taskType = normalizeTaskType(taskTypeValue);
         return { ...loadProfile(taskType) };
@@ -388,6 +464,7 @@ export function createMahoragaEngine({
         measure,
         observe,
         getConcurrency,
+        getInterval,
         getProfile,
         getStatus,
         setMemoryLimitProvider
