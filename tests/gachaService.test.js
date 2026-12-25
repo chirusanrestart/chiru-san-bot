@@ -166,6 +166,38 @@ test("character XP stops at level 50", () => {
     assert.ok(result.xp <= 99);
 });
 
+test("Gacha leaderboard keeps ranking order, stable ties, and bounded limits", async () => {
+    const { mutateGachaState } = await import("../src/services/gachaStore.js");
+    await mutateGachaState(state => {
+        state.users["leader-top@s.whatsapp.net"] = {
+            coins: 10, shards: 2, wins: 1000001, losses: 0, pulls: 1,
+            characters: { froggit: { level: 1 } }
+        };
+        state.users["leader-tie-first@s.whatsapp.net"] = {
+            coins: 20, shards: 3, wins: 1000000, losses: 2, pulls: 7,
+            characters: { froggit: { level: 4 }, whimsun: { level: 5 } }
+        };
+        state.users["leader-tie-second@s.whatsapp.net"] = {
+            coins: 30, shards: 4, wins: 1000000, losses: 1, pulls: 7,
+            characters: { froggit: { level: 4 }, whimsun: { level: 5 } }
+        };
+    });
+
+    const topThree = await service.getGachaLeaderboard(3);
+    assert.deepEqual(topThree.map(entry => entry.id), [
+        "leader-top@s.whatsapp.net",
+        "leader-tie-first@s.whatsapp.net",
+        "leader-tie-second@s.whatsapp.net"
+    ]);
+    assert.deepEqual(topThree[1], {
+        id: "leader-tie-first@s.whatsapp.net",
+        coins: 20, shards: 3, wins: 1000000, losses: 2, pulls: 7,
+        collection: 2, levels: 9
+    });
+    assert.equal((await service.getGachaLeaderboard(0)).length, 1);
+    assert.equal((await service.getGachaLeaderboard(100)).length, 30);
+});
+
 test.after(async () => {
     await service.flushGachaState();
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
