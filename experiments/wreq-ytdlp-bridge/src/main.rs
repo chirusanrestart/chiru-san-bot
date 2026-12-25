@@ -5,7 +5,7 @@ use tokio::net::TcpListener;
 use chiru_wreq_bridge::{AppState, app};
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let token = env::var("CHIRU_WREQ_TOKEN")
         .map_err(|_| "CHIRU_WREQ_TOKEN must be set by the Python wrapper")?;
     if token.len() < 32 {
