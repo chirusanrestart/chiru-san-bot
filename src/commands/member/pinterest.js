@@ -2,7 +2,7 @@ import { searchPinterest } from "../../services/pinterestScraper.js";
 
 const MAX_RESULTS = 5;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_IMAGE_HOST = /(?:^|\\.)pinimg\\.com$/i;
+const ALLOWED_IMAGE_HOST = /(?:^|\.)pinimg\.com$/i;
 
 function isAllowedImageUrl(value) {
     try {
@@ -58,7 +58,7 @@ export async function executePinterest(sock, msg, args = [], {
     if (!jid) return;
     if (!query) {
         await sock.sendMessage(jid, {
-            text: "📌 Envie o que deseja pesquisar no Pinterest.\\nExemplo: .pinterest anime wallpaper"
+            text: "📌 Envie o que deseja pesquisar no Pinterest.\nExemplo: .pinterest anime wallpaper"
         }, { quoted: msg });
         return;
     }
@@ -94,16 +94,16 @@ export async function executePinterest(sock, msg, args = [], {
         try {
             const { bytes, contentType } = await downloadPinterestImage(pin.url, fetchImpl);
             const title = String(pin.title || `Resultado ${index + 1}`)
-                .replace(/[\\r\\n\\t]+/g, " ")
+                .replace(/[\r\n\t]+/g, " ")
                 .slice(0, 120);
-            const pinUrl = typeof pin.pinUrl === "string" && /^https:\\/\\/(?:www\\.)?pinterest\\.com\\/pin\\/\\d+\\/?$/i.test(pin.pinUrl)
+            const pinUrl = typeof pin.pinUrl === "string" && /^https:\/\/(?:www\.)?pinterest\.com\/pin\/\d+\/?$/i.test(pin.pinUrl)
                 ? pin.pinUrl
                 : "";
 
             await sock.sendMessage(jid, {
                 image: bytes,
                 mimetype: contentType,
-                caption: `📌 ${title}${pinUrl ? `\\n🔗 ${pinUrl}` : ""}\\n📍 Pinterest • ${index + 1}/${results.length}`
+                caption: `📌 ${title}${pinUrl ? `\n🔗 ${pinUrl}` : ""}\n📍 Pinterest • ${index + 1}/${results.length}`
             }, { quoted: msg });
             sent++;
         } catch (error) {
