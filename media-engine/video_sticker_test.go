@@ -245,3 +245,48 @@ func TestFlushVideoFrameBatchBuildsAnimatedWebP(t *testing.T) {
 		t.Fatalf("got %dx%d output, want %dx%d", features.Width, features.Height, stickerSize, stickerSize)
 	}
 }
+
+func TestFinalVideoFramePreservesLowFrameRateTrackDuration(t *testing.T) {
+	sampler, err := newVideoFrameSampler(50, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sampler.intervalTicks != 4 {
+		t.Fatalf("sampler interval=%d, want 4 ticks", sampler.intervalTicks)
+	}
+	got, err := sampler.finalFrameDurationTicks(40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 10 {
+		t.Fatalf("final frame duration=%d ticks, want full 10-tick source interval", got)
+	}
+}
+
+func TestFinalVideoFrameUsesFPSIntervalWhenTrackDurationIsUnknown(t *testing.T) {
+	sampler, err := newVideoFrameSampler(50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := sampler.finalFrameDurationTicks(40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != sampler.intervalTicks {
+		t.Fatalf("final frame duration=%d ticks, want sample interval %d", got, sampler.intervalTicks)
+	}
+}
+
+func TestFinalVideoFrameDurationIsCappedAtStickerLimit(t *testing.T) {
+	sampler, err := newVideoFrameSampler(100, 3000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := sampler.finalFrameDurationTicks(1500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 10 {
+		t.Fatalf("final frame duration=%d ticks, want 10 ticks to 15.1s limit", got)
+	}
+}
