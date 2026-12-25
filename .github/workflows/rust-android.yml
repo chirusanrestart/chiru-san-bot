@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - feat/chiru-media-engine-go
-    paths:
-      - "experiments/wreq-armv7/**"
-      - ".github/workflows/rust-android.yml"
-      - "scripts/install-whatsmeow-termux.sh"
   pull_request:
     branches:
       - main
