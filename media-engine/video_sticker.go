@@ -21,6 +21,29 @@ const (
 	defaultVideoQuality     = 76
 )
 
+var errVideoWebPOutputLimit = errors.New("animated WebP output exceeds byte limit")
+
+type videoWebPByteLimitWriter struct {
+	dst       io.Writer
+	maxBytes  int64
+	written   int64
+}
+
+func (w *videoWebPByteLimitWriter) Write(data []byte) (int, error) {
+	if w == nil || w.dst == nil || w.maxBytes < 0 || w.written < 0 || w.written > w.maxBytes {
+		return 0, errors.New("invalid animated WebP byte limit writer")
+	}
+	if int64(len(data)) > w.maxBytes-w.written {
+		return 0, errVideoWebPOutputLimit
+	}
+	n, err := w.dst.Write(data)
+	w.written += int64(n)
+	if err == nil && n != len(data) {
+		return n, io.ErrShortWrite
+	}
+	return n, err
+}
+
 type videoFrameSampler struct {
 	initialized     bool
 	firstPTS        int64
@@ -472,7 +495,11 @@ func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutput
 
 	var stats videoEncodeStats
 	err = writeAtomically(outputPath, func(dst io.Writer) error {
-		encoder := animation.NewEncoder(dst, stickerSize, stickerSize, &animation.EncodeOptions{
+		limitedOutput := &videoWebPByteLimitWriter{
+			dst:      dst,
+			maxBytes: int64(maxOutputBytes),
+		}
+		encoder := animation.NewEncoder(limitedOutput, stickerSize, stickerSize, &animation.EncodeOptions{
 			Quality:   quality,
 			LoopCount: 0,
 		})
