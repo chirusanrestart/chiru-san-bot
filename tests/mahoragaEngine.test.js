@@ -157,3 +157,55 @@ test("rejeita nomes de tarefas inválidos e operações que não são funções"
     assert.throws(() => engine.getConcurrency("../unsafe"), /inválido/);
     await assert.rejects(engine.measure("download", null), /espera uma função/);
 });
+
+
+test("learns a shorter send interval after four stable observations and persists it", () => {
+    const store = createStore();
+    const first = createEngine(store);
+
+    assert.equal(first.getInterval("pinterest-send"), 500);
+
+    for (let index = 0; index < 4; index++) {
+        first.observe("pinterest-send", {
+            success: true,
+            durationMs: 100,
+            rssBytes: 40,
+            cpuPercent: 20,
+            activeAtStart: 2,
+            memoryLimitBytes: 100
+        });
+    }
+
+    assert.equal(first.getInterval("pinterest-send"), 400);
+
+    const restarted = createEngine(store);
+    assert.equal(restarted.getInterval("pinterest-send"), 400);
+    assert.equal(restarted.getProfile("pinterest-send").intervalSuccessStreak, 0);
+});
+
+test("increases the send interval after a failed send", () => {
+    const engine = createEngine(createStore());
+
+    engine.observe("pinterest-send", {
+        success: false,
+        durationMs: 100,
+        rssBytes: 40,
+        cpuPercent: 20,
+        activeAtStart: 1,
+        memoryLimitBytes: 100
+    });
+
+    assert.equal(engine.getInterval("pinterest-send"), 750);
+});
+
+test("loads legacy Mahoraga profiles without interval fields", () => {
+    const store = createStore();
+    const engine = createEngine(store);
+    const profile = engine.getProfile("pinterest-send");
+    delete profile.recommendedIntervalMs;
+    delete profile.intervalSuccessStreak;
+    store.write("mahoraga:v1:" + engine.getStatus().environmentKey + ":pinterest-send", profile);
+
+    const restarted = createEngine(store);
+    assert.equal(restarted.getInterval("pinterest-send"), 500);
+});
