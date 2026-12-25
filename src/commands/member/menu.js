@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { getMenuName } from "../../services/menuSettings.js";
 
 const MENU_CATEGORIES = [
-    { id: "downloads", title: "📥 DOWNLOADS", commands: new Set(["mp3", "mp4", "yt3", "yt4", "nord"]) },
+    { id: "downloads", title: "📥 DOWNLOADS", commands: new Set(["mp3", "mp4", "pinterest", "pin", "yt3", "yt4", "nord"]) },
     { id: "ai", title: "🤖 INTELIGÊNCIA ARTIFICIAL", commands: new Set(["ia", "ia2", "ia3", "list-ia", "falar", "memoria", "novaconversa"]) },
     { id: "gacha", title: "🎰 GACHAS E PERSONAGENS", commands: new Set(["gacha", "gachainfo", "genshin", "tof", "zzz", "invocar", "invocar10", "colecao", "ficha", "equipar", "inventario", "diario", "treinar", "rankgacha", "vender"]) },
     { id: "stickers", title: "🖼️ FIGURINHAS E PACKS", commands: new Set(["s", "figsom", "pack", "megapack", "megapacklista", "metapack", "nomefig", "nomepack", "autor", "autorpack", "autostickerpv", "autosticker"]) },
