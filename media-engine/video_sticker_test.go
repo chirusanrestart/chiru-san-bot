@@ -161,12 +161,12 @@ func TestVideoFrameSamplerSelectsNoMoreThan15FPS(t *testing.T) {
 }
 
 func TestVideoFrameSamplerEnforcesDurationAndFrameLimits(t *testing.T) {
-	sampler, err := newVideoFrameSampler(15, 0)
+	sampler, err := newVideoFrameSampler(30, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	selectedCount := 0
-	for pts := int64(0); pts <= int64(maxVideoStickerFrames+2); pts++ {
+	for pts := int64(0); pts <= int64(maxVideoStickerFrames*2+2); pts++ {
 		selected, stop, err := sampler.selectFrame(pts)
 		if err != nil {
 			t.Fatal(err)
