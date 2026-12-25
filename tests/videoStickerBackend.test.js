@@ -85,3 +85,32 @@ test("default video backend delegates to the existing encoder", async () => {
         else process.env.CHIRU_VIDEO_STICKER_BACKEND = previous;
     }
 });
+
+test("Go video backend reserves metadata bytes for ordinary animated stickers", async () => {
+    const previous = process.env.CHIRU_VIDEO_STICKER_BACKEND;
+    process.env.CHIRU_VIDEO_STICKER_BACKEND = "go";
+    let receivedArgs;
+    try {
+        await encodeVideoSticker(
+            "source.mp4",
+            "sticker.webp",
+            undefined,
+            async (command, args) => {
+                receivedArgs = args;
+                return true;
+            },
+            async () => {
+                throw new Error("FFmpeg fallback must not run for explicit Go mode");
+            }
+        );
+        assert.deepEqual(receivedArgs, [
+            "source.mp4",
+            "sticker.webp",
+            "76",
+            "995904"
+        ]);
+    } finally {
+        if (previous === undefined) delete process.env.CHIRU_VIDEO_STICKER_BACKEND;
+        else process.env.CHIRU_VIDEO_STICKER_BACKEND = previous;
+    }
+});
