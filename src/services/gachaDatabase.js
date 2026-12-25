@@ -127,10 +127,18 @@ function writeChanges(target, changes, { ignoreExisting = false } = {}) {
     }
 }
 
+const readRecordStatements = new WeakMap();
+
 export function readGachaRecord(namespace, key) {
-    const row = openDatabase().prepare(
-        "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
-    ).get(namespace, key);
+    const target = openDatabase();
+    let statement = readRecordStatements.get(target);
+    if (!statement) {
+        statement = target.prepare(
+            "SELECT data_json FROM gacha_records WHERE namespace = ? AND record_key = ?"
+        );
+        readRecordStatements.set(target, statement);
+    }
+    const row = statement.get(namespace, key);
     return row ? JSON.parse(row.data_json) : undefined;
 }
 

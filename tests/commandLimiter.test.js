@@ -68,6 +68,23 @@ test("rejects values that are not group JIDs", async () => {
     );
 });
 
+test("sees command-limit changes made through another SQLite connection", async () => {
+    const groupC = "120363000000000003@g.us";
+    await setCommandEnabled(groupC, "external", true);
+    assert.equal(await isCommandEnabled(groupC, "external"), true);
+
+    const database = new DatabaseSync(databasePath);
+    try {
+        database.prepare(
+            "UPDATE gacha_records SET data_json = ? WHERE namespace = ? AND record_key = ?"
+        ).run(JSON.stringify({ external: false }), "command-limits", groupC);
+    } finally {
+        database.close();
+    }
+
+    assert.equal(await isCommandEnabled(groupC, "external"), false);
+});
+
 test.after(async () => {
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
 });

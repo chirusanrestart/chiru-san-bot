@@ -325,19 +325,57 @@ export async function getGachaCharacterStats(userJid, characterId) {
 }
 
 export async function getGachaLeaderboard(limit = 10) {
-    return readGachaState(state => Object.entries(state.users)
-        .map(([id, profile]) => ({
-            id,
-            coins: Number(profile.coins) || 0,
-            shards: Number(profile.shards) || 0,
-            wins: Number(profile.wins) || 0,
-            losses: Number(profile.losses) || 0,
-            pulls: Number(profile.pulls) || 0,
-            collection: Object.keys(profile.characters || {}).length,
-            levels: Object.values(profile.characters || {}).reduce((sum, character) => sum + (Number(character.level) || 1), 0)
-        }))
-        .sort((a, b) => b.wins - a.wins || b.levels - a.levels || b.collection - a.collection || b.pulls - a.pulls)
-        .slice(0, Math.min(30, Math.max(1, Math.floor(Number(limit) || 10)))));
+    const maxEntries = Math.min(30, Math.max(1, Math.floor(Number(limit) || 10)));
+    return readGachaState(state => {
+        const leaderboard = [];
+
+        for (const id in state.users) {
+            if (!Object.hasOwn(state.users, id)) continue;
+            const profile = state.users[id];
+            const characters = profile.characters || {};
+            let collection = 0;
+            let levels = 0;
+
+            for (const characterId in characters) {
+                if (!Object.hasOwn(characters, characterId)) continue;
+                collection++;
+                levels += Number(characters[characterId]?.level) || 1;
+            }
+
+            const wins = Number(profile.wins) || 0;
+            const pulls = Number(profile.pulls) || 0;
+            let low = 0;
+            let high = leaderboard.length;
+
+            // Upper-bound insertion preserves the stable order of equal rankings.
+            while (low < high) {
+                const middle = (low + high) >>> 1;
+                const current = leaderboard[middle];
+                const comesBefore = wins > current.wins ||
+                    (wins === current.wins && levels > current.levels) ||
+                    (wins === current.wins && levels === current.levels && collection > current.collection) ||
+                    (wins === current.wins && levels === current.levels &&
+                        collection === current.collection && pulls > current.pulls);
+                if (comesBefore) high = middle;
+                else low = middle + 1;
+            }
+
+            if (low >= maxEntries) continue;
+            leaderboard.splice(low, 0, {
+                id,
+                coins: Number(profile.coins) || 0,
+                shards: Number(profile.shards) || 0,
+                wins,
+                losses: Number(profile.losses) || 0,
+                pulls,
+                collection,
+                levels
+            });
+            if (leaderboard.length > maxEntries) leaderboard.pop();
+        }
+
+        return leaderboard;
+    });
 }
 
 export async function creditGachaProfile(userJid, { coins = 0, wins = 0, losses = 0 } = {}) {
