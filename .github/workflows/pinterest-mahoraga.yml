@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: pinterest-mahoraga-${{ github.ref }}
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   pinterest-mahoraga:
@@ -27,7 +27,7 @@ jobs:
           node-version: 24
 
       - name: Run Pinterest and Mahoraga tests
-        run: node --test tests/pinterestCommand.test.js tests/pinterestSendQueue.test.js tests/mahoragaEngine.test.js
+        run: npm run test:pinterest
 
       - name: Check JavaScript syntax
         run: node scripts/check-syntax.mjs
