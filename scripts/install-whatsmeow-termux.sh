@@ -299,7 +299,7 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 RUST_RELEASE_TAG="chiru-rust-probe-$COMMIT"
 RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
-printf 'Consultando o binário Rust pré-compilado...\\n'
+printf 'Consultando o binário Rust pré-compilado...\n'
 RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
   fail "Falha de rede ao consultar a release do teste Rust."
 
@@ -316,7 +316,7 @@ RUST_BINARY_URL="$(jq -er --arg name "$RUST_BINARY_NAME" '.assets[] | select(.na
 RUST_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
   fail "A release Rust não contém SHA256SUMS."
 
-printf 'Baixando o teste Rust %s...\\n' "$RUST_BINARY_NAME"
+printf 'Baixando o teste Rust %s...\n' "$RUST_BINARY_NAME"
 curl -fLsS "$RUST_BINARY_URL" -o "$TMP_DIR/$RUST_BINARY_NAME" ||
   fail "Não foi possível baixar o binário Rust."
 curl -fLsS "$RUST_CHECKSUM_URL" -o "$TMP_DIR/rust-SHA256SUMS" ||
@@ -343,7 +343,7 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
-  printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\\n'
+  printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\n'
   RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
     fail "Falha de rede ao consultar a release Ruby Termux."
 
@@ -425,7 +425,7 @@ install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/
 mkdir -p "$TARGET/experiments/wreq-armv7/dist"
 install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\\n'
+  printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\n'
   dpkg -i "$TMP_DIR/ruby-termux-armv7.deb" ||
     apt-get install -f -y ||
     fail "Não foi possível concluir a instalação do pacote Ruby ARMv7."
