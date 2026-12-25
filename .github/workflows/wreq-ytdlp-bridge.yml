@@ -39,4 +39,148 @@ jobs:
         run: python -m pip install --disable-pip-version-check yt-dlp==2026.12.12
 
       - name: Test Python adapter
-        run: python -m unittest discover -s tests/wreq_bridge -p "test_*.py" -v
+        run: python -m unittest discover -s tests/wreq_bridge -p "test_ytdlp_wreq.py" -v
+
+  rust-tests:
+    name: Rust bridge tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Generate Cargo lockfile
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: cargo generate-lockfile
+
+      - name: Run Rust tests
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: cargo test --locked
+
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            target: x86_64-unknown-linux-gnu
+            artifact: linux-x86_64
+            android: false
+            elf_class: ELF64
+            elf_machine: X86-64
+          - name: Android ARMv7
+            target: armv7-linux-androideabi
+            artifact: android-armv7
+            android_abi: armeabi-v7a
+            android: true
+            elf_class: ELF32
+            elf_machine: ARM
+          - name: Android ARM64
+            target: aarch64-linux-android
+            artifact: android-arm64
+            android_abi: arm64-v8a
+            android: true
+            elf_class: ELF64
+            elf_machine: AArch64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Set up Android SDK and NDK
+        if: matrix.android
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ndk;27.2.12479018
+
+      - name: Configure Android NDK
+        if: matrix.android
+        shell: bash
+        run: |
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "${ANDROID_SDK_ROOT}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-ndk
+        if: matrix.android
+        run: cargo install cargo-ndk --locked
+
+      - name: Generate Cargo lockfile
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: cargo generate-lockfile
+
+      - name: Build Linux bridge
+        if: matrix.android == false
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: cargo build --target "${{ matrix.target }}" --release --locked
+
+      - name: Build Android bridge
+        if: matrix.android
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: cargo ndk --target "${{ matrix.android_abi }}" --platform 24 build --release --locked
+
+      - name: Verify binary architecture and checksum
+        shell: bash
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: |
+          BIN="target/${{ matrix.target }}/release/chiru-wreq-bridge"
+          test -s "$BIN"
+          chmod 755 "$BIN"
+          file "$BIN"
+          readelf -h "$BIN" | grep -E "Class:.*${{ matrix.elf_class }}"
+          readelf -h "$BIN" | grep -E "Machine:.*${{ matrix.elf_machine }}"
+          mkdir -p dist
+          cp "$BIN" "dist/chiru-wreq-bridge-${{ matrix.artifact }}"
+          sha256sum "dist/chiru-wreq-bridge-${{ matrix.artifact }}" > "dist/SHA256SUMS-${{ matrix.artifact }}"
+
+      - name: Upload target bridge
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiru-wreq-bridge-${{ matrix.artifact }}
+          path: |
+            experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge-${{ matrix.artifact }}
+            experiments/wreq-ytdlp-bridge/dist/SHA256SUMS-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+  python-bridge-integration:
+    name: Python to Rust HTTP integration
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install tested yt-dlp version
+        run: python -m pip install --disable-pip-version-check yt-dlp==2026.12.12
+
+      - name: Download Linux bridge
+        uses: actions/download-artifact@v7
+        with:
+          name: chiru-wreq-bridge-linux-x86_64
+          path: dist
+
+      - name: Test Python adapter against Rust bridge
+        env:
+          CHIRU_WREQ_BRIDGE_BIN: ${{ github.workspace }}/dist/chiru-wreq-bridge-linux-x86_64
+        run: |
+          chmod 755 "$CHIRU_WREQ_BRIDGE_BIN"
+          python -m unittest discover -s tests/wreq_bridge -p "test_*.py" -v
