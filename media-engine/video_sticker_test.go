@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"os"
@@ -358,6 +359,21 @@ func TestConvertVideoToAnimatedWebPRealContainers(t *testing.T) {
 				t.Fatalf("create synthetic %s fixture: %v: %s", test.name, err, outputBytes)
 			}
 
+			existingOutput := []byte("existing output must survive an over-budget encode")
+			if err := os.WriteFile(output, existingOutput, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := convertVideoToAnimatedWebP(input, output, 76, 1); err == nil {
+				t.Fatal("expected a one-byte output budget to be rejected")
+			}
+			preservedOutput, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(preservedOutput, existingOutput) {
+				t.Fatalf("over-budget conversion modified existing output: %q", preservedOutput)
+			}
+
 			report, err := convertVideoToAnimatedWebP(input, output, 76, maxAnimatedStickerOutput)
 			if err != nil {
 				t.Fatalf("convertVideoToAnimatedWebP: %v", err)
@@ -441,5 +457,22 @@ func TestFinalVideoFrameUsesLastObservedIntervalWhenTrackDurationIsUnknown(t *te
 	}
 	if got != 10 {
 		t.Fatalf("final frame duration=%d ticks, want last observed 10-tick interval", got)
+	}
+}
+
+func TestVideoWebPByteLimitWriterStopsBeforeExceedingBudget(t *testing.T) {
+	var output bytes.Buffer
+	writer := &videoWebPByteLimitWriter{
+		dst:      &output,
+		maxBytes: 4,
+	}
+	if n, err := writer.Write([]byte("1234")); err != nil || n != 4 {
+		t.Fatalf("exact-limit write got n=%d err=%v, want n=4 err=nil", n, err)
+	}
+	if n, err := writer.Write([]byte("5")); n != 0 || !errors.Is(err, errVideoWebPOutputLimit) {
+		t.Fatalf("over-limit write got n=%d err=%v, want output limit error", n, err)
+	}
+	if output.String() != "1234" {
+		t.Fatalf("writer emitted unexpected bytes %q", output.String())
 	}
 }
