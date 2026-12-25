@@ -1,8 +1,6 @@
 name: Pinterest Mahoraga tests
 
 on:
-  push:
-    branches: [feat/chiru-media-engine-go]
   pull_request:
     branches: [main]
 
