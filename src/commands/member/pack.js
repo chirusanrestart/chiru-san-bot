@@ -7,7 +7,7 @@ import { randomUUID } from "crypto";
 import { createMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 import { sendStickerPack } from "../../services/stickerPack.js";
 import { enqueuePack } from "../../services/packQueue.js";
-import { searchPinterest } from "../../services/pinterestScraper.js";
+import { searchPinterest, isPinterestImageUrl } from "../../services/pinterestScraper.js";
 import { downloadPinterestImage, processStickerPack, isMelissaApiConfigured } from "../../services/melissaApi.js";
 import webp from "node-webpmux";
 import { runFFmpegSticker } from "../../services/ffmpeg.js";
@@ -155,6 +155,8 @@ async function downloadWithYtDlp(pinUrl, file) {
 }
 
 async function download(url, file, pinUrl) {
+    if (!isPinterestImageUrl(url)) throw new Error("URL de imagem Pinterest inválida.");
+
     // Quando autenticada, deixa a Melissa API baixar a imagem no servidor e
     // transmite o arquivo ao bot. Se falhar, os caminhos locais abaixo continuam.
     if (isMelissaApiConfigured()) {
@@ -202,6 +204,9 @@ async function download(url, file, pinUrl) {
         signal: AbortSignal.timeout(20000)
     });
     if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!isPinterestImageUrl(res.url || url)) {
+        throw new Error("O redirecionamento da imagem saiu do domínio Pinterest permitido.");
+    }
     // Grava o corpo da resposta diretamente no armazenamento, sem criar
     // um Buffer com a imagem inteira na RAM.
     if (!res.body) throw new Error("resposta sem conteúdo de imagem");
