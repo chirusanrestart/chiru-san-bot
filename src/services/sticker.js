@@ -11,6 +11,35 @@ import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
 
+export function resolveVideoStickerBackend(value = process.env.CHIRU_VIDEO_STICKER_BACKEND) {
+    const backend = String(value || "").trim().toLowerCase();
+    if (!backend) return "ffmpeg";
+    if (backend === "go" || backend === "ffmpeg") return backend;
+    throw new TypeError("CHIRU_VIDEO_STICKER_BACKEND must be \"go\" or \"ffmpeg\".");
+}
+
+export async function encodeVideoSticker(
+    input,
+    output,
+    maxAnimatedStickerBytes,
+    mediaEngine = tryMediaEngine,
+    fallbackEncoder = encodeAnimatedSticker
+) {
+    if (resolveVideoStickerBackend() === "go") {
+        const args = [input, output, "76"];
+        if (maxAnimatedStickerBytes !== undefined) {
+            args.push(String(maxAnimatedStickerBytes));
+        }
+        const converted = await mediaEngine("video-sticker-webp", args);
+        if (!converted) {
+            throw new Error("The Go video sticker backend was selected, but the media engine binary is unavailable.");
+        }
+        return output;
+    }
+    await fallbackEncoder(input, output, maxAnimatedStickerBytes);
+    return output;
+}
+
 async function removeTemporaryFile(filePath) {
     try {
         await unlink(filePath);
@@ -83,10 +112,11 @@ export async function createSticker(input, output, metadata, type = "image", med
     let temporaryInput = null;
     try {
         if (type === "video") {
-            await encodeAnimatedSticker(
+            await encodeVideoSticker(
                 input,
                 output,
-                maxAnimatedStickerBytes
+                maxAnimatedStickerBytes,
+                mediaEngine
             );
         } else {
             const converted = await mediaEngine(
