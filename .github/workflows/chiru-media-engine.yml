@@ -55,7 +55,7 @@ jobs:
         run: go mod tidy
 
       - name: Test media engine CLI contract
-        run: node --test tests/mediaEngineCli.test.js
+        run: node --test tests/mediaEngineCli.test.js tests/videoStickerBackend.test.js
 
       - name: Test Go packages
         working-directory: media-engine
