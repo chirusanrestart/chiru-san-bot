@@ -40,12 +40,28 @@ async function downloadPinterestImage(url, fetchImpl) {
     const declaredLength = Number(response.headers.get("content-length") || 0);
     if (declaredLength > MAX_IMAGE_BYTES) throw new Error("Imagem excede o limite de 8 MB.");
 
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) {
-        throw new Error("Imagem vazia ou maior que o limite de 8 MB.");
+    if (!response.body) throw new Error("Resposta de imagem sem conteúdo.");
+    const reader = response.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_IMAGE_BYTES) {
+                await reader.cancel();
+                throw new Error("Imagem excede o limite de 8 MB.");
+            }
+            chunks.push(Buffer.from(value));
+        }
+    } finally {
+        reader.releaseLock();
     }
 
-    return { bytes, contentType };
+    if (!totalBytes) throw new Error("Imagem vazia.");
+    return { bytes: Buffer.concat(chunks, totalBytes), contentType };
 }
 
 export async function executePinterest(sock, msg, args = [], {
