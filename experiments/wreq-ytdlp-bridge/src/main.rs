@@ -12,12 +12,12 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         return Err("CHIRU_WREQ_TOKEN must contain at least 32 characters".into());
     }
 
+    let state = AppState::new(token)?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     println!("READY {port}");
     std::io::stdout().flush()?;
 
-    let state = AppState::new(token)?;
     axum::serve(listener, app(state)).await?;
     Ok(())
 }
