@@ -7,6 +7,7 @@ import {
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
+import { getFigSomStickerBudget } from "../../services/stickerLimits.js";
 
 export default {
     name: "figsom",
@@ -41,10 +42,10 @@ export default {
             "figsom-sticker",
             "video",
             {
-                duration: 5,
+                duration: 15.1,
                 animated: true,
                 mimetype: "image/webp",
-                pipeline: "figsom-v1"
+                pipeline: "figsom-v3"
             }
         );
         const cacheAudioReferenceKey = createMessageMediaReferenceKey(
@@ -52,13 +53,13 @@ export default {
             "figsom-audio",
             "video",
             {
-                duration: 5,
+                duration: 15.1,
                 mimetype: "audio/ogg; codecs=opus",
                 pushToTalk: true,
                 channels: 1,
                 sampleRate: 48000,
                 bitrate: 32000,
-                pipeline: "figsom-v1"
+                pipeline: "figsom-v3"
             }
         );
 
@@ -103,6 +104,15 @@ export default {
                 input
             );
 
+            await extractStickerAudio(
+                input,
+                audioOutput,
+                15.1
+            );
+
+            const audioBytes = (await fs.stat(audioOutput)).size;
+            const stickerBudget = getFigSomStickerBudget(audioBytes);
+
             await createSticker(
                 input,
                 stickerOutput,
@@ -110,13 +120,9 @@ export default {
                     packname: "Chiru-san-bot",
                     author: "Chiru-san-bot"
                 },
-                "video"
-            );
-
-            await extractStickerAudio(
-                input,
-                audioOutput,
-                5
+                "video",
+                undefined,
+                stickerBudget
             );
 
             const sticker = await fs.readFile(stickerOutput);
