@@ -145,9 +145,18 @@ COMMIT="$(git ls-remote "$CLONE_URL" "refs/heads/$BRANCH" | cut -f1)" ||
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "O GitHub não retornou um commit válido para a branch $BRANCH."
 
-printf 'Commit do código e do binário: %s\n' "$COMMIT"
+printf 'Commit do código: %s\n' "$COMMIT"
 
-RELEASE_TAG="whatsmeow-test-$COMMIT"
+# Reutiliza binários do último commit que alterou código ou configuração,
+# ignorando commits que modificaram somente este instalador.
+git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
+  fail "Não foi possível buscar o histórico para localizar os binários compatíveis."
+ARTIFACT_COMMIT="$(git -C "$TARGET" log -1 --format=%H "$COMMIT" -- . ':(exclude)scripts/install-whatsmeow-termux.sh')"
+[[ "$ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "Não foi possível identificar o commit dos binários compatíveis."
+printf 'Commit dos binários: %s\n' "$ARTIFACT_COMMIT"
+
+RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
 RELEASE_JSON="$TMP_DIR/release.json"
 printf 'Consultando a publicação pública da compilação...\n'
 RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RELEASE_TAG")" ||
@@ -206,7 +215,7 @@ ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
 [ "$ACTUAL_SHA256" = "$EXPECTED_SHA256" ] ||
   fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
 
-MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$COMMIT"
+MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$ARTIFACT_COMMIT"
 MEDIA_ENGINE_RELEASE_JSON="$TMP_DIR/media-engine-release.json"
 printf 'Consultando o motor multimídia compilado para o mesmo commit...\n'
 MEDIA_ENGINE_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$MEDIA_ENGINE_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$MEDIA_ENGINE_RELEASE_TAG")" ||
@@ -297,7 +306,7 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 
 
-RUST_RELEASE_TAG="chiru-rust-probe-$COMMIT"
+RUST_RELEASE_TAG="chiru-rust-probe-$ARTIFACT_COMMIT"
 RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
 printf 'Consultando o binário Rust pré-compilado...\n'
 RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
@@ -341,7 +350,7 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
+  RUBY_RELEASE_TAG="chiru-ruby-termux-$ARTIFACT_COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
   printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\n'
   RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
