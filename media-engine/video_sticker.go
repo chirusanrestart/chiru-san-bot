@@ -26,9 +26,10 @@ type videoFrameSampler struct {
 	firstPTS        int64
 	lastPTS         int64
 	nextPTS         int64
-	intervalTicks   int64
-	maxDurationTick int64
-	selectedFrames  int
+	intervalTicks      int64
+	maxDurationTick    int64
+	trackDurationTicks int64
+	selectedFrames     int
 }
 
 func newVideoFrameSampler(timescale uint32, trackDuration uint64) (*videoFrameSampler, error) {
@@ -40,16 +41,45 @@ func newVideoFrameSampler(timescale uint32, trackDuration uint64) (*videoFrameSa
 	if err != nil {
 		return nil, err
 	}
-	if trackDuration > 0 && trackDuration < uint64(maxDurationTicks) {
-		maxDurationTicks = int64(trackDuration)
+	trackDurationTicks := int64(0)
+	if trackDuration > 0 {
+		if trackDuration < uint64(maxDurationTicks) {
+			maxDurationTicks = int64(trackDuration)
+			trackDurationTicks = int64(trackDuration)
+		} else {
+			trackDurationTicks = maxDurationTicks
+		}
 	}
 	if maxDurationTicks <= 0 {
 		return nil, errors.New("video track has no usable duration")
 	}
 	return &videoFrameSampler{
-		intervalTicks:   interval,
-		maxDurationTick: maxDurationTicks,
+		intervalTicks:      interval,
+		maxDurationTick:    maxDurationTicks,
+		trackDurationTicks: trackDurationTicks,
 	}, nil
+}
+
+func (s *videoFrameSampler) finalFrameDurationTicks(relativePTS int64) (int64, error) {
+	if s == nil {
+		return 0, errors.New("video frame sampler is nil")
+	}
+	remainingTicks := s.maxDurationTick - relativePTS
+	if remainingTicks <= 0 {
+		return 0, errors.New("video ended without a usable final frame duration")
+	}
+
+	durationTicks := s.intervalTicks
+	if s.trackDurationTicks > relativePTS {
+		durationTicks = s.trackDurationTicks - relativePTS
+	}
+	if durationTicks > remainingTicks {
+		durationTicks = remainingTicks
+	}
+	if durationTicks <= 0 {
+		return 0, errors.New("video final frame duration is invalid")
+	}
+	return durationTicks, nil
 }
 
 func (s *videoFrameSampler) selectFrame(pts int64) (selected, stop bool, err error) {
@@ -149,12 +179,12 @@ func videoTicksToDuration(ticks int64, timescale uint32) (time.Duration, error) 
 	if seconds > math.MaxInt64/int64(time.Second) {
 		return 0, errors.New("video timestamp duration overflows time.Duration")
 	}
-	nanoseconds := seconds*int64(time.Second) +
-		(remainder*int64(time.Second))/scale
-	if nanoseconds < 0 || nanoseconds > math.MaxInt64 {
+	baseNanoseconds := seconds * int64(time.Second)
+	fractionalNanoseconds := (remainder * int64(time.Second)) / scale
+	if baseNanoseconds > math.MaxInt64-fractionalNanoseconds {
 		return 0, errors.New("video timestamp duration overflows time.Duration")
 	}
-	return time.Duration(nanoseconds), nil
+	return time.Duration(baseNanoseconds + fractionalNanoseconds), nil
 }
 
 func videoDurationToTicks(duration time.Duration, timescale uint32) (int64, error) {
@@ -332,12 +362,9 @@ func streamVideoFrames(
 
 	if pendingPixels != nil {
 		relativePTS := pendingPTS - sampler.firstPTS
-		remainingTicks := sampler.maxDurationTick - relativePTS
-		if remainingTicks > sampler.intervalTicks {
-			remainingTicks = sampler.intervalTicks
-		}
-		if remainingTicks <= 0 {
-			return stats, errors.New("video ended without a usable final frame duration")
+			remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS)
+		if remainingErr != nil {
+			return stats, remainingErr
 		}
 		duration, durationErr := videoTicksToDuration(remainingTicks, timescale)
 		if durationErr != nil {
