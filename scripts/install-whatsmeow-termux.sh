@@ -342,6 +342,12 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 
+INSTALL_WREQ_BRIDGE=0
+if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] && grep -q '^CHIRU_WREQ_YTDLP=1$' "$TARGET/.env"; then
+  INSTALL_WREQ_BRIDGE=1
+fi
+
+if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
 WREQ_RELEASE_TAG="chiru-wreq-bridge-$COMMIT"
 WREQ_RELEASE_JSON="$TMP_DIR/wreq-release.json"
 printf 'Consultando a ponte yt-dlp/wreq pré-compilada...\n'
@@ -381,7 +387,7 @@ EXPECTED_WREQ_SHA256="$(awk -v name="$WREQ_BINARY_NAME" '
 ACTUAL_WREQ_SHA256="$(sha256sum "$TMP_DIR/$WREQ_BINARY_NAME" | cut -d ' ' -f 1)"
 [ "$ACTUAL_WREQ_SHA256" = "$EXPECTED_WREQ_SHA256" ] ||
   fail "O checksum da ponte wreq não confere. O arquivo foi rejeitado."
-
+fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
@@ -466,8 +472,10 @@ install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/c
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
 mkdir -p "$TARGET/experiments/wreq-armv7/dist"
 install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
-mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
-install -m 700 "$TMP_DIR/$WREQ_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"
+if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
+  mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
+  install -m 700 "$TMP_DIR/$WREQ_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"
+fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\n'
   dpkg -i "$TMP_DIR/ruby-termux-armv7.deb" ||
