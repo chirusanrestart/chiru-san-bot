@@ -147,13 +147,40 @@ COMMIT="$(git ls-remote "$CLONE_URL" "refs/heads/$BRANCH" | cut -f1)" ||
 
 printf 'Commit do código: %s\n' "$COMMIT"
 
-# Reutiliza binários do último commit que alterou código ou configuração,
-# ignorando commits que modificaram somente este instalador.
+# Localiza o commit ancestral mais recente com o conjunto completo de releases.
+# Mudanças só no instalador ou nos workflows não garantem uma nova publicação.
 git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
   fail "Não foi possível buscar o histórico para localizar os binários compatíveis."
-ARTIFACT_COMMIT="$(git -C "$TARGET" log -1 --format=%H "$COMMIT" -- . ':(exclude)scripts/install-whatsmeow-termux.sh')"
+git -C "$TARGET" fetch --quiet --tags origin ||
+  fail "Não foi possível buscar as tags das compilações publicadas."
+
+ARTIFACT_COMMIT=""
+while IFS= read -r CANDIDATE; do
+  REQUIRED_TAGS=(
+    "refs/tags/whatsmeow-test-$CANDIDATE"
+    "refs/tags/chiru-media-engine-$CANDIDATE"
+    "refs/tags/chiru-rust-probe-$CANDIDATE"
+  )
+  if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
+    REQUIRED_TAGS+=("refs/tags/chiru-ruby-termux-$CANDIDATE")
+  fi
+
+  RELEASE_SET_COMPLETE=1
+  for RELEASE_TAG_REF in "${REQUIRED_TAGS[@]}"; do
+    if ! git -C "$TARGET" show-ref --verify --quiet "$RELEASE_TAG_REF"; then
+      RELEASE_SET_COMPLETE=0
+      break
+    fi
+  done
+
+  if [ "$RELEASE_SET_COMPLETE" -eq 1 ]; then
+    ARTIFACT_COMMIT="$CANDIDATE"
+    break
+  fi
+done < <(git -C "$TARGET" rev-list "$COMMIT")
+
 [[ "$ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
-  fail "Não foi possível identificar o commit dos binários compatíveis."
+  fail "Não existe um conjunto completo de releases públicas para um commit ancestral desta branch."
 printf 'Commit dos binários: %s\n' "$ARTIFACT_COMMIT"
 
 RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
