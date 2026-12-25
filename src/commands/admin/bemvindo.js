@@ -2,19 +2,10 @@ import {
     isWelcomeEnabled,
     setWelcomeEnabled
 } from "../../services/groupWelcome.js";
-
-function normalizeJid(value) {
-    return String(value || "").split(":")[0];
-}
-
-async function isGroupAdmin(sock, jid, sender) {
-    const metadata = await sock.groupMetadata(jid);
-    const senderJid = normalizeJid(sender);
-    return (metadata.participants || []).some(participant =>
-        normalizeJid(participant.id) === senderJid &&
-        (participant.admin === "admin" || participant.admin === "superadmin")
-    );
-}
+import {
+    getMessageParticipantIdentifiers,
+    isGroupAdmin
+} from "../../services/groupAdmin.js";
 
 export default {
     name: "bemvindo",
@@ -34,7 +25,8 @@ export default {
         }
 
         try {
-            if (!(await isGroupAdmin(sock, jid, sender))) {
+            const metadata = await sock.groupMetadata(jid);
+            if (!isGroupAdmin(metadata, getMessageParticipantIdentifiers(msg))) {
                 await sock.sendMessage(jid, {
                     text: "⛔ Apenas administradores do grupo podem configurar as boas-vindas."
                 }, { quoted: msg });
