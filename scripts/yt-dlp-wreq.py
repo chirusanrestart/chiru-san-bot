@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import platform
 import secrets
 import selectors
 import subprocess
@@ -44,7 +45,19 @@ HOP_BY_HOP_HEADERS = frozenset({
     "upgrade",
 })
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DEFAULT_BRIDGE_BINARY = ROOT / "experiments" / "go-utls-ytdlp-bridge" / "dist" / "chiru-http-bridge"
+_MACHINE = platform.machine().lower()
+if _MACHINE in {"armv7l", "armv8l", "arm"}:
+    _BRIDGE_TARGET = "android-armv7"
+elif _MACHINE in {"aarch64", "arm64"}:
+    _BRIDGE_TARGET = "android-arm64"
+elif _MACHINE in {"x86_64", "amd64"}:
+    _BRIDGE_TARGET = "linux-amd64"
+else:
+    _BRIDGE_TARGET = "unknown"
+DEFAULT_BRIDGE_BINARY = (
+    ROOT / "experiments" / "go-utls-ytdlp-bridge" / "dist"
+    / f"chiru-http-bridge-{_BRIDGE_TARGET}"
+)
 
 
 def _encode_header_value(value: str) -> str:
