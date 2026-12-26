@@ -1,16 +1,18 @@
 mod instagram;
 
-use std::{error::Error, path::PathBuf};
+use std::{error::Error, io, path::PathBuf};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
 
-    if args.first().is_some_and(|argument| argument == "instagram-download") {
+    if args.first().map(String::as_str) == Some("instagram-download") {
         if args.len() != 3 {
-            return Err(
-                "Usage: chiru-http-probe instagram-download INSTAGRAM_URL OUTPUT.mp4".into(),
-            );
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Usage: chiru-http-probe instagram-download INSTAGRAM_URL OUTPUT.mp4",
+            )
+            .into());
         }
 
         let output = PathBuf::from(&args[2]);
