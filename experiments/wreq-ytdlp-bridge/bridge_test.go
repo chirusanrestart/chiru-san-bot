@@ -231,7 +231,7 @@ func TestBridgeStreamsResponseBodyIncrementally(t *testing.T) {
 	local := httptest.NewServer(testBridgeHandler(upstream.Client()))
 	defer local.Close()
 
-	request, err := http.NewRequest(http.MethodGet, local.URL+"/request", nil)
+	request, err := http.NewRequest(http.MethodPost, local.URL+"/request", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
