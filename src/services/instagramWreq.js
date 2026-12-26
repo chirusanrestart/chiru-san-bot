@@ -40,7 +40,13 @@ export async function downloadInstagramWithWreq(url, outputPath, {
             windowsHide: true,
             encoding: "utf8"
         });
+    } catch (error) {
+        await unlink(outputPath).catch(() => {});
+        if (error?.code === "ENOENT") return null;
+        throw error;
+    }
 
+    try {
         const info = await stat(outputPath);
         if (!info.isFile() || info.size === 0) {
             throw new Error("Rust wreq did not create a valid Instagram video file.");
@@ -55,7 +61,6 @@ export async function downloadInstagramWithWreq(url, outputPath, {
         };
     } catch (error) {
         await unlink(outputPath).catch(() => {});
-        if (error?.code === "ENOENT") return null;
         throw error;
     }
 }
