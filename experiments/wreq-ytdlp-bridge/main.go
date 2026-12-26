@@ -34,10 +34,6 @@ func run() error {
 		_ = listener.Close()
 		return fmt.Errorf("write ready signal: %w", err)
 	}
-	if err := os.Stdout.Sync(); err != nil {
-		_ = listener.Close()
-		return fmt.Errorf("flush ready signal: %w", err)
-	}
 	log.Printf("[Chiru uTLS] loopback bridge ready on 127.0.0.1:%d", port)
 
 	err = server.Serve(listener)
