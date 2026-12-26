@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { downloadInstagramWithWreq } from "./instagramWreq.js";
+import { resolveInstagramMediaWithWreq } from "./instagramWreq.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -58,25 +58,21 @@ export default class Downloader {
       }
     }
 
-    // Instagram público: tenta o helper Rust/wreq antes do yt-dlp local.
-    // A API Melissa continua sendo a primeira opção acima; conteúdos que exigem
-    // login ou não expõem metadados públicos seguem para o fallback existente.
+    // Instagram público: wreq resolve a URL do CDN; yt-dlp baixa o arquivo final.
+    // Se a página exigir login ou não expuser metadados, o yt-dlp recebe a URL original.
+    let downloadUrl = url;
+    let downloadReferer = isYouTube ? "https://www.youtube.com/" : parsedUrl.origin;
+
     if (isInstagram && type !== "audio") {
-      const wreqOutput = path.join(DOWNLOAD_DIR, randomUUID() + "-instagram-wreq.mp4");
       try {
-        const result = await downloadInstagramWithWreq(url, wreqOutput);
-        if (result) {
-          console.log("[Instagram/wreq] Download público concluído.");
-          return {
-            ...result,
-            title: path.basename(wreqOutput),
-            description: null,
-            thumbnail: null
-          };
+        const mediaUrl = await resolveInstagramMediaWithWreq(url);
+        if (mediaUrl) {
+          downloadUrl = mediaUrl;
+          downloadReferer = "https://www.instagram.com/";
+          console.log("[Instagram/wreq] URL pública do CDN resolvida; download será feito pelo yt-dlp.");
         }
       } catch (error) {
-        await fs.unlink(wreqOutput).catch(() => {});
-        console.warn("[Instagram/wreq] Falhou; tentando yt-dlp local: " + error.message);
+        console.warn("[Instagram/wreq] Resolução falhou; tentando yt-dlp com a URL original: " + error.message);
       }
     }
 
@@ -119,7 +115,7 @@ export default class Downloader {
       "--user-agent",
       "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
       "--referer",
-      isYouTube ? "https://www.youtube.com/" : parsedUrl.origin,
+      downloadReferer,
       "--restrict-filenames",
       "--print", "ChiruTitle:%(title)s",
       "--print", "ChiruDescription:%(description)s",
@@ -151,7 +147,7 @@ export default class Downloader {
     }
 
     // Impede que uma URL iniciada por hífen seja interpretada como opção do yt-dlp.
-    args.push("--", url);
+    args.push("--", downloadUrl);
     return runDownload(args);
   }
 }
