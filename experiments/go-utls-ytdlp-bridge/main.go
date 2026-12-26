@@ -176,8 +176,8 @@ func (b *bridge) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Chiru-Remote-Status", fmt.Sprintf("%d", status))
 	w.Header().Set("X-Chiru-Remote-Reason", http.StatusText(status))
 	finalURL := target
-	if upstream.Request != nil && upstream.Request.RawURL != "" {
-		finalURL = upstream.Request.RawURL
+	if upstream.Response != nil && upstream.Response.Request != nil && upstream.Response.Request.URL != nil {
+		finalURL = upstream.Response.Request.URL.String()
 	}
 	w.Header().Set("X-Chiru-Final-URL", finalURL)
 	w.WriteHeader(http.StatusOK)
