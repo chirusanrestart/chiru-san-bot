@@ -20,7 +20,11 @@ fn invalid_data(message: impl Into<String>) -> io::Error {
 }
 
 fn https_host(value: &str) -> Option<String> {
-    let rest = value.strip_prefix("https://")?;
+    let scheme = value.get(..8)?;
+    if !scheme.eq_ignore_ascii_case("https://") {
+        return None;
+    }
+    let rest = &value[8..];
     let authority = rest.split(|character| matches!(character, '/' | '?' | '#')).next()?;
     let host = authority.rsplit('@').next()?.split(':').next()?.trim_end_matches('.');
     if host.is_empty() {
@@ -62,7 +66,7 @@ fn html_unescape(value: &str) -> String {
 
 fn attribute_value(tag: &str, wanted: &str) -> Option<String> {
     let bytes = tag.as_bytes();
-    let mut index = tag.find("<meta")? + 5;
+    let mut index = 5;
 
     while index < bytes.len() {
         while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/') {
@@ -359,6 +363,15 @@ mod tests {
         assert_eq!(
             extract_public_video_url(html).as_deref(),
             Some("https://scontent.cdninstagram.com/video.mp4?token=a&quality=high")
+        );
+    }
+
+    #[test]
+    fn reads_uppercase_meta_tags_and_tries_the_next_open_graph_field() {
+        let html = r#"<META PROPERTY="og:video:secure_url" CONTENT="https://example.org/no.mp4"><META CONTENT="https://scontent.cdninstagram.com/video.mp4" PROPERTY="og:video">"#;
+        assert_eq!(
+            extract_public_video_url(html).as_deref(),
+            Some("https://scontent.cdninstagram.com/video.mp4")
         );
     }
 
