@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental yt-dlp HTTP backend powered by the Chiru wreq bridge."""
+"""Experimental yt-dlp HTTP backend powered by the Go + uTLS bridge."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ try:
     )
     from yt_dlp.networking.exceptions import HTTPError, TransportError, UnsupportedRequest
 except ImportError as error:
-    print(f"[Chiru wreq] yt-dlp Python package unavailable: {error}", file=sys.stderr)
+    print(f"[Chiru Go uTLS] yt-dlp Python package unavailable: {error}", file=sys.stderr)
     raise SystemExit(86)
 
 
@@ -44,7 +44,7 @@ HOP_BY_HOP_HEADERS = frozenset({
     "upgrade",
 })
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DEFAULT_BRIDGE_BINARY = ROOT / "experiments" / "wreq-ytdlp-bridge" / "dist" / "chiru-wreq-bridge"
+DEFAULT_BRIDGE_BINARY = ROOT / "experiments" / "go-utls-ytdlp-bridge" / "dist" / "chiru-http-bridge"
 
 
 def _encode_header_value(value: str) -> str:
