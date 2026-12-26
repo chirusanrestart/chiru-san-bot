@@ -11,12 +11,11 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-BRIDGE_BINARY = pathlib.Path(
-    os.environ.get(
-        "CHIRU_UTLS_BRIDGE_BIN",
-        os.environ.get("CHIRU_WREQ_BRIDGE_BIN", ""),
-    )
-)
+BRIDGE_BINARY_VALUE = os.environ.get(
+    "CHIRU_UTLS_BRIDGE_BIN",
+    os.environ.get("CHIRU_WREQ_BRIDGE_BIN", ""),
+).strip()
+BRIDGE_BINARY = pathlib.Path(BRIDGE_BINARY_VALUE) if BRIDGE_BINARY_VALUE else None
 
 
 class UpstreamHandler(BaseHTTPRequestHandler):
@@ -26,6 +25,7 @@ class UpstreamHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Integration-Response", "go")
+        self.send_header("X-Integration-Received", self.headers.get("X-Bridge-Integration", ""))
         self.end_headers()
         self.wfile.write(body)
 
@@ -36,7 +36,7 @@ class UpstreamHandler(BaseHTTPRequestHandler):
 @unittest.skipUnless(BRIDGE_BINARY, "set CHIRU_UTLS_BRIDGE_BIN to run binary integration")
 class TestGoBridgeIntegration(unittest.TestCase):
     def setUp(self):
-        if not BRIDGE_BINARY.is_file() or not os.access(BRIDGE_BINARY, os.X_OK):
+        if BRIDGE_BINARY is None or not BRIDGE_BINARY.is_file() or not os.access(BRIDGE_BINARY, os.X_OK):
             self.fail(f"Go bridge binary is missing or not executable: {BRIDGE_BINARY}")
 
         self.upstream = ThreadingHTTPServer(("127.0.0.1", 0), UpstreamHandler)
@@ -108,6 +108,7 @@ class TestGoBridgeIntegration(unittest.TestCase):
             self.assertEqual(response.getheader("X-Chiru-Remote-Status"), "206")
             self.assertEqual(response.getheader("X-Chiru-Final-URL"), target)
             self.assertEqual(response.getheader("X-Integration-Response"), "go")
+            self.assertEqual(response.getheader("X-Integration-Received"), "python-to-go")
             self.assertEqual(response.read(), b"go-utls-bridge-integration-ok")
         finally:
             connection.close()
