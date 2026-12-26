@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
+import { downloadInstagramWithWreq } from "./instagramWreq.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -54,6 +55,28 @@ export default class Downloader {
           await fs.unlink(apiOutput).catch(() => {});
           console.warn(`[Melissa API] Falhou; ativando fallback local: ${error.message}`);
         }
+      }
+    }
+
+    // Instagram público: tenta o helper Rust/wreq antes do yt-dlp local.
+    // A API Melissa continua sendo a primeira opção acima; conteúdos que exigem
+    // login ou não expõem metadados públicos seguem para o fallback existente.
+    if (isInstagram && type !== "audio") {
+      const wreqOutput = path.join(DOWNLOAD_DIR, randomUUID() + "-instagram-wreq.mp4");
+      try {
+        const result = await downloadInstagramWithWreq(url, wreqOutput);
+        if (result) {
+          console.log("[Instagram/wreq] Download público concluído.");
+          return {
+            ...result,
+            title: path.basename(wreqOutput),
+            description: null,
+            thumbnail: null
+          };
+        }
+      } catch (error) {
+        await fs.unlink(wreqOutput).catch(() => {});
+        console.warn("[Instagram/wreq] Falhou; tentando yt-dlp local: " + error.message);
       }
     }
 
