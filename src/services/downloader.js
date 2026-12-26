@@ -148,7 +148,7 @@ function runDownload(args) {
       if (error?.code === "ENOENT") {
         const isBridgeMode = launch.command === "python3";
         const unavailable = new Error(isBridgeMode
-          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_WREQ_YTDLP ou instale Python 3 para usar a ponte experimental."
+          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_UTLS_YTDLP (ou o alias CHIRU_WREQ_YTDLP) ou instale Python 3 para usar a ponte experimental."
           : "yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
         unavailable.code = isBridgeMode ? "PYTHON3_NOT_INSTALLED" : "YTDLP_NOT_INSTALLED";
         reject(unavailable);
