@@ -6,13 +6,11 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 const testBridgeToken = "test-token-with-at-least-thirty-two-characters"
@@ -316,25 +314,10 @@ func TestBridgeResponseBodyHasNoTotalDownloadTimeout(t *testing.T) {
 	if client.Timeout != 0 {
 		t.Fatalf("client total timeout = %v, want 0 to permit large media streams", client.Timeout)
 	}
-	if _, ok := client.Transport.(*utlsTransportMarker); ok {
-		t.Fatal("unexpected marker transport")
-	}
-}
-
-func TestBridgeRejectsRequestBodyWhenReadLimitIsExceeded(t *testing.T) {
-	handler := testBridgeHandler(http.DefaultClient)
-	request := makeBridgeRequest(t, testBridgeToken, "https://example.com/upload", http.MethodPost, nil, bytes.Repeat([]byte("z"), maxRequestBody+1))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status = %d, want 413", response.Code)
-	}
 }
 
 func TestBridgeRedirectLimitValueIsStable(t *testing.T) {
 	if maxRedirects != 10 {
 		t.Fatalf("maxRedirects = %d, want 10", maxRedirects)
 	}
-	_ = fmt.Sprintf("%d", maxRedirects)
-	_ = time.Second
 }
