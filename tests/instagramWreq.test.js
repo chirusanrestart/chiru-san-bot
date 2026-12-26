@@ -73,3 +73,25 @@ test("removes partial output when the Rust helper fails", async () => {
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+
+test("fails when the helper exits successfully without producing an output file", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "chiru instagram wreq "));
+    const output = path.join(directory, "missing-output.mp4");
+
+    try {
+        await assert.rejects(
+            downloadInstagramWithWreq(
+                "https://www.instagram.com/reel/example/",
+                output,
+                {
+                    binaryPath: path.join(directory, "chiru-http-probe"),
+                    execFileImpl: async () => ({ stdout: "bytes=0", stderr: "" })
+                }
+            ),
+            { code: "ENOENT" }
+        );
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
