@@ -190,8 +190,41 @@ func serveBridgeRequest(writer http.ResponseWriter, request *http.Request, token
 	writer.Header().Set("X-Chiru-Final-URL", finalURL)
 
 	writer.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(writer, upstream.Body); err != nil {
+	if err := streamResponseBody(writer, upstream.Body); err != nil {
 		log.Printf("[Chiru uTLS] response stream ended with an error: %v", err)
+	}
+}
+
+func streamResponseBody(writer http.ResponseWriter, body io.Reader) error {
+	flusher, canFlush := writer.(http.Flusher)
+	buffer := make([]byte, 32<<10)
+	emptyReads := 0
+	for {
+		n, readErr := body.Read(buffer)
+		if n > 0 {
+			emptyReads = 0
+			written, writeErr := writer.Write(buffer[:n])
+			if writeErr != nil {
+				return writeErr
+			}
+			if written != n {
+				return io.ErrShortWrite
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		} else if readErr == nil {
+			emptyReads++
+			if emptyReads >= 100 {
+				return io.ErrNoProgress
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return nil
+			}
+			return readErr
+		}
 	}
 }
 
