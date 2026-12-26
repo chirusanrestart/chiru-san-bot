@@ -396,6 +396,10 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 [ "$ACTUAL_RUST_SHA256" = "$EXPECTED_RUST_SHA256" ] ||
   fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
 
+# curl cria o arquivo sem bit de execução; a validação abaixo precisa executar o helper.
+chmod 700 "$TMP_DIR/$RUST_BINARY_NAME" ||
+  fail "Não foi possível marcar o binário Rust como executável."
+
 RUST_HELPER_USAGE="$("$TMP_DIR/$RUST_BINARY_NAME" instagram-resolve 2>&1 || true)"
 case "$RUST_HELPER_USAGE" in
   *"Usage: chiru-http-probe instagram-resolve INSTAGRAM_URL"*)
