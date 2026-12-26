@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: go-avkit-android-\${{ github.ref }}
+  group: go-avkit-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +51,7 @@ jobs:
 
   build:
     needs: test
-    name: \${{ matrix.name }}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -107,24 +107,24 @@ jobs:
       - name: Build pure-Go probe
         working-directory: experiments/go-avkit
         env:
-          GOOS: \${{ matrix.goos }}
-          GOARCH: \${{ matrix.goarch }}
-          GOARM: \${{ matrix.goarm }}
-          CGO_ENABLED: \${{ matrix.cgo_enabled }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: ${{ matrix.cgo_enabled }}
         run: |
-          if [ -n "\${{ matrix.ndk_target }}" ]; then
+          if [ -n "${{ matrix.ndk_target }}" ]; then
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
             export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-            export CC="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang"
-            export CXX="$TOOLCHAIN/\${{ matrix.ndk_target }}-clang++"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
           fi
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w" -o "dist/\${{ matrix.output }}" .
+          go build -trimpath -ldflags="-s -w" -o "dist/${{ matrix.output }}" .
 
       - name: Upload experimental binary
         uses: actions/upload-artifact@v6
         with:
-          name: \${{ matrix.output }}
-          path: experiments/go-avkit/dist/\${{ matrix.output }}
+          name: ${{ matrix.output }}
+          path: experiments/go-avkit/dist/${{ matrix.output }}
           if-no-files-found: error
           retention-days: 14
