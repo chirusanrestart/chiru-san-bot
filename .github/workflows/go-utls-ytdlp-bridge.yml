@@ -83,6 +83,7 @@ jobs:
           GOARM: ${{ matrix.goarm }}
           CGO_ENABLED: "0"
         run: |
+          go mod tidy
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/chiru-http-bridge-${{ matrix.artifact }}" .
           file "dist/chiru-http-bridge-${{ matrix.artifact }}"
