@@ -69,6 +69,11 @@ jobs:
         working-directory: experiments/wreq-armv7
         run: cargo generate-lockfile
 
+      - name: Run Rust helper unit tests
+        if: matrix.name == 'ARM64'
+        working-directory: experiments/wreq-armv7
+        run: cargo test --locked
+
       - name: Build Android executable
         working-directory: experiments/wreq-armv7
         run: |
