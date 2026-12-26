@@ -162,6 +162,7 @@ while IFS= read -r CANDIDATE; do
     "refs/tags/whatsmeow-test-$CANDIDATE"
     "refs/tags/chiru-media-engine-$CANDIDATE"
     "refs/tags/chiru-rust-probe-$CANDIDATE"
+    "refs/tags/go-avkit-$CANDIDATE"
   )
   if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
     REQUIRED_TAGS+=("refs/tags/chiru-ruby-termux-$CANDIDATE")
@@ -378,9 +379,9 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 
-GO_AVKIT_RELEASE_TAG="go-avkit-$COMMIT"
+GO_AVKIT_RELEASE_TAG="go-avkit-$ARTIFACT_COMMIT"
 GO_AVKIT_RELEASE_JSON="$TMP_DIR/go-avkit-release.json"
-printf 'Consultando o decoder Go-avkit compilado para o commit atual...\\n'
+printf 'Consultando o decoder Go-avkit do conjunto de binários...\\n'
 GO_AVKIT_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$GO_AVKIT_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$GO_AVKIT_RELEASE_TAG")" ||
   fail "Falha de rede ao consultar a release Go-avkit."
 
