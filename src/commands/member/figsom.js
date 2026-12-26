@@ -1,12 +1,12 @@
 import { downloadMediaToFile } from "../../utils/download.js";
 import { createSticker } from "../../services/sticker.js";
-import { processFigSomFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
 import {
     extractStickerAudio,
     sendStickerWithAudio
 } from "../../services/stickerAudio.js";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 export default {
     name: "figsom",
@@ -36,6 +36,52 @@ export default {
             return;
         }
 
+        const cacheStickerReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "figsom-sticker",
+            "video",
+            {
+                duration: 5,
+                animated: true,
+                mimetype: "image/webp",
+                pipeline: "figsom-v1"
+            }
+        );
+        const cacheAudioReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "figsom-audio",
+            "video",
+            {
+                duration: 5,
+                mimetype: "audio/ogg; codecs=opus",
+                pushToTalk: true,
+                channels: 1,
+                sampleRate: 48000,
+                bitrate: 32000,
+                pipeline: "figsom-v1"
+            }
+        );
+
+        if (
+            cacheStickerReferenceKey &&
+            cacheAudioReferenceKey &&
+            typeof sock.sendCachedAudioSticker === "function"
+        ) {
+            try {
+                const cached = await sock.sendCachedAudioSticker(
+                    jid,
+                    cacheStickerReferenceKey,
+                    cacheAudioReferenceKey
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .figsom pair");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .figsom falhou; seguindo o processamento normal:", cacheError.message);
+            }
+        }
+
         await sock.sendMessage(
             jid,
             {
@@ -57,25 +103,21 @@ export default {
                 input
             );
 
-            if (isMelissaApiConfigured()) {
-                await processFigSomFile(input, stickerOutput, audioOutput);
-            } else {
-                await createSticker(
-                    input,
-                    stickerOutput,
-                    {
-                        packname: "Chiru-san-bot",
-                        author: "Chiru-san-bot"
-                    },
-                    "video"
-                );
+            await createSticker(
+                input,
+                stickerOutput,
+                {
+                    packname: "Chiru-san-bot",
+                    author: "Chiru-san-bot"
+                },
+                "video"
+            );
 
-                await extractStickerAudio(
-                    input,
-                    audioOutput,
-                    5
-                );
-            }
+            await extractStickerAudio(
+                input,
+                audioOutput,
+                5
+            );
 
             const sticker = await fs.readFile(stickerOutput);
             const audio = await fs.readFile(audioOutput);
@@ -84,7 +126,11 @@ export default {
                 sock,
                 jid,
                 sticker,
-                audio
+                audio,
+                {
+                    sticker: cacheStickerReferenceKey || "",
+                    audio: cacheAudioReferenceKey || ""
+                }
             );
 
         } catch (error) {

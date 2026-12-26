@@ -32,23 +32,25 @@ import { Boom } from "@hapi/boom";
 
 import readline from "node:readline";
 import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 import CommandHandler from "./handlers/CommandHandler.js";
+import { hasInteractiveResponse } from "./services/interactiveResponse.js";
 import { recordGroupMessage } from "./services/groupRanking.js";
 import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
-import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
 import { isEnabled } from "./services/autoSticker.js";
 import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
 import { useSQLiteAuthState } from "./services/baileysAuthStore.js";
+import { startWhatsmeowRuntime } from "./services/whatsmeowRuntime.js";
 
 import { downloadMedia } from "./utils/download.js";
 
 import {
     createSticker,
-    addStickerMetadataBuffer
 } from "./services/sticker.js";
 
 import { sendStickerPack } from "./services/stickerPack.js";
@@ -57,6 +59,7 @@ import { CPU_CONTROL, RESOURCE_CONTROL } from "../config/performance.js";
 import { createCpuLoadController } from "./services/cpuLoadController.js";
 import { createResourceController } from "./services/resourceController.js";
 import { createPerformanceMonitor } from "./services/performanceMonitor.js";
+import { mahoragaEngine } from "./services/mahoragaEngine.js";
 
 let rl = null;
 
@@ -315,6 +318,8 @@ const resourceController = createResourceController({
     }
 });
 
+mahoragaEngine.setMemoryLimitProvider(() => resourceController.getMemoryLimitBytes() || os.totalmem());
+
 function hasCpuCapacity() {
     return (
         activeMessageTasks + activeAutoStickerJobs <
@@ -333,9 +338,15 @@ if (CPU_CONTROL.enabled !== false) {
 }
 
 if (RESOURCE_CONTROL.enabled !== false) {
-    resourceController.start().catch(error => {
-        console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
-    });
+    resourceController.start()
+        .then(() => {
+            mahoragaEngine.start(["auto-sticker"]);
+            console.log("🧠 Mahoraga carregou o aprendizado persistente do auto-sticker.");
+        })
+        .catch(error => {
+            console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
+            mahoragaEngine.start(["auto-sticker"]);
+        });
 }
 
 async function scheduleAutoSticker(sock, msg) {
@@ -387,7 +398,7 @@ function scheduleAutoStickerFlush(sock, jid) {
 
 function drainAutoStickerJobs() {
     while (
-        activeAutoStickerJobs < AUTO_STICKER_CONCURRENCY &&
+        activeAutoStickerJobs < mahoragaEngine.getConcurrency("auto-sticker", AUTO_STICKER_CONCURRENCY) &&
         hasCpuCapacity() &&
         autoStickerJobs.length > 0
     ) {
@@ -395,7 +406,9 @@ function drainAutoStickerJobs() {
         activeAutoStickerJobs++;
 
         Promise.resolve()
-            .then(() => performanceMonitor.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg)))
+            .then(() => performanceMonitor.measure("auto-sticker", () =>
+                mahoragaEngine.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg))
+            ))
             .catch(error => {
                 console.error("❌ Erro auto-sticker:", error);
             })
@@ -422,6 +435,7 @@ function drainAutoStickerJobs() {
 function isRelevantMessage(msg) {
     const message = msg.message;
     if (!message) return false;
+    if (hasInteractiveResponse(message)) return true;
 
     const text =
         message.conversation ||
@@ -554,7 +568,8 @@ async function flushAutoSticker(sock, jid) {
         await sendStickerPack(sock, jid, stickers, {
             name: "chiru san bot",
             publisher: "Chiru-san Bot",
-            description: "🌸 Chiru-san Bot"
+            description: "🌸 Chiru-san Bot",
+            localOnly: true
         });
 
         console.log(`✅ Sticker pack enviado com ${stickers.length} sticker(s)`);
@@ -594,35 +609,6 @@ async function createAutoSticker(sock, msg) {
 
         const media = await performanceMonitor.measure("download-midia", () => downloadMedia(video || image, type));
 
-        if (isMelissaApiConfigured()) {
-            try {
-                const remote = await performanceMonitor.measure("api-midia", () => processMedia("sticker", media, {
-                    animated: type === "video",
-                    packname: "chiru san bot",
-                    publisher: msg.pushName || "Usuário"
-                }));
-                const sticker = await addStickerMetadataBuffer(
-                    remote.data,
-                    "chiru san bot",
-                    msg.pushName || "Usuário"
-                );
-
-                if (!autoStickerBuffers.has(jid)) {
-                    autoStickerBuffers.set(jid, []);
-                }
-
-                const queue = autoStickerBuffers.get(jid);
-                queue.push(sticker);
-                console.log(`☁️ Auto-sticker processado na nuvem; fila: ${queue.length}`);
-                return true;
-            } catch (remoteError) {
-                console.warn(
-                    "[Melissa API/auto-sticker] Falhou; usando conversão local:",
-                    remoteError.message
-                );
-            }
-        }
-
         await fs.writeFile(input, media);
 
         await performanceMonitor.measure("ffmpeg-sticker", () => createSticker(
@@ -655,6 +641,451 @@ async function createAutoSticker(sock, msg) {
     }
 }
 
+const WHATSMEOW_DOWNLOAD_FIELDS = {
+    imageMessage: "image",
+    videoMessage: "video",
+    audioMessage: "audio",
+    documentMessage: "document",
+    stickerMessage: "sticker",
+    stickerPackMessage: "sticker_pack"
+};
+
+function attachWhatsmeowMediaDownloads(message, runtime, seen = new WeakSet()) {
+    if (!message || typeof message !== "object" || seen.has(message)) return;
+    seen.add(message);
+
+    for (const [field, mediaKind] of Object.entries(WHATSMEOW_DOWNLOAD_FIELDS)) {
+        const media = message[field];
+        if (!media || typeof media !== "object") continue;
+        Object.defineProperty(media, "__whatsmeowDownload", {
+            configurable: true,
+            enumerable: false,
+            value: () => runtime.downloadMedia(media, mediaKind)
+        });
+        if (field === "stickerPackMessage") {
+            Object.defineProperty(media, "__whatsmeowDownloadThumbnail", {
+                configurable: true,
+                enumerable: false,
+                value: () => runtime.downloadStickerPackThumbnail(media)
+            });
+        }
+    }
+
+    for (const value of Object.values(message)) {
+        if (value && typeof value === "object") {
+            attachWhatsmeowMediaDownloads(value, runtime, seen);
+        }
+    }
+}
+
+async function prepareWhatsmeowMediaFile(source) {
+    let value = source;
+    if (value && typeof value === "object" &&
+        !Buffer.isBuffer(value) && !(value instanceof Uint8Array)) {
+        value = value.url ?? value.data ?? value.buffer ?? value;
+    }
+    if (value instanceof ArrayBuffer) value = new Uint8Array(value);
+
+    const makeTemporaryFile = async data => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), "chiru-whatsmeow-send-"));
+        const mediaPath = path.join(directory, "media.bin");
+        try {
+            await fs.writeFile(mediaPath, data, { mode: 0o600 });
+        } catch (error) {
+            await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+            throw error;
+        }
+        return {
+            mediaPath,
+            cleanup: () => fs.rm(directory, { recursive: true, force: true })
+        };
+    };
+
+    if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+        return makeTemporaryFile(value);
+    }
+
+    if (typeof value !== "string" || !value.trim()) {
+        throw new TypeError("O conteúdo da mídia precisa ser Buffer, Uint8Array, caminho local ou URL HTTP(S).");
+    }
+
+    let parsed;
+    try {
+        parsed = new URL(value);
+    } catch {
+        parsed = null;
+    }
+
+    if (parsed && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+        const response = await fetch(parsed, {
+            signal: AbortSignal.timeout(5 * 60_000),
+            redirect: "follow"
+        });
+        if (!response.ok) {
+            throw new Error(`Falha ao buscar mídia (${response.status} ${response.statusText}).`);
+        }
+        return makeTemporaryFile(Buffer.from(await response.arrayBuffer()));
+    }
+
+    const mediaPath = path.resolve(value);
+    const metadata = await fs.stat(mediaPath);
+    if (!metadata.isFile()) throw new Error("O caminho informado não é um arquivo regular.");
+    return { mediaPath, cleanup: async () => {} };
+}
+
+function uint32Option(...values) {
+    for (const value of values) {
+        const number = Number(value);
+        if (Number.isSafeInteger(number) && number > 0 && number <= 0xffffffff) {
+            return number;
+        }
+    }
+    return 0;
+}
+
+function base64Option(...values) {
+    for (const value of values) {
+        if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+            return Buffer.from(value).toString("base64");
+        }
+    }
+    return undefined;
+}
+
+async function startWhatsmeowBotInternal() {
+    let runtime = null;
+    let pairingPromptActive = false;
+    let pairingPromptPending = false;
+    let shuttingDown = false;
+
+    const sock = {
+        async sendCachedMedia(jid, mediaKind, cacheReferenceKey, mediaOptions = {}) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendCachedMedia(jid, mediaKind, cacheReferenceKey, mediaOptions);
+        },
+
+        async sendStickerPackPayload(jid, stickerPack) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendStickerPackPayload(jid, stickerPack);
+        },
+
+        async sendRawMessage(jid, message) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendRawMessage(jid, message);
+        },
+
+        async sendPresenceUpdate(state) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendPresence(state);
+        },
+
+        async sendChatPresenceUpdate(jid, state, media = "") {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendChatPresence(jid, state, media);
+        },
+
+        async groupMetadata(jid) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.getGroupInfo(jid);
+        },
+
+        async groupFetchAllParticipating() {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            const groups = await runtime.getJoinedGroups();
+            return Object.fromEntries((groups || []).filter(group => group?.id).map(group => [group.id, group]));
+        },
+
+        async sendPollCreation(jid, name, options, selectableCount = 1) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendPollCreation(jid, name, options, selectableCount);
+        },
+
+        async sendCachedAudioSticker(jid, cacheStickerReferenceKey, cacheAudioReferenceKey) {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            return runtime.sendCachedAudioSticker(jid, cacheStickerReferenceKey, cacheAudioReferenceKey);
+        },
+
+        async sendAudioSticker(jid, sticker, audio, cacheStickerReferenceKey = "", cacheAudioReferenceKey = "") {
+            if (!runtime) {
+                throw new Error("O runtime Whatsmeow ainda não está inicializado.");
+            }
+            const preparedSticker = await prepareWhatsmeowMediaFile(sticker);
+            let preparedAudio = null;
+            try {
+                preparedAudio = await prepareWhatsmeowMediaFile(audio);
+                return await runtime.sendAudioSticker(
+                    jid,
+                    preparedSticker.mediaPath,
+                    preparedAudio.mediaPath,
+                    cacheStickerReferenceKey,
+                    cacheAudioReferenceKey
+                );
+            } finally {
+                await preparedAudio?.cleanup().catch(() => {});
+                await preparedSticker.cleanup().catch(() => {});
+            }
+        },
+
+        async sendMessage(jid, content, options = {}) {
+            if (!content || typeof content !== "object") {
+                throw new TypeError("Conteúdo de mensagem Whatsmeow inválido.");
+            }
+
+            const mediaFields = ["image", "video", "audio", "document", "sticker"];
+            const selectedMedia = mediaFields.filter(field => content[field] != null);
+
+            let result;
+            if (content.react != null) {
+                const reaction = content.react;
+                if (!reaction?.key?.id || typeof reaction.text !== "string") {
+                    throw new TypeError("A reação Whatsmeow precisa de texto e da chave da mensagem original.");
+                }
+                result = await runtime.sendReaction(
+                    reaction.key.remoteJid || jid,
+                    reaction.text,
+                    reaction.key
+                );
+            } else if (selectedMedia.length === 0) {
+                if (typeof content.text !== "string") {
+                    throw new Error("O conteúdo Whatsmeow precisa ser texto, uma reação ou uma mídia suportada.");
+                }
+                if (content.edit != null) {
+                    const editId = typeof content.edit === "string" ? content.edit : content.edit.id;
+                    if (!editId) throw new TypeError("A edição Whatsmeow precisa do ID da mensagem original.");
+                    if (typeof content.edit === "object" && content.edit.fromMe === false) {
+                        throw new Error("O Whatsmeow só pode editar mensagens enviadas pelo próprio bot.");
+                    }
+                    result = await runtime.editText(jid, content.text, editId);
+                } else {
+                    const quoted = options?.quoted;
+                    const quotedKey = quoted?.key;
+                    const mentions = Array.isArray(content.mentions)
+                        ? content.mentions.filter(value => typeof value === "string" && value.trim())
+                        : [];
+                    if ((quotedKey?.id && quoted?.message) || mentions.length > 0) {
+                        const contextInfo = {};
+                        if (quotedKey?.id && quoted?.message) {
+                            contextInfo.stanzaID = quotedKey.id;
+                            contextInfo.remoteJID = quotedKey.remoteJid || jid;
+                            contextInfo.quotedMessage = quoted.message;
+                            if (quotedKey.participant) contextInfo.participant = quotedKey.participant;
+                        }
+                        if (mentions.length) contextInfo.mentionedJID = mentions;
+                        result = await runtime.sendRawMessage(jid, {
+                            extendedTextMessage: {
+                                text: content.text,
+                                contextInfo
+                            }
+                        });
+                    } else {
+                        result = await runtime.sendText(jid, content.text);
+                    }
+                }
+            } else {
+                if (selectedMedia.length !== 1) {
+                    throw new Error("Envie somente um tipo de mídia por mensagem Whatsmeow.");
+                }
+
+                const mediaKind = selectedMedia[0];
+                const media = content[mediaKind];
+                const prepared = await prepareWhatsmeowMediaFile(media);
+                try {
+                    const defaults = {
+                        image: "image/jpeg",
+                        video: "video/mp4",
+                        audio: "audio/mpeg",
+                        document: "application/octet-stream",
+                        sticker: "image/webp"
+                    };
+                    const mediaOptions = {
+                        Mimetype: String(content.mimetype || media?.mimetype || defaults[mediaKind]),
+                        Caption: typeof content.caption === "string"
+                            ? content.caption
+                            : (typeof content.text === "string" ? content.text : ""),
+                        Seconds: uint32Option(content.seconds, media?.seconds),
+                        Width: uint32Option(content.width, media?.width),
+                        Height: uint32Option(content.height, media?.height),
+                        GIFPlayback: Boolean(content.gifPlayback),
+                        PushToTalk: Boolean(content.ptt),
+                        Title: String(content.title || media?.title || ""),
+                        FileName: String(content.fileName || media?.fileName || media?.filename || ""),
+                        PageCount: uint32Option(content.pageCount, media?.pageCount),
+                        StickerAnimated: Boolean(content.isAnimated || media?.isAnimated),
+                        StickerAvatar: Boolean(content.isAvatar || media?.isAvatar),
+                        StickerAI: Boolean(content.isAiSticker || media?.isAiSticker),
+                        StickerLottie: Boolean(content.isLottie || media?.isLottie),
+                        StickerEmojis: String(content.emojis || media?.emojis || "")
+                    };
+
+                    const jpegThumbnail = base64Option(content.jpegThumbnail, media?.jpegThumbnail);
+                    const waveform = base64Option(content.waveform, media?.waveform);
+                    const firstFrameSidecar = base64Option(content.firstFrameSidecar, media?.firstFrameSidecar);
+                    const pngThumbnail = base64Option(content.pngThumbnail, media?.pngThumbnail);
+                    if (jpegThumbnail) mediaOptions.JPEGThumbnail = jpegThumbnail;
+                    if (waveform) mediaOptions.Waveform = waveform;
+                    if (firstFrameSidecar) mediaOptions.StickerFirstFrameSidecar = firstFrameSidecar;
+                    if (pngThumbnail) mediaOptions.StickerPNGThumbnail = pngThumbnail;
+                    mediaOptions.StickerFirstFrameLength = uint32Option(
+                        content.firstFrameLength,
+                        media?.firstFrameLength
+                    );
+
+                    result = await runtime.sendMedia(
+                        jid,
+                        prepared.mediaPath,
+                        mediaKind,
+                        mediaOptions,
+                        typeof content.mediaCacheKey === "string" ? content.mediaCacheKey : ""
+                    );
+                } finally {
+                    await prepared.cleanup().catch(() => {});
+                }
+            }
+
+            return {
+                key: {
+                    remoteJid: jid,
+                    id: result?.messageId || randomUUID(),
+                    fromMe: true
+                }
+            };
+        }
+    };
+
+    const commandHandler = new CommandHandler(sock);
+    await commandHandler.loadCommands();
+
+    const askForPairingPhone = () => {
+        if (pairingPromptActive || shuttingDown) return;
+        if (!runtime) {
+            pairingPromptPending = true;
+            return;
+        }
+
+        pairingPromptActive = true;
+        getReadline().question(
+            "Digite o número do WhatsApp com código do país e DDD (somente dígitos): ",
+            async phoneNumber => {
+                pairingPromptActive = false;
+                if (shuttingDown) return;
+                try {
+                    await runtime.pairPhone(phoneNumber);
+                } catch (error) {
+                    console.error("❌ Não foi possível solicitar o código de pareamento:", error?.message || error);
+                    askForPairingPhone();
+                }
+            }
+        );
+    };
+
+    runtime = await startWhatsmeowRuntime({
+        onEvent: event => {
+            switch (event.event) {
+                case "pairing_required":
+                    console.log("📱 Whatsmeow conectado. É necessário vincular o aparelho pelo código.");
+                    askForPairingPhone();
+                    break;
+                case "pairing_code":
+                    console.log("\n🔐 Código de pareamento WhatsApp:");
+                    console.log(event.code);
+                    console.log("No celular: Dispositivos conectados > Conectar dispositivo > Conectar com número.");
+                    console.log("O código é temporário. Use-o logo após aparecer.\n");
+                    break;
+                case "pairing_code_refresh_required":
+                    runtime?.refreshPairingCode().catch(error => {
+                        console.error("❌ Falha atualizando o código de pareamento:", error?.message || error);
+                    });
+                    break;
+                case "pairing_success":
+                    console.log("✅ Pareamento aceito pelo WhatsApp. Aguardando a conexão autenticada...");
+                    break;
+                case "connected":
+                    console.log("🟢 Whatsmeow conectado!" + (event.jid ? " Conta: " + event.jid : ""));
+                    break;
+                case "disconnected":
+                    console.warn("⚠️ Whatsmeow desconectado. A biblioteca tentará reconectar.");
+                    break;
+                case "pairing_timeout":
+                    console.warn("⌛ A janela de pareamento expirou. Reinicie o processo para tentar novamente.");
+                    break;
+                case "pairing_error":
+                    console.error("❌ Erro no pareamento WhatsApp:", event.error || "erro desconhecido");
+                    break;
+                case "fatal":
+                    console.error("💥 Falha fatal no runtime Whatsmeow:", event.error || "erro desconhecido");
+                    break;
+                default:
+                    console.log("ℹ️ Evento Whatsmeow:", event.event || "desconhecido");
+            }
+        },
+        onMessage: async incoming => {
+            const msg = {
+                key: incoming.key,
+                message: incoming.message,
+                pushName: incoming.pushName || "",
+                messageTimestamp: incoming.messageTimestamp || 0
+            };
+            attachWhatsmeowMediaDownloads(msg.message, runtime);
+            const text = msg.message?.conversation ||
+                msg.message?.extendedTextMessage?.text ||
+                "";
+            const hasMedia = Object.keys(WHATSMEOW_DOWNLOAD_FIELDS)
+                .some(field => Boolean(msg.message?.[field]));
+            const hasInteraction = hasInteractiveResponse(msg.message);
+            if ((!text || !text.trim()) && !hasMedia && !hasInteraction) return;
+
+            rememberMessage(msg);
+            performanceMonitor.measure("ranking", () => recordGroupMessage(msg)).catch(error => {
+                console.error("❌ Falha registrando mensagem no ranking:", error);
+            });
+            scheduleMessage(sock, commandHandler, msg);
+        },
+        onExit: ({ code, signal }) => {
+            const unexpectedExit = !shuttingDown;
+            shuttingDown = true;
+            if (activeSocket === sock) activeSocket = null;
+            commandHandler.groupInactivity.clear();
+            if (unexpectedExit) {
+                console.error("❌ Processo Whatsmeow encerrado (código " + (code ?? "null") +
+                    ", sinal " + (signal ?? "null") + ").");
+            }
+        }
+    });
+
+    activeSocket = sock;
+    process.once("exit", () => {
+        if (runtime?.child && runtime.child.exitCode === null) {
+            runtime.child.kill("SIGTERM");
+        }
+    });
+
+    if (pairingPromptPending) {
+        pairingPromptPending = false;
+        askForPairingPhone();
+    }
+
+    console.log("🚀 Runtime Whatsmeow iniciado. Baileys permanece inalterado e é o padrão.");
+    return runtime;
+}
+
 async function startBotInternal() {
     try {
         const initialPacks = await getMegapackHistory();
@@ -665,6 +1096,11 @@ async function startBotInternal() {
 
     await groupMetadataCache.loadFromDisk();
     console.log("💾 Cache de metadados carregado (RAM + disco quando disponível).");
+
+    if (String(process.env.WHATSAPP_ENGINE || "baileys").trim().toLowerCase() === "whatsmeow") {
+        await startWhatsmeowBotInternal();
+        return;
+    }
 
     const { state, saveCreds } = await useSQLiteAuthState({ legacyDirectory: "./auth" });
 

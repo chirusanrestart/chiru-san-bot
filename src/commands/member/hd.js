@@ -4,6 +4,7 @@ import { processMedia, isMelissaApiConfigured } from "../../services/melissaApi.
 
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 
 export default {
@@ -45,14 +46,50 @@ export default {
         }
 
 
-        await sock.sendMessage(
-            jid,
+        const caption = "🌈✨ HD • cores realçadas";
+        const cacheReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "hd",
+            "image",
             {
-                text:
-                    "🌈✨ Deixando a imagem bem vivinha..."
+                profile: "balanced",
+                caption,
+                mimetype: "image/jpeg",
+                pipeline: "hd-balanced-v1"
             }
         );
 
+        if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+            try {
+                const cached = await sock.sendCachedMedia(
+                    jid,
+                    "image",
+                    cacheReferenceKey,
+                    { Mimetype: "image/jpeg", Caption: caption }
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .hd");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .hd falhou; seguindo o processamento normal:", cacheError.message);
+            }
+        }
+
+        await sock.sendMessage(
+            jid,
+            {
+                text: "🌈✨ Deixando a imagem bem vivinha..."
+            }
+        );
+
+        const sendHDImage = async imageData => {
+            const payload = { image: imageData, caption };
+            if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                payload.mediaCacheKey = cacheReferenceKey;
+            }
+            return sock.sendMessage(jid, payload);
+        };
 
         const id =
             randomUUID();
@@ -87,10 +124,7 @@ export default {
             if (isMelissaApiConfigured()) {
                 try {
                     const remote = await processMedia("hd", media, { profile: "balanced" });
-                    await sock.sendMessage(jid, {
-                        image: remote.data,
-                        caption: "🌈✨ HD • cores realçadas"
-                    });
+                    await sendHDImage(remote.data);
                     return;
                 } catch (remoteError) {
                     console.warn("[Melissa API/.hd] Falhou; usando processamento local:", remoteError.message);
@@ -115,15 +149,7 @@ export default {
                 );
 
 
-            await sock.sendMessage(
-                jid,
-                {
-                    image: result,
-
-                    caption:
-                        "🌈✨ HD • cores realçadas"
-                }
-            );
+            await sendHDImage(result);
 
 
         } catch (error) {

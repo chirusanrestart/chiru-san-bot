@@ -1,7 +1,8 @@
 import fs from "node:fs";
-import { downloadContentFromMessage } from "@whiskeysockets/baileys";
+import { downloadMedia } from "../../utils/download.js";
 import { webpToImage } from "../../services/ffmpeg.js";
 import { processMedia, isMelissaApiConfigured } from "../../services/melissaApi.js";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 
 export default {
@@ -29,6 +30,33 @@ export default {
         }
 
 
+        const cacheReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "toimg",
+            "sticker",
+            {
+                output: "image/png",
+                pipeline: "toimg-v1"
+            }
+        );
+
+        if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+            try {
+                const cached = await sock.sendCachedMedia(
+                    msg.key.remoteJid,
+                    "image",
+                    cacheReferenceKey,
+                    { Mimetype: "image/png" }
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .toimg");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .toimg falhou; seguindo a conversão normal:", cacheError.message);
+            }
+        }
+
         const id = Date.now();
 
 
@@ -46,27 +74,14 @@ export default {
 
         try {
 
-            const stream =
-                await downloadContentFromMessage(
-                    quoted.stickerMessage,
-                    "sticker"
-                );
-
-
-            const chunks = [];
-
-
-            for await (const chunk of stream) {
-                chunks.push(chunk);
-            }
-
-
-
-            const media = Buffer.concat(chunks);
+            const media = await downloadMedia(quoted.stickerMessage, "sticker");
             if (isMelissaApiConfigured()) {
                 try {
-                    const remote = await processMedia("toimg", media);
-                    await sock.sendMessage(msg.key.remoteJid, { image: remote.data });
+                    const payload = { image: remote.data, mimetype: "image/png" };
+                    if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                        payload.mediaCacheKey = cacheReferenceKey;
+                    }
+                    await sock.sendMessage(msg.key.remoteJid, payload);
                     return;
                 } catch (remoteError) {
                     console.warn("[Melissa API/.toimg] Falhou; usando conversão local:", remoteError.message);
@@ -82,12 +97,14 @@ export default {
             );
 
 
-            await sock.sendMessage(
-                msg.key.remoteJid,
-                {
-                    image: fs.readFileSync(output)
-                }
-            );
+            const payload = {
+                image: fs.readFileSync(output),
+                mimetype: "image/png"
+            };
+            if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                payload.mediaCacheKey = cacheReferenceKey;
+            }
+            await sock.sendMessage(msg.key.remoteJid, payload);
 
 
         } catch (error) {

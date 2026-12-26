@@ -7,6 +7,7 @@ import { isOwnerMessage } from "../services/ownerAuth.js";
 import { handleLoteMessage } from "../services/loteCollector.js";
 import { akinatorService } from "../services/akinator.js";
 import { GroupInactivityManager } from "../services/groupInactivity.js";
+import { extractInteractiveResponseId } from "../services/interactiveResponse.js";
 
 const ALWAYS_ALLOWED_WHEN_OFF = new Set(["on", "off", "ban", "kick", "remover", "identificador", "painel"]);
 
@@ -149,13 +150,12 @@ export default class CommandHandler {
     async handle(msg) {
         if (await handleLoteMessage(this.sock, msg)) return;
 
-        const buttonId =
-            msg.message?.buttonsResponseMessage?.selectedButtonId ||
-            msg.message?.templateButtonReplyMessage?.selectedId;
+        const buttonId = extractInteractiveResponseId(msg.message);
         const buttonText = buttonId === "aki_back" ? ".aki voltar"
             : buttonId === "aki_exit" ? ".aki sair"
             : null;
         const text = buttonText ||
+            buttonId ||
             msg.message?.conversation ||
             msg.message?.extendedTextMessage?.text ||
             msg.message?.imageMessage?.caption ||

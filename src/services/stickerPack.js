@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 
 import { zipStickerFiles } from "./zipWorker.js";
 import { processMedia, isMelissaApiConfigured } from "./melissaApi.js";
+import { sendStickerBatch } from "./stickerTransport.js";
 
 import { proto } from "@whiskeysockets/baileys/WAProto/index.js";
 
@@ -328,14 +329,27 @@ async function encryptFileToDisk(
     }
 }
 
+export function shouldUseRemoteThumbnail(options = {}) {
+    return options.localOnly !== true && isMelissaApiConfigured();
+}
+
 async function createThumbnail(
-    webpBuffer
+    webpBuffer,
+    options = {}
 ) {
-    if (isMelissaApiConfigured()) {
+    if (shouldUseRemoteThumbnail(options)) {
         try {
-            const remote = await processMedia("thumbnail", webpBuffer);
-            if (remote.data.length > 0) return remote.data;
-            throw new Error("A API retornou uma miniatura vazia.");
+            const remote = await processMedia("thumbnail", webpBuffer, {
+                width: 252,
+                height: 252
+            });
+            if (
+                remote.data.length > 0 &&
+                String(remote.contentType || "").toLowerCase().startsWith("image/jpeg")
+            ) {
+                return remote.data;
+            }
+            throw new Error("A API não retornou uma miniatura JPEG válida.");
         } catch (error) {
             console.warn("[Melissa API/Pack thumbnail] Falhou; usando fallback local:", error.message);
         }
@@ -413,7 +427,8 @@ async function createThumbnail(
 export async function createStickerPack(
     sock,
     stickers,
-    options = {}
+    options = {},
+    jid = ""
 ) {
 
     if (
@@ -443,12 +458,15 @@ export async function createStickerPack(
         );
     }
 
+    const supportsWhatsmeowNativePacks =
+        typeof sock?.sendStickerPackPayload === "function";
+
     if (
-        typeof sock.waUploadToServer !==
-        "function"
+        !supportsWhatsmeowNativePacks &&
+        typeof sock?.waUploadToServer !== "function"
     ) {
         throw new Error(
-            "Este Baileys não expôs sock.waUploadToServer"
+            "O transporte não oferece upload para criar um pacote nativo de figurinhas."
         );
     }
 
@@ -618,64 +636,90 @@ export async function createStickerPack(
     for (const fileName of Object.keys(stickerFiles)) delete stickerFiles[fileName];
 
     let encryptedPack;
-    try {
-        encryptedPack = await encryptFileToDisk(
-            zipFile.filePath,
-            "sticker-pack"
-        );
-    } finally {
-        await fs.unlink(zipFile.filePath).catch(() => {});
+    if (!supportsWhatsmeowNativePacks) {
+        try {
+            encryptedPack = await encryptFileToDisk(
+                zipFile.filePath,
+                "sticker-pack"
+            );
+        } finally {
+            await fs.unlink(zipFile.filePath).catch(() => {});
+        }
     }
 
     let uploadedPack;
 
-    try {
-
-        uploadedPack =
-            await sock.waUploadToServer(
+    if (!supportsWhatsmeowNativePacks) {
+        try {
+            uploadedPack = await sock.waUploadToServer(
                 encryptedPack.filePath,
                 {
-                    fileEncSha256B64:
-                        encryptedPack
-                            .fileEncSha256
-                            .toString(
-                                "base64"
-                            ),
-
-                    mediaType:
-                        "sticker-pack",
-
-                    timeoutMs:
-                        120000
+                    fileEncSha256B64: encryptedPack.fileEncSha256.toString("base64"),
+                    mediaType: "sticker-pack",
+                    timeoutMs: 120000
                 }
             );
-
-    } finally {
-
-        await fs.unlink(
-            encryptedPack.filePath
-        ).catch(
-            () => {}
-        );
+        } finally {
+            await fs.unlink(encryptedPack.filePath).catch(() => {});
+        }
     }
 
-    
+    let thumbnail;
+    try {
+        thumbnail = await createThumbnail(cover, options);
+    } catch (error) {
+        if (supportsWhatsmeowNativePacks) {
+            await fs.unlink(zipFile.filePath).catch(() => {});
+        }
+        throw error;
+    }
 
-    const thumbnail =
-        await createThumbnail(
-            cover
+    if (supportsWhatsmeowNativePacks) {
+        if (!jid) {
+            await fs.unlink(zipFile.filePath).catch(() => {});
+            throw new Error("O destinatário do pacote de figurinhas não foi informado.");
+        }
+
+        const thumbnailPath = path.join(
+            os.tmpdir(),
+            `sticker-pack-${stickerPackId}-thumbnail.jpg`
         );
 
-    
+        try {
+            await fs.writeFile(thumbnailPath, thumbnail, { flag: "wx" });
+            await sock.sendStickerPackPayload(jid, {
+                // Node prepara o ZIP; o runtime Go valida, cifra e faz os dois uploads.
+                // A mesma MediaKey do ZIP é reutilizada na thumbnail dentro do Go.
+                packPath: zipFile.filePath,
+                thumbnailPath,
+                cacheReferenceKey: options.cacheReferenceKey || "",
+                metadata: {
+                    stickerPackID: stickerPackId,
+                    name: options.name || "chiru san bot",
+                    publisher: options.publisher || "Melissa",
+                    packDescription: options.description || "🌸 Chiru-san Bot",
+                    stickerPackOrigin: "USER_CREATED",
+                    stickerPackSize: String(zipLength),
+                    stickers: stickerMetadata,
+                    trayIconFileName,
+                    imageDataHash: sha256(thumbnail).toString("base64")
+                }
+            });
+        } finally {
+            await Promise.all([
+                fs.unlink(zipFile.filePath).catch(() => {}),
+                fs.unlink(thumbnailPath).catch(() => {})
+            ]);
+        }
 
-    const encryptedThumbnail =
-        await encryptBuffer(
-            thumbnail,
+        return null;
+    }
 
-            "thumbnail-sticker-pack",
-
-            encryptedPack.mediaKey
-        );
+    const encryptedThumbnail = await encryptBuffer(
+        thumbnail,
+        "thumbnail-sticker-pack",
+        encryptedPack.mediaKey
+    );
 
     let uploadedThumbnail;
 
@@ -796,63 +840,66 @@ export async function createStickerPack(
     return stickerPackMessage;
 }
 
+async function sendStickerPackNatively(
+    sock,
+    jid,
+    stickers,
+    options = {}
+) {
+    const packs = chunk(stickers, MAX_STICKERS_PER_PACK);
+
+    for (const pack of packs) {
+        const message = await createStickerPack(sock, pack, options);
+
+        // O pacote já foi enviado pelo Baileys; libera os buffers processados.
+        pack.length = 0;
+
+        await sock.relayMessage(
+            jid,
+            { stickerPackMessage: message },
+            { messageId: generateMessageIDV2(sock.user?.id) }
+        );
+
+        if (packs.length > 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+    }
+
+    stickers.length = 0;
+}
+
+async function sendStickerPackWithWhatsmeow(
+    sock,
+    jid,
+    stickers,
+    options = {}
+) {
+    const packs = chunk(stickers, MAX_STICKERS_PER_PACK);
+
+    for (const pack of packs) {
+        await createStickerPack(sock, pack, options, jid);
+        pack.length = 0;
+
+        if (packs.length > 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+    }
+
+    stickers.length = 0;
+}
+
 export async function sendStickerPack(
     sock,
     jid,
     stickers,
     options = {}
 ) {
+    const sendAsPack =
+        typeof sock?.sendStickerPackPayload === "function"
+            ? sendStickerPackWithWhatsmeow
+            : sendStickerPackNatively;
 
-    const packs =
-        chunk(
-            stickers,
-            MAX_STICKERS_PER_PACK
-        );
-
-    for (
-        const pack of packs
-    ) {
-
-        const message =
-            await createStickerPack(
-                sock,
-                pack,
-                options
-            );
-
-        // Os bytes já foram compactados, criptografados e enviados ao servidor.
-        // Solta as referências dos buffers antes de aguardar a confirmação do relay.
-        pack.length = 0;
-        stickers.length = 0;
-
-        await sock.relayMessage(
-            jid,
-            {
-                stickerPackMessage:
-                    message
-            },
-            {
-                messageId:
-                    generateMessageIDV2(
-                        sock.user?.id
-                    )
-            }
-        );
-
-        
-        if (
-            packs.length > 1
-        ) {
-
-            await new Promise(
-                resolve =>
-                    setTimeout(
-                        resolve,
-                        500
-                    )
-            );
-        }
-    }
+    return sendStickerBatch(sock, jid, stickers, options, sendAsPack);
 }
 
 export {

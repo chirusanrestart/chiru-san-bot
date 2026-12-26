@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { downloadMediaToFile } from "../../utils/download.js";
 import { convertVideoToGifPlayback } from "../../services/gif.js";
 import { processFfmpegFile, isMelissaApiConfigured } from "../../services/melissaApi.js";
+import { createMessageMediaReferenceKey } from "../../services/mediaReferenceKey.js";
 
 const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const TEMP_DIRECTORY = "./temp";
@@ -57,6 +58,40 @@ export default {
             return;
         }
 
+        const cacheReferenceKey = createMessageMediaReferenceKey(
+            msg,
+            "togif",
+            "video",
+            {
+                duration,
+                mimetype: "video/mp4",
+                gifPlayback: true,
+                pipeline: "togif-v1"
+            }
+        );
+
+        if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+            try {
+                const cached = await sock.sendCachedMedia(
+                    jid,
+                    "video",
+                    cacheReferenceKey,
+                    {
+                        Mimetype: "video/mp4",
+                        Caption: "✨ GIF pronto!",
+                        Seconds: duration,
+                        GIFPlayback: true
+                    }
+                );
+                if (cached?.cacheHit) {
+                    console.log("[media-reference-cache] HIT .togif");
+                    return;
+                }
+            } catch (cacheError) {
+                console.warn("[media-reference-cache] Lookup .togif falhou; seguindo a conversão normal:", cacheError.message);
+            }
+        }
+
         const id = randomUUID();
         const input = `${TEMP_DIRECTORY}/${id}.mp4`;
         const output = `${TEMP_DIRECTORY}/${id}-gif.mp4`;
@@ -82,12 +117,17 @@ export default {
                 await convertVideoToGifPlayback(input, output, { duration });
             }
 
-            await sock.sendMessage(jid, {
+            const payload = {
                 video: { url: output },
                 mimetype: "video/mp4",
+                seconds: duration,
                 gifPlayback: true,
                 caption: "✨ GIF pronto!"
-            }, { quoted: msg });
+            };
+            if (cacheReferenceKey && typeof sock.sendCachedMedia === "function") {
+                payload.mediaCacheKey = cacheReferenceKey;
+            }
+            await sock.sendMessage(jid, payload, { quoted: msg });
         } catch (error) {
             console.error("[.togif] Falha:", error?.stderr || error?.message || error);
 

@@ -7,6 +7,7 @@
     "start": "node --env-file-if-exists=.env src/app.js",
     "check:syntax": "node scripts/check-syntax.mjs",
     "build:turbojpeg": "bash scripts/build-turbojpeg.sh",
+    "test:media-engine": "node --test tests/mediaEngineCli.test.js tests/mediaEngine.test.js",
     "test:ai": "node --test tests/aiProviderManager.test.js tests/aiModelPreferences.test.js tests/audioTranscription.test.js",
     "test:limiter": "node --test tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/limitadorCli.test.js",
     "test:memory": "node --test tests/characterMemory.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js",
@@ -19,11 +20,13 @@
     "test:owner": "node --test tests/ownerAuth.test.js",
     "test:cpu": "node --test tests/cpuLoadController.test.js",
     "test:resources": "node --test tests/resourceController.test.js tests/cpuLoadController.test.js",
+    "test:mahoraga": "node --test tests/mahoragaEngine.test.js",
     "test:gacha": "node --test tests/gachaService.test.js tests/gachaBattle.test.js tests/gachaCommands.test.js tests/gachaMigration.test.js tests/gachaExpansion.test.js",
     "test:multirpg": "node --test tests/multigacha.test.js",
     "test:relationships": "node --test tests/relationshipStore.test.js",
     "test:state": "node --test tests/baileysAuthStore.test.js && node --test tests/sqliteState.test.js tests/aiModelPreferences.test.js tests/commandLimiter.test.js tests/commandLimiterHandler.test.js tests/groupRanking.test.js tests/groupRankCommand.test.js tests/groupWelcome.test.js tests/rankCommandLimiter.test.js tests/relationshipStore.test.js tests/characterStore.test.js tests/characterLongTermMemory.test.js",
-    "test:akinator": "node --test tests/akinatorService.test.js"
+    "test:akinator": "node --test tests/akinatorService.test.js",
+    "test:pinterest": "node --test tests/pinterestCommand.test.js tests/pinterestSendQueue.test.js tests/mahoragaEngine.test.js tests/pinterestScraper.test.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
