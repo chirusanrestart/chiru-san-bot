@@ -44,9 +44,11 @@ jobs:
         working-directory: experiments/wreq-ytdlp-bridge
         run: gofmt -w *.go
 
-      - name: Download Go modules
+      - name: Resolve modules and verify checksums
         working-directory: experiments/wreq-ytdlp-bridge
-        run: go mod download
+        run: |
+          go mod tidy
+          go mod verify
 
       - name: Run Go tests with race detector
         working-directory: experiments/wreq-ytdlp-bridge
@@ -133,9 +135,11 @@ jobs:
           cache: true
           cache-dependency-path: experiments/wreq-ytdlp-bridge/go.mod
 
-      - name: Download Go modules
+      - name: Resolve modules and verify checksums
         working-directory: experiments/wreq-ytdlp-bridge
-        run: go mod download
+        run: |
+          go mod tidy
+          go mod verify
 
       - name: Build standalone bridge
         working-directory: experiments/wreq-ytdlp-bridge
