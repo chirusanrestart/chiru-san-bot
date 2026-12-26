@@ -6,12 +6,14 @@ on:
       - feat/chiru-media-engine-go
     paths:
       - "experiments/go-avkit/**"
+      - "scripts/install-whatsmeow-termux.sh"
       - ".github/workflows/go-avkit-android.yml"
   pull_request:
     branches:
       - main
     paths:
       - "experiments/go-avkit/**"
+      - "scripts/install-whatsmeow-termux.sh"
       - ".github/workflows/go-avkit-android.yml"
   workflow_dispatch:
 
