@@ -119,6 +119,7 @@ case "$ARCH" in
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
     RUST_BINARY_NAME="chiru-http-probe-android-arm64"
+    GO_AVKIT_BINARY_NAME="go-avkit-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
   arm|armv7|armv7l)
@@ -126,6 +127,7 @@ case "$ARCH" in
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
     RUST_BINARY_NAME="chiru-http-probe-android-armv7"
+    GO_AVKIT_BINARY_NAME="go-avkit-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
   *)
@@ -376,6 +378,46 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 
 
 
+GO_AVKIT_RELEASE_TAG="go-avkit-$COMMIT"
+GO_AVKIT_RELEASE_JSON="$TMP_DIR/go-avkit-release.json"
+printf 'Consultando o decoder Go-avkit compilado para o commit atual...\\n'
+GO_AVKIT_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$GO_AVKIT_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$GO_AVKIT_RELEASE_TAG")" ||
+  fail "Falha de rede ao consultar a release Go-avkit."
+
+if [ "$GO_AVKIT_RELEASE_STATUS" = "404" ]; then
+  api_get "$API/releases?per_page=100" "$TMP_DIR/go-avkit-releases.json"
+  jq -e --arg tag "$GO_AVKIT_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/go-avkit-releases.json" > "$GO_AVKIT_RELEASE_JSON" ||
+    fail "A release Go-avkit deste commit ainda não foi publicada. Aguarde o workflow 'Experimental go-avkit software decoder' terminar e execute novamente."
+elif [ "$GO_AVKIT_RELEASE_STATUS" != "200" ]; then
+  fail "A API pública do GitHub respondeu HTTP $GO_AVKIT_RELEASE_STATUS ao consultar Go-avkit."
+fi
+
+GO_AVKIT_BINARY_URL="$(jq -er --arg name "$GO_AVKIT_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$GO_AVKIT_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release Go-avkit não contém $GO_AVKIT_BINARY_NAME."
+GO_AVKIT_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$GO_AVKIT_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release Go-avkit não contém SHA256SUMS."
+
+printf 'Baixando o decoder Go-avkit %s...\\n' "$GO_AVKIT_BINARY_NAME"
+curl -fLsS "$GO_AVKIT_BINARY_URL" -o "$TMP_DIR/$GO_AVKIT_BINARY_NAME" ||
+  fail "Não foi possível baixar o decoder Go-avkit."
+curl -fLsS "$GO_AVKIT_CHECKSUM_URL" -o "$TMP_DIR/go-avkit-SHA256SUMS" ||
+  fail "Não foi possível baixar o checksum Go-avkit."
+
+EXPECTED_GO_AVKIT_SHA256="$(awk -v name="$GO_AVKIT_BINARY_NAME" '
+  NF >= 2 {
+    filename = $NF
+    sub(/\\r$/, "", filename)
+    sub(/^\\*/, "", filename)
+    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
+    if (filename == name) { print $1; exit }
+  }
+' "$TMP_DIR/go-avkit-SHA256SUMS")"
+[[ "$EXPECTED_GO_AVKIT_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum Go-avkit está ausente ou inválido."
+ACTUAL_GO_AVKIT_SHA256="$(sha256sum "$TMP_DIR/$GO_AVKIT_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_GO_AVKIT_SHA256" = "$EXPECTED_GO_AVKIT_SHA256" ] ||
+  fail "O checksum Go-avkit não confere. O arquivo foi rejeitado."
+
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   RUBY_RELEASE_TAG="chiru-ruby-termux-$ARTIFACT_COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
@@ -465,7 +507,8 @@ else
   git -C "$TARGET" checkout --detach "$COMMIT"
 fi
 
-mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
+mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/experiments/go-avkit/dist" "$TARGET/data"
+install -m 700 "$TMP_DIR/$GO_AVKIT_BINARY_NAME" "$TARGET/experiments/go-avkit/dist/go-avkit"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
