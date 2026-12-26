@@ -397,8 +397,13 @@ ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
   fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
 
 RUST_HELPER_USAGE="$("$TMP_DIR/$RUST_BINARY_NAME" instagram-resolve 2>&1 || true)"
-printf '%s\n' "$RUST_HELPER_USAGE" | grep -q "Usage: chiru-http-probe instagram-resolve INSTAGRAM_URL" ||
-  fail "O binário Rust publicado não reconhece instagram-resolve; rejeitando executável incompatível."
+case "$RUST_HELPER_USAGE" in
+  *"Usage: chiru-http-probe instagram-resolve INSTAGRAM_URL"*)
+    ;;
+  *)
+    fail "O binário Rust publicado não reconhece instagram-resolve; rejeitando executável incompatível. Saída: ${RUST_HELPER_USAGE:-<vazia>}"
+    ;;
+esac
 
 
 
