@@ -18,6 +18,57 @@ function resolveBinaryPath() {
     );
 }
 
+
+function isAllowedInstagramMediaUrl(value) {
+    try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+        const host = parsed.hostname.toLowerCase();
+        return host === "cdninstagram.com"
+            || host.endsWith(".cdninstagram.com")
+            || host === "fbcdn.net"
+            || host.endsWith(".fbcdn.net");
+    } catch {
+        return false;
+    }
+}
+
+export async function resolveInstagramMediaWithWreq(url, {
+    execFileImpl = execFileAsync,
+    binaryPath = resolveBinaryPath()
+} = {}) {
+    if (typeof url !== "string" || !url.trim()) {
+        throw new TypeError("Instagram URL must be a non-empty string.");
+    }
+
+    let result;
+    try {
+        result = await execFileImpl(binaryPath, [
+            "instagram-resolve",
+            url
+        ], {
+            timeout: 45_000,
+            maxBuffer: 1024 * 1024,
+            windowsHide: true,
+            encoding: "utf8"
+        });
+    } catch (error) {
+        if (error?.code === "ENOENT") return null;
+        throw error;
+    }
+
+    const line = String(result?.stdout || "")
+        .split(/\r?\n/)
+        .find(value => value.startsWith("media_url="));
+    const mediaUrl = line?.slice("media_url=".length).trim();
+
+    if (!mediaUrl || !isAllowedInstagramMediaUrl(mediaUrl)) {
+        throw new Error("Rust wreq returned an invalid or unsupported Instagram media URL.");
+    }
+
+    return mediaUrl;
+}
+
 export async function downloadInstagramWithWreq(url, outputPath, {
     execFileImpl = execFileAsync,
     binaryPath = resolveBinaryPath()
