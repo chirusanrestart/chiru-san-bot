@@ -115,7 +115,7 @@ func serveBridgeRequest(writer http.ResponseWriter, request *http.Request, token
 		return
 	}
 
-	targetURL, err := parseTargetURL(target)
+	targetURL, err := parseTargetURL(string(target))
 	if err != nil {
 		http.Error(writer, "only absolute HTTP and HTTPS URLs without embedded credentials are supported", http.StatusBadRequest)
 		return
