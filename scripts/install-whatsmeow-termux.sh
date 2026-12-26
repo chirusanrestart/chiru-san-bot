@@ -484,6 +484,7 @@ command -v ruby >/dev/null 2>&1 || fail "Ruby não ficou disponível após a ins
 command -v gem >/dev/null 2>&1 || fail "RubyGems não ficou disponível após a instalação."
 
 ruby -e '
+  require "rubygems"
   required = Gem::Version.new("3.0.0")
   current = Gem::Version.new(RUBY_VERSION)
   abort "pinterest-dl exige Ruby 3.0 ou superior; encontrado #{RUBY_VERSION}" if current < required
