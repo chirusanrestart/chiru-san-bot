@@ -341,9 +341,15 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 # sem obrigar uma recompilação dos demais binários para atualizar apenas o wreq.
 RUST_ARTIFACT_COMMIT=""
 while IFS= read -r CANDIDATE; do
-  if git -C "$TARGET" show-ref --verify --quiet "refs/tags/chiru-rust-probe-$CANDIDATE"; then
-    RUST_ARTIFACT_COMMIT="$CANDIDATE"
-    break
+  RUST_TAG_REF="refs/tags/chiru-rust-probe-$CANDIDATE"
+  if git -C "$TARGET" show-ref --verify --quiet "$RUST_TAG_REF"; then
+    # Release tags are annotated; validate their peeled commit, not just tag existence.
+    # Older releases may have been created against the default branch by mistake.
+    RUST_TAG_COMMIT="$(git -C "$TARGET" rev-parse "$RUST_TAG_REF^{commit}" 2>/dev/null || true)"
+    if [ "$RUST_TAG_COMMIT" = "$CANDIDATE" ]; then
+      RUST_ARTIFACT_COMMIT="$CANDIDATE"
+      break
+    fi
   fi
 done < <(git -C "$TARGET" rev-list "$COMMIT")
 
