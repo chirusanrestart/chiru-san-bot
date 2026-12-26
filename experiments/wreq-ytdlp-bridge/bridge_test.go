@@ -43,8 +43,9 @@ func testBridgeHandler(client *http.Client) http.Handler {
 }
 
 func TestBridgeRejectsMissingOrInvalidToken(t *testing.T) {
+	reachedUpstream := make(chan struct{}, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("unauthenticated request reached upstream")
+		reachedUpstream <- struct{}{}
 	}))
 	defer upstream.Close()
 
@@ -56,6 +57,11 @@ func TestBridgeRejectsMissingOrInvalidToken(t *testing.T) {
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("token %q: status = %d, want %d", token, response.Code, http.StatusUnauthorized)
 		}
+	}
+	select {
+	case <-reachedUpstream:
+		t.Fatal("unauthenticated request reached upstream")
+	default:
 	}
 }
 
@@ -219,7 +225,8 @@ func TestBridgeStreamsResponseBodyIncrementally(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
-			t.Fatal("upstream ResponseWriter does not support flushing")
+			http.Error(w, "stream flushing unavailable", http.StatusInternalServerError)
+			return
 		}
 		_, _ = io.WriteString(w, "first")
 		flusher.Flush()
