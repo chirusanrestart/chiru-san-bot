@@ -29,8 +29,7 @@ func run() error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	if _, err := fmt.Fprintf(os.Stdout, "READY %d
-", port); err != nil {
+	if _, err := fmt.Fprintf(os.Stdout, "READY %d\n", port); err != nil {
 		_ = listener.Close()
 		return fmt.Errorf("write ready signal: %w", err)
 	}
