@@ -134,3 +134,39 @@ jobs:
           path: experiments/go-avkit/dist/${{ matrix.output }}
           if-no-files-found: error
           retention-days: 14
+
+  publish-android:
+    if: github.event_name != 'pull_request'
+    needs: build
+    name: Publish Android binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: go-avkit-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create checksums
+        working-directory: release-assets
+        run: sha256sum go-avkit-android-armv7 go-avkit-android-arm64 > SHA256SUMS
+
+      - name: Publish commit-pinned release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: go-avkit-${{ github.sha }}
+          name: Go-avkit Android ${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Experimental Go software decoder binaries for Android.
+            Assets are pinned to this exact source commit.
+          files: |
+            release-assets/go-avkit-android-armv7
+            release-assets/go-avkit-android-arm64
+            release-assets/SHA256SUMS
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
