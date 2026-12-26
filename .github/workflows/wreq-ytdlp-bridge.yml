@@ -58,6 +58,11 @@ jobs:
       - name: Generate Cargo lockfile
         working-directory: experiments/wreq-ytdlp-bridge
         run: cargo generate-lockfile
+      - name: Cache Rust dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: experiments/wreq-ytdlp-bridge -> target
+          cache-on-failure: true
 
       - name: Run Rust tests
         working-directory: experiments/wreq-ytdlp-bridge
@@ -121,6 +126,11 @@ jobs:
       - name: Generate Cargo lockfile
         working-directory: experiments/wreq-ytdlp-bridge
         run: cargo generate-lockfile
+      - name: Cache Rust dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: experiments/wreq-ytdlp-bridge -> target
+          cache-on-failure: true
 
       - name: Build Linux bridge
         if: matrix.android == false
