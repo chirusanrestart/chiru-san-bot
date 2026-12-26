@@ -159,7 +159,9 @@ fn meta_content(html: &str, wanted: &str) -> Option<String> {
 
 fn extract_public_video_url(html: &str) -> Option<String> {
     for property in ["og:video:secure_url", "og:video", "og:video:url"] {
-        let candidate = meta_content(html, property)?;
+        let Some(candidate) = meta_content(html, property) else {
+            continue;
+        };
         let normalized = if candidate.starts_with("//") {
             format!("https:{candidate}")
         } else {
@@ -238,13 +240,13 @@ async fn save_video_response(
                 .checked_add(chunk.len() as u64)
                 .ok_or_else(|| invalid_data("Instagram video size overflow"))?;
             if total > MAX_VIDEO_BYTES {
-                return Err(invalid_data("Instagram video exceeds the 512 MiB limit"));
+                return Err(invalid_data("Instagram video exceeds the 512 MiB limit").into());
             }
             file.write_all(&chunk).await?;
         }
 
         if total == 0 {
-            return Err(invalid_data("Instagram CDN returned an empty video"));
+            return Err(invalid_data("Instagram CDN returned an empty video").into());
         }
         file.flush().await?;
         file.sync_all().await?;
