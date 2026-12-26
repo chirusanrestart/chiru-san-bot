@@ -69,6 +69,16 @@ jobs:
         working-directory: experiments/wreq-armv7
         run: cargo generate-lockfile
 
+      - name: Set up Node.js for integration tests
+        if: matrix.name == 'ARM64'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Test Node wreq adapter
+        if: matrix.name == 'ARM64'
+        run: node --test tests/instagramWreq.test.js
+
       - name: Run Rust helper unit tests
         if: matrix.name == 'ARM64'
         working-directory: experiments/wreq-armv7
