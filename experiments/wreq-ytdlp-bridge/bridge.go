@@ -293,8 +293,7 @@ func validHeaderName(name string) bool {
 func validHeaderValue(value string) bool {
 	for i := 0; i < len(value); i++ {
 		ch := value[i]
-		if ch == '' || ch == '
-' || (ch < 0x20 && ch != '	') || ch == 0x7f {
+		if ch == '\r' || ch == '\n' || (ch < 0x20 && ch != '\t') || ch == 0x7f {
 			return false
 		}
 	}
