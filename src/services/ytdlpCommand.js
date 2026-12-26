@@ -1,11 +1,14 @@
 import { fileURLToPath } from "node:url";
 
-const WREQ_WRAPPER = fileURLToPath(
-  new URL("../../scripts/yt-dlp-wreq.py", import.meta.url)
+const UTLS_WRAPPER = fileURLToPath(
+  new URL("../../scripts/yt-dlp-utls.py", import.meta.url)
 );
 
 export function getYtDlpLaunch(args, env = process.env) {
-  if (env.CHIRU_WREQ_YTDLP !== "1") {
+  const bridgeEnabled =
+    env.CHIRU_UTLS_YTDLP === "1" || env.CHIRU_WREQ_YTDLP === "1";
+
+  if (!bridgeEnabled) {
     return {
       command: "yt-dlp",
       args
@@ -14,6 +17,6 @@ export function getYtDlpLaunch(args, env = process.env) {
 
   return {
     command: "python3",
-    args: [WREQ_WRAPPER, ...args]
+    args: [UTLS_WRAPPER, ...args]
   };
 }
