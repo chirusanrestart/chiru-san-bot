@@ -1,17 +1,46 @@
 # go-avkit software decoder experiment
 
-This is a compile-only compatibility probe for the pure-Go
-`github.com/go-avkit/decode` decoder and `github.com/go-avkit/avkit/container`
-demuxer. It replaces the removed Android-14-only hwmediacodec experiment.
+This isolated experiment checks real media decoding with the pure-Go
+github.com/go-avkit/decode decoder and github.com/go-avkit/avkit/container
+demuxer. It is not connected to production bot commands.
+
+## Runtime probe
+
+Build the probe for the target platform, then run:
+
+    ./go-avkit probe /path/to/sample.mp4
+    ./go-avkit probe "/path/to/video with spaces.webm" 180
+
+The command opens the media container, lists its tracks, decodes up to 120 video
+frames per video track by default, and decodes each audio track. The optional
+frame count is limited to 1-300. It prints JSON with codec/track details,
+decoded frame and PCM counts, elapsed time, Go heap allocation total, and the
+runtime architecture/parallelism.
+
+Safety bounds for this first probe:
+
+- Input file: 64 MiB maximum.
+- Video: 120 frames by default, 300 maximum.
+- Decoded PCM: 16 MiB maximum.
+- MP4 is read through the container's disk-backed reader. Matroska/WebM parsing
+  walks the file as a stream, so the input size cap also bounds that path.
+
+The probe reports decoder failures rather than silently claiming that a codec
+worked. total_allocated_bytes is cumulative Go heap allocation during the
+probe, not peak resident memory.
 
 ## Why this candidate
 
 - No Android API 34 / Android 14 runtime requirement.
-- Pure-Go codec/container dependencies, with no CGo-based codec dependencies or FFmpeg executable.
-- Android ARMv7 uses the Android NDK and CGO-enabled external linking because Go's android/arm target requires it; this is a platform linker/runtime prerequisite, not a CGo-based decoder dependency.
-- Supports H.264 and HEVC/H.265, plus VP8 and VP9 through go-avkit/vpx.
-- Container support is provided by go-avkit/avkit, including MP4 and WebM.
-- The project toolchain is Go 1.27.5, matching this upstream module's minimum.
+- The decoder and container parser are pure Go; no FFmpeg executable or
+  CGo-based codec dependency is used.
+- Android ARMv7 still uses the Android NDK and CGO-enabled external linking
+  because the Go toolchain requires it for that target. This is a platform
+  linker/runtime prerequisite, not a CGo-based decoder dependency.
+- Documented video decoding includes H.264, HEVC/H.265, VP8 and VP9.
+- Documented audio decoding includes AAC, MP3, FLAC and Opus; other profiles
+  may be refused before decoding.
+- The project toolchain is Go 1.27.5.
 
 ## Important codec limitations
 
@@ -21,10 +50,12 @@ High 10, 4:2:2 and 4:4:4 streams are refused; VP8/VP9 support is profile 0,
 
 ## What CI checks
 
-- Linux AMD64 and Android ARM64 compile with CGO disabled.
-- Android ARMv7 cross-compilation with CGO enabled and the Android NDK for external linking.
-- The probe only confirms package/API compatibility and linking. It does not
-  claim successful real-world decoding or acceptable performance.
+- Linux AMD64, Android ARM64 and Android ARMv7 compilation.
+- Unit tests for safe probe argument handling.
+- Linux go test ./... and go vet ./....
+- The Actions build checks compile/link compatibility; it does not prove that
+  real-world clips decode correctly or that performance is acceptable on the
+  A10s or VPS.
 
 ## Integration policy
 
@@ -32,5 +63,8 @@ High 10, 4:2:2 and 4:4:4 streams are refused; VP8/VP9 support is profile 0,
 - No automatic backend selection is enabled in the bot.
 - No production installer assets are published by this experiment.
 - Before integration, test representative MP4 and WebM files, supported and
-  unsupported codec profiles, output frame correctness, memory use, CPU use,
+  unsupported codec profiles, output frame correctness, peak memory, CPU use,
   and performance on the A10s and VPS.
+- This decoder probe produces no GIF, animated WebP, H.264 MP4 or Opus output.
+  Separate encoders/muxing decisions are required before replacing those
+  production paths.
