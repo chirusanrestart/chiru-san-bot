@@ -266,18 +266,20 @@ async fn save_video_response(
     result
 }
 
-pub async fn download_public_video(
+fn build_client() -> Result<Client, Box<dyn Error>> {
+    Ok(Client::builder()
+        .emulation(Emulation::Chrome149)
+        .redirect(Policy::limited(10))
+        .build()?)
+}
+
+async fn fetch_public_video_url(
+    client: &Client,
     page_url: &str,
-    output_path: &Path,
-) -> Result<u64, Box<dyn Error>> {
+) -> Result<String, Box<dyn Error>> {
     if !is_instagram_page_url(page_url) {
         return Err(invalid_data("Only HTTPS Instagram post and reel URLs are accepted").into());
     }
-
-    let client = Client::builder()
-        .emulation(Emulation::Chrome149)
-        .redirect(Policy::limited(10))
-        .build()?;
 
     let page_response = client
         .get(page_url)
@@ -302,11 +304,25 @@ pub async fn download_public_video(
 
     let html = collect_limited(page_response, MAX_PAGE_BYTES).await?;
     let html = String::from_utf8_lossy(&html);
-    let media_url = extract_public_video_url(&html).ok_or_else(|| {
+    extract_public_video_url(&html).ok_or_else(|| {
         invalid_data(
             "Instagram did not expose public video metadata; the post may require login or use an unsupported page format",
         )
-    })?;
+        .into()
+    })
+}
+
+pub async fn resolve_public_video_url(page_url: &str) -> Result<String, Box<dyn Error>> {
+    let client = build_client()?;
+    fetch_public_video_url(&client, page_url).await
+}
+
+pub async fn download_public_video(
+    page_url: &str,
+    output_path: &Path,
+) -> Result<u64, Box<dyn Error>> {
+    let client = build_client()?;
+    let media_url = fetch_public_video_url(&client, page_url).await?;
 
     let media_response = client
         .get(&media_url)
