@@ -1,9 +1,28 @@
-use std::error::Error;
+mod instagram;
+
+use std::{error::Error, path::PathBuf};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let url = std::env::args()
-        .nth(1)
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+
+    if args.first().is_some_and(|argument| argument == "instagram-download") {
+        if args.len() != 3 {
+            return Err(
+                "Usage: chiru-http-probe instagram-download INSTAGRAM_URL OUTPUT.mp4".into(),
+            );
+        }
+
+        let output = PathBuf::from(&args[2]);
+        let bytes = instagram::download_public_video(&args[1], &output).await?;
+        println!("source=instagram-wreq");
+        println!("bytes={bytes}");
+        return Ok(());
+    }
+
+    let url = args
+        .first()
+        .cloned()
         .unwrap_or_else(|| "https://example.com".to_string());
 
     let client = wreq::Client::builder().build()?;
