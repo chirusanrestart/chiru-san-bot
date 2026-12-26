@@ -61,16 +61,16 @@ class MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class TestPythonRustBridgeIntegration(unittest.TestCase):
+class TestPythonGoBridgeIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = pathlib.Path(__file__).resolve().parents[2]
         binary = pathlib.Path(os.environ.get(
             "CHIRU_WREQ_BRIDGE_BIN",
-            root / "experiments" / "wreq-ytdlp-bridge" / "dist" / "chiru-wreq-bridge",
+            root / "experiments" / "go-utls-ytdlp-bridge" / "dist" / "chiru-http-bridge-linux-amd64",
         ))
         if not binary.is_file():
-            raise unittest.SkipTest("Rust bridge binary was not built in this test environment")
+            raise unittest.SkipTest("Go bridge binary was not built in this test environment")
 
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockUpstreamHandler)
         cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -93,14 +93,14 @@ class TestPythonRustBridgeIntegration(unittest.TestCase):
             if not selector.select(timeout=10):
                 cls.bridge.kill()
                 cls.bridge.wait()
-                raise RuntimeError("Rust bridge did not become ready within 10 seconds")
+                raise RuntimeError("Go bridge did not become ready within 10 seconds")
             ready_line = cls.bridge.stdout.readline().strip()
 
         if not ready_line.startswith("READY "):
             stderr = cls.bridge.stderr.read(4096)
             cls.bridge.kill()
             cls.bridge.wait()
-            raise RuntimeError(f"Rust bridge failed to start: {ready_line}; {stderr}")
+            raise RuntimeError(f"Go bridge failed to start: {ready_line}; {stderr}")
 
         cls.port = int(ready_line.split(maxsplit=1)[1])
         cls.previous_port = os.environ.get("CHIRU_WREQ_BRIDGE_PORT")
