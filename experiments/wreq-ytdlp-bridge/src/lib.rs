@@ -188,7 +188,7 @@ async fn proxy_request(
     };
 
     let remote_status = upstream.status().as_u16();
-    let remote_url = upstream.url().as_str().to_owned();
+    let remote_url = upstream.uri().as_str().to_owned();
     let response_headers: Vec<(String, Vec<u8>)> = upstream
         .headers()
         .iter()
