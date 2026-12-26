@@ -131,6 +131,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: chiru-rust-probe-${{ github.sha }}
+          target_commitish: ${{ github.sha }}
           name: Chiru Rust probe test ${{ github.sha }}
           prerelease: true
           make_latest: false
