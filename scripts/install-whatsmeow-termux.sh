@@ -102,8 +102,8 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package-lock.json' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package-lock.json'; then
+  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json'; then
     fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
@@ -460,8 +460,16 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     cp -p "$TARGET/.env" "$ENV_BACKUP"
   fi
 
+  PACKAGE_JSON_BACKUP=""
+  if [ -f "$TARGET/package.json" ] &&
+     { ! git -C "$TARGET" diff --quiet -- package.json || ! git -C "$TARGET" diff --cached --quiet -- package.json; }; then
+    PACKAGE_JSON_BACKUP="$TMP_DIR/package.json"
+    cp -p "$TARGET/package.json" "$PACKAGE_JSON_BACKUP"
+  fi
+
   PACKAGE_LOCK_BACKUP=""
-  if [ -f "$TARGET/package-lock.json" ] && ! git -C "$TARGET" diff --quiet -- package-lock.json; then
+  if [ -f "$TARGET/package-lock.json" ] &&
+     { ! git -C "$TARGET" diff --quiet -- package-lock.json || ! git -C "$TARGET" diff --cached --quiet -- package-lock.json; }; then
     PACKAGE_LOCK_BACKUP="$TMP_DIR/package-lock.json"
     cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
   fi
@@ -480,8 +488,12 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
     if ! git -C "$TARGET" checkout --detach "$COMMIT"; then
+      if [ -n "$PACKAGE_JSON_BACKUP" ]; then cp -p "$PACKAGE_JSON_BACKUP" "$TARGET/package.json"; fi
       if [ -n "$PACKAGE_LOCK_BACKUP" ]; then cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"; fi
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
+    fi
+    if [ -n "$PACKAGE_JSON_BACKUP" ]; then
+      cp -p "$PACKAGE_JSON_BACKUP" "$TARGET/package.json"
     fi
     if [ -n "$PACKAGE_LOCK_BACKUP" ]; then
       cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
