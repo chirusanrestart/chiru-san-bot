@@ -41,7 +41,6 @@ import { hasInteractiveResponse } from "./services/interactiveResponse.js";
 import { recordGroupMessage } from "./services/groupRanking.js";
 import { isWelcomeEnabled } from "./services/groupWelcome.js";
 import { getMegapackHistory, scanHistoricalMessages, resumeHistoricalScan } from "./services/megapackHistory.js";
-import { processMedia, isMelissaApiConfigured } from "./services/melissaApi.js";
 
 import { isEnabled } from "./services/autoSticker.js";
 import { importLegacyGachaJsonOnce, readGachaRecords, transactGachaRecords } from "./services/gachaDatabase.js";
@@ -52,7 +51,6 @@ import { downloadMedia } from "./utils/download.js";
 
 import {
     createSticker,
-    addStickerMetadataBuffer
 } from "./services/sticker.js";
 
 import { sendStickerPack } from "./services/stickerPack.js";
@@ -61,6 +59,7 @@ import { CPU_CONTROL, RESOURCE_CONTROL } from "../config/performance.js";
 import { createCpuLoadController } from "./services/cpuLoadController.js";
 import { createResourceController } from "./services/resourceController.js";
 import { createPerformanceMonitor } from "./services/performanceMonitor.js";
+import { mahoragaEngine } from "./services/mahoragaEngine.js";
 
 let rl = null;
 
@@ -319,6 +318,8 @@ const resourceController = createResourceController({
     }
 });
 
+mahoragaEngine.setMemoryLimitProvider(() => resourceController.getMemoryLimitBytes() || os.totalmem());
+
 function hasCpuCapacity() {
     return (
         activeMessageTasks + activeAutoStickerJobs <
@@ -337,9 +338,15 @@ if (CPU_CONTROL.enabled !== false) {
 }
 
 if (RESOURCE_CONTROL.enabled !== false) {
-    resourceController.start().catch(error => {
-        console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
-    });
+    resourceController.start()
+        .then(() => {
+            mahoragaEngine.start(["auto-sticker"]);
+            console.log("🧠 Mahoraga carregou o aprendizado persistente do auto-sticker.");
+        })
+        .catch(error => {
+            console.warn("⚠️ Controle adaptativo de RAM indisponível:", error?.message || error);
+            mahoragaEngine.start(["auto-sticker"]);
+        });
 }
 
 async function scheduleAutoSticker(sock, msg) {
@@ -391,7 +398,7 @@ function scheduleAutoStickerFlush(sock, jid) {
 
 function drainAutoStickerJobs() {
     while (
-        activeAutoStickerJobs < AUTO_STICKER_CONCURRENCY &&
+        activeAutoStickerJobs < mahoragaEngine.getConcurrency("auto-sticker", AUTO_STICKER_CONCURRENCY) &&
         hasCpuCapacity() &&
         autoStickerJobs.length > 0
     ) {
@@ -399,7 +406,9 @@ function drainAutoStickerJobs() {
         activeAutoStickerJobs++;
 
         Promise.resolve()
-            .then(() => performanceMonitor.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg)))
+            .then(() => performanceMonitor.measure("auto-sticker", () =>
+                mahoragaEngine.measure("auto-sticker", () => createAutoSticker(job.sock, job.msg))
+            ))
             .catch(error => {
                 console.error("❌ Erro auto-sticker:", error);
             })
@@ -559,7 +568,8 @@ async function flushAutoSticker(sock, jid) {
         await sendStickerPack(sock, jid, stickers, {
             name: "chiru san bot",
             publisher: "Chiru-san Bot",
-            description: "🌸 Chiru-san Bot"
+            description: "🌸 Chiru-san Bot",
+            localOnly: true
         });
 
         console.log(`✅ Sticker pack enviado com ${stickers.length} sticker(s)`);
@@ -598,35 +608,6 @@ async function createAutoSticker(sock, msg) {
         await fs.mkdir("./temp", { recursive: true });
 
         const media = await performanceMonitor.measure("download-midia", () => downloadMedia(video || image, type));
-
-        if (isMelissaApiConfigured()) {
-            try {
-                const remote = await performanceMonitor.measure("api-midia", () => processMedia("sticker", media, {
-                    animated: type === "video",
-                    packname: "chiru san bot",
-                    publisher: msg.pushName || "Usuário"
-                }));
-                const sticker = await addStickerMetadataBuffer(
-                    remote.data,
-                    "chiru san bot",
-                    msg.pushName || "Usuário"
-                );
-
-                if (!autoStickerBuffers.has(jid)) {
-                    autoStickerBuffers.set(jid, []);
-                }
-
-                const queue = autoStickerBuffers.get(jid);
-                queue.push(sticker);
-                console.log(`☁️ Auto-sticker processado na nuvem; fila: ${queue.length}`);
-                return true;
-            } catch (remoteError) {
-                console.warn(
-                    "[Melissa API/auto-sticker] Falhou; usando conversão local:",
-                    remoteError.message
-                );
-            }
-        }
 
         await fs.writeFile(input, media);
 

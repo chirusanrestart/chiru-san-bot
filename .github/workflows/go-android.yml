@@ -20,6 +20,7 @@ on:
       - migration/video-media-cache
       - test/go-auto-gomaxprocs
       - integrate/go-gomaxprocs-media-cache-v2
+      - feat/chiru-media-engine-go
 
 permissions:
   contents: read
@@ -172,7 +173,7 @@ jobs:
 
   publish-test-release:
     name: Publish public Termux test binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/migration/video-media-cache' || github.ref == 'refs/heads/test/go-auto-gomaxprocs' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/migration/video-media-cache' || github.ref == 'refs/heads/test/go-auto-gomaxprocs' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/feat/chiru-media-engine-go')
     needs:
       - build
       - build-linux
@@ -191,7 +192,7 @@ jobs:
         run: sha256sum release-assets/whatsmeow-android-* > release-assets/SHA256SUMS
 
       - name: Publish unauthenticated download release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: whatsmeow-test-${{ github.sha }}
           name: Whatsmeow Termux test ${{ github.sha }}

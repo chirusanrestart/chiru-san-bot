@@ -36,6 +36,9 @@ jobs:
       - name: Run Whatsmeow compatibility tests
         run: node --test tests/whatsmeowCompat.test.js
 
+      - name: Test group admin recognition across PN and LID
+        run: node --test tests/groupAdminRecognition.test.js
+
       - name: Check all JavaScript modules
         shell: bash
         run: |

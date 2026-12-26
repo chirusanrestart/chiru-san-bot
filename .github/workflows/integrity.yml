@@ -43,6 +43,9 @@ jobs:
       - name: Test group rankings
         run: npm run test:rank
 
+      - name: Test group admin recognition
+        run: node --test tests/groupAdminRecognition.test.js
+
       - name: Test GIF conversion
         run: npm run test:gif
 
@@ -51,3 +54,6 @@ jobs:
 
       - name: Test AI providers
         run: npm run test:ai
+
+      - name: Test Mahoraga adaptive learning
+        run: npm run test:mahoraga

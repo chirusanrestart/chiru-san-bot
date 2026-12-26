@@ -1,11 +1,8 @@
-function isAdmin(participant) {
-    return participant?.admin === "admin" || participant?.admin === "superadmin";
-}
-
-function normalizeJid(jid) {
-    if (typeof jid !== "string") return "";
-    return jid.trim();
-}
+import {
+    findGroupParticipant,
+    getMessageParticipantIdentifiers,
+    isGroupAdminParticipant
+} from "../../services/groupAdmin.js";
 
 export default {
     name: "ban",
@@ -32,29 +29,16 @@ export default {
             return;
         }
 
-        const senderJid = normalizeJid(msg.key.participant);
-        const sender = metadata.participants.find(p =>
-            normalizeJid(p.id) === senderJid ||
-            normalizeJid(p.jid) === senderJid
-        );
+        const sender = findGroupParticipant(metadata, getMessageParticipantIdentifiers(msg));
 
-        if (!isAdmin(sender)) {
+        if (!isGroupAdminParticipant(sender)) {
             await reply("⛔ Só administradores do grupo podem usar .ban.");
             return;
         }
 
-        const botIds = [
-            sock.user?.id,
-            sock.user?.lid
-        ].filter(Boolean).map(normalizeJid);
+        const bot = findGroupParticipant(metadata, [sock.user?.id, sock.user?.lid]);
 
-        const bot = metadata.participants.find(p =>
-            botIds.includes(normalizeJid(p.id)) ||
-            botIds.includes(normalizeJid(p.jid)) ||
-            botIds.some(id => id && (normalizeJid(p.id).split(":")[0] === id.split(":")[0]))
-        );
-
-        if (!isAdmin(bot)) {
+        if (!isGroupAdminParticipant(bot)) {
             await reply("⚠️ Preciso ser administrador do grupo para remover alguém.");
             return;
         }
@@ -72,25 +56,19 @@ export default {
             return;
         }
 
-        const target = metadata.participants.find(p =>
-            normalizeJid(p.id) === normalizeJid(targetInput) ||
-            normalizeJid(p.jid) === normalizeJid(targetInput)
-        );
+        const target = findGroupParticipant(metadata, [targetInput]);
 
         if (!target) {
             await reply("❌ Não encontrei essa pessoa entre os participantes do grupo.");
             return;
         }
 
-        if (isAdmin(target)) {
+        if (isGroupAdminParticipant(target)) {
             await reply("🛡️ Não vou remover um administrador do grupo.");
             return;
         }
 
-        if (
-            botIds.includes(normalizeJid(target.id)) ||
-            botIds.includes(normalizeJid(target.jid))
-        ) {
+        if (target === bot) {
             await reply("🤖 Não posso remover a mim mesma do grupo!");
             return;
         }

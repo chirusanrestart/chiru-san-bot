@@ -329,10 +329,15 @@ async function encryptFileToDisk(
     }
 }
 
+export function shouldUseRemoteThumbnail(options = {}) {
+    return options.localOnly !== true && isMelissaApiConfigured();
+}
+
 async function createThumbnail(
-    webpBuffer
+    webpBuffer,
+    options = {}
 ) {
-    if (isMelissaApiConfigured()) {
+    if (shouldUseRemoteThumbnail(options)) {
         try {
             const remote = await processMedia("thumbnail", webpBuffer, {
                 width: 252,
@@ -661,7 +666,7 @@ export async function createStickerPack(
 
     let thumbnail;
     try {
-        thumbnail = await createThumbnail(cover);
+        thumbnail = await createThumbnail(cover, options);
     } catch (error) {
         if (supportsWhatsmeowNativePacks) {
             await fs.unlink(zipFile.filePath).catch(() => {});
