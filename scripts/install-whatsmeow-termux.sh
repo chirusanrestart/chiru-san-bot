@@ -336,7 +336,21 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 
 
-RUST_RELEASE_TAG="chiru-rust-probe-$ARTIFACT_COMMIT"
+# O helper Rust pode ser publicado depois dos outros artefatos do conjunto.
+# Seleciona a compilação Rust mais recente que seja ancestral do código instalado,
+# sem obrigar uma recompilação dos demais binários para atualizar apenas o wreq.
+RUST_ARTIFACT_COMMIT=""
+while IFS= read -r CANDIDATE; do
+  if git -C "$TARGET" show-ref --verify --quiet "refs/tags/chiru-rust-probe-$CANDIDATE"; then
+    RUST_ARTIFACT_COMMIT="$CANDIDATE"
+    break
+  fi
+done < <(git -C "$TARGET" rev-list "$COMMIT")
+
+[[ "$RUST_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "Não existe uma compilação Rust publicada em um commit ancestral desta branch."
+
+RUST_RELEASE_TAG="chiru-rust-probe-$RUST_ARTIFACT_COMMIT"
 RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
 printf 'Consultando o binário Rust pré-compilado...\n'
 RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
@@ -375,6 +389,10 @@ EXPECTED_RUST_SHA256="$(awk -v name="$RUST_BINARY_NAME" '
 ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
 [ "$ACTUAL_RUST_SHA256" = "$EXPECTED_RUST_SHA256" ] ||
   fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
+
+RUST_HELPER_USAGE="$("$TMP_DIR/$RUST_BINARY_NAME" instagram-resolve 2>&1 || true)"
+printf '%s\n' "$RUST_HELPER_USAGE" | grep -q "Usage: chiru-http-probe instagram-resolve INSTAGRAM_URL" ||
+  fail "O binário Rust publicado não reconhece instagram-resolve; rejeitando executável incompatível."
 
 
 
