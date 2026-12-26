@@ -30,6 +30,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Prepare Go cache directories
+        run: mkdir -p "$HOME/go/pkg/mod" "$HOME/.cache/go-build"
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -82,6 +85,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Prepare Go cache directories
+        run: mkdir -p "$HOME/go/pkg/mod" "$HOME/.cache/go-build"
 
       - name: Set up Go
         uses: actions/setup-go@v7
