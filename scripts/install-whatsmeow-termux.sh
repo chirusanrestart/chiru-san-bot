@@ -336,19 +336,10 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 
 
-# O helper Rust pode ser publicado depois dos outros artefatos do conjunto.
-# Seleciona a compilação Rust mais recente que seja ancestral do código instalado,
-# sem obrigar uma recompilação dos demais binários para atualizar apenas o wreq.
-RUST_ARTIFACT_COMMIT=""
-while IFS= read -r CANDIDATE; do
-  if git -C "$TARGET" show-ref --verify --quiet "refs/tags/chiru-rust-probe-$CANDIDATE"; then
-    RUST_ARTIFACT_COMMIT="$CANDIDATE"
-    break
-  fi
-done < <(git -C "$TARGET" rev-list "$COMMIT")
-
-[[ "$RUST_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
-  fail "Não existe uma compilação Rust publicada em um commit ancestral desta branch."
+# O helper Rust precisa corresponder exatamente ao código instalado.
+# Nunca reutiliza um binário Rust antigo: ele pode não reconhecer os comandos
+# exigidos pelo código atual (por exemplo, instagram-resolve).
+RUST_ARTIFACT_COMMIT="$COMMIT"
 
 RUST_RELEASE_TAG="chiru-rust-probe-$RUST_ARTIFACT_COMMIT"
 RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
