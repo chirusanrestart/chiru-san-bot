@@ -122,10 +122,16 @@ func TestBridgeRejectsOversizedRequestBodyAndHeaderMetadata(t *testing.T) {
 }
 
 func TestBridgeForwardsAllowedHeadersAndPreservesRemoteStatus(t *testing.T) {
-	var gotMarker, gotPrivate string
+	type receivedHeaders struct {
+		marker  string
+		private string
+	}
+	received := make(chan receivedHeaders, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMarker = r.Header.Get("X-Request-Marker")
-		gotPrivate = r.Header.Get("X-Private-Hop")
+		received <- receivedHeaders{
+			marker:  r.Header.Get("X-Request-Marker"),
+			private: r.Header.Get("X-Private-Hop"),
+		}
 		w.Header().Set("X-Upstream-Result", "preserved")
 		w.Header().Set("Connection", "X-Secret-Response")
 		w.Header().Set("X-Secret-Response", "must-not-leak")
@@ -156,8 +162,9 @@ func TestBridgeForwardsAllowedHeadersAndPreservesRemoteStatus(t *testing.T) {
 	if response.Header().Get("X-Secret-Response") != "" {
 		t.Fatalf("hop-by-hop response header leaked: %v", response.Header())
 	}
-	if gotMarker != "from-yt-dlp" || gotPrivate != "" {
-		t.Fatalf("forwarded headers marker=%q private=%q", gotMarker, gotPrivate)
+	got := <-received
+	if got.marker != "from-yt-dlp" || got.private != "" {
+		t.Fatalf("forwarded headers marker=%q private=%q", got.marker, got.private)
 	}
 	if response.Body.String() != "rate limited" {
 		t.Fatalf("body = %q, want rate limited", response.Body.String())
