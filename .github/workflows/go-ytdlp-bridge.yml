@@ -106,6 +106,7 @@ jobs:
             goos: linux
             goarch: amd64
             goarm: ""
+            ndk_target: ""
             artifact: linux-x86_64
             elf_class: ELF64
             elf_machine: X86-64
@@ -113,6 +114,7 @@ jobs:
             goos: android
             goarch: arm
             goarm: "7"
+            ndk_target: armv7a-linux-androideabi24
             artifact: android-armv7
             elf_class: ELF32
             elf_machine: ARM
@@ -120,6 +122,7 @@ jobs:
             goos: android
             goarch: arm64
             goarm: ""
+            ndk_target: aarch64-linux-android24
             artifact: android-arm64
             elf_class: ELF64
             elf_machine: AArch64
@@ -141,14 +144,32 @@ jobs:
           go mod tidy
           go mod verify
 
+      - name: Set up Android SDK
+        if: matrix.goos == 'android'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK
+        if: matrix.goos == 'android'
+        run: sdkmanager --install "ndk;27.2.12479018"
+
       - name: Build standalone bridge
         working-directory: experiments/wreq-ytdlp-bridge
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
-          CGO_ENABLED: "0"
         run: |
+          if [[ "$GOOS" == "android" ]]; then
+            export CGO_ENABLED=1
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          else
+            export CGO_ENABLED=0
+          fi
           gofmt -w *.go
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/chiru-utls-bridge-${{ matrix.artifact }}" .
