@@ -38,7 +38,7 @@ Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
 Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
-Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever.
+Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json e package-lock.json, que são descartados e substituídos pela versão da branch.
 EOF
 }
 
@@ -102,9 +102,9 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
-    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json'; then
+    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador e package.json/package-lock.json). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
@@ -118,16 +118,14 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
-    RUST_BINARY_NAME="chiru-http-probe-android-arm64"
-    WREQ_BINARY_NAME="chiru-wreq-bridge-android-arm64"
+    UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
-    RUST_BINARY_NAME="chiru-http-probe-android-armv7"
-    WREQ_BINARY_NAME="chiru-wreq-bridge-android-armv7"
+    UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
   *)
@@ -299,94 +297,52 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 
 
-RUST_RELEASE_TAG="chiru-rust-probe-$COMMIT"
-RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
-printf 'Consultando o binário Rust pré-compilado...\n'
-RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
-  fail "Falha de rede ao consultar a release do teste Rust."
-
-if [ "$RUST_RELEASE_STATUS" = "404" ]; then
-  api_get "$API/releases?per_page=100" "$TMP_DIR/rust-releases.json"
-  jq -e --arg tag "$RUST_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/rust-releases.json" > "$RUST_RELEASE_JSON" ||
-    fail "A compilação Rust $RUST_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Rust terminar e execute novamente."
-elif [ "$RUST_RELEASE_STATUS" != "200" ]; then
-  fail "A API pública do GitHub respondeu HTTP $RUST_RELEASE_STATUS ao consultar o binário Rust."
+INSTALL_UTLS_BRIDGE=0
+if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
+   grep -Eq '^(CHIRU_UTLS_YTDLP|CHIRU_WREQ_YTDLP)=1$' "$TARGET/.env"; then
+  INSTALL_UTLS_BRIDGE=1
 fi
 
-RUST_BINARY_URL="$(jq -er --arg name "$RUST_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release Rust não contém $RUST_BINARY_NAME."
-RUST_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release Rust não contém SHA256SUMS."
+if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
+  UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"
+  UTLS_RELEASE_JSON="$TMP_DIR/utls-release.json"
+  printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\\n'
+  UTLS_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$UTLS_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$UTLS_RELEASE_TAG")" ||
+    fail "Falha de rede ao consultar a release da ponte Go uTLS."
 
-printf 'Baixando o teste Rust %s...\n' "$RUST_BINARY_NAME"
-curl -fLsS "$RUST_BINARY_URL" -o "$TMP_DIR/$RUST_BINARY_NAME" ||
-  fail "Não foi possível baixar o binário Rust."
-curl -fLsS "$RUST_CHECKSUM_URL" -o "$TMP_DIR/rust-SHA256SUMS" ||
-  fail "Não foi possível baixar os checksums Rust."
+  if [ "$UTLS_RELEASE_STATUS" = "404" ]; then
+    api_get "$API/releases?per_page=100" "$TMP_DIR/utls-releases.json"
+    jq -e --arg tag "$UTLS_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/utls-releases.json" > "$UTLS_RELEASE_JSON" ||
+      fail "A compilação da ponte Go uTLS $UTLS_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Go uTLS yt-dlp bridge terminar e execute novamente."
+  elif [ "$UTLS_RELEASE_STATUS" != "200" ]; then
+    fail "A API pública do GitHub respondeu HTTP $UTLS_RELEASE_STATUS ao consultar a ponte Go uTLS."
+  fi
 
-EXPECTED_RUST_SHA256="$(awk -v name="$RUST_BINARY_NAME" '
-  NF >= 2 {
-    filename = $NF
-    sub(/\\r$/, "", filename)
-    sub(/^\\*/, "", filename)
-    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
-    if (filename == name) { print $1; exit }
-  }
-' "$TMP_DIR/rust-SHA256SUMS")"
-[[ "$EXPECTED_RUST_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do binário Rust está ausente ou inválido."
-ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_RUST_SHA256" = "$EXPECTED_RUST_SHA256" ] ||
-  fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
+  UTLS_BINARY_URL="$(jq -er --arg name "$UTLS_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
+    fail "A release da ponte Go uTLS não contém $UTLS_BINARY_NAME."
+  UTLS_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
+    fail "A release da ponte Go uTLS não contém SHA256SUMS."
 
+  printf 'Baixando a ponte Go uTLS %s...\n' "$UTLS_BINARY_NAME"
+  curl -fLsS "$UTLS_BINARY_URL" -o "$TMP_DIR/$UTLS_BINARY_NAME" ||
+    fail "Não foi possível baixar a ponte Go uTLS."
+  curl -fLsS "$UTLS_CHECKSUM_URL" -o "$TMP_DIR/utls-SHA256SUMS" ||
+    fail "Não foi possível baixar os checksums da ponte Go uTLS."
 
-
-
-INSTALL_WREQ_BRIDGE=0
-if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] && grep -q '^CHIRU_WREQ_YTDLP=1$' "$TARGET/.env"; then
-  INSTALL_WREQ_BRIDGE=1
-fi
-
-if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
-WREQ_RELEASE_TAG="chiru-wreq-bridge-$COMMIT"
-WREQ_RELEASE_JSON="$TMP_DIR/wreq-release.json"
-printf 'Consultando a ponte yt-dlp/wreq pré-compilada...\n'
-WREQ_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$WREQ_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$WREQ_RELEASE_TAG")" ||
-  fail "Falha de rede ao consultar a release da ponte wreq."
-
-if [ "$WREQ_RELEASE_STATUS" = "404" ]; then
-  api_get "$API/releases?per_page=100" "$TMP_DIR/wreq-releases.json"
-  jq -e --arg tag "$WREQ_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/wreq-releases.json" > "$WREQ_RELEASE_JSON" ||
-    fail "A compilação da ponte wreq $WREQ_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Wreq yt-dlp bridge terminar e execute novamente."
-elif [ "$WREQ_RELEASE_STATUS" != "200" ]; then
-  fail "A API pública do GitHub respondeu HTTP $WREQ_RELEASE_STATUS ao consultar a ponte wreq."
-fi
-
-WREQ_BINARY_URL="$(jq -er --arg name "$WREQ_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$WREQ_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release da ponte wreq não contém $WREQ_BINARY_NAME."
-WREQ_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$WREQ_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release da ponte wreq não contém SHA256SUMS."
-
-printf 'Baixando a ponte wreq %s...\n' "$WREQ_BINARY_NAME"
-curl -fLsS "$WREQ_BINARY_URL" -o "$TMP_DIR/$WREQ_BINARY_NAME" ||
-  fail "Não foi possível baixar a ponte wreq."
-curl -fLsS "$WREQ_CHECKSUM_URL" -o "$TMP_DIR/wreq-SHA256SUMS" ||
-  fail "Não foi possível baixar os checksums da ponte wreq."
-
-EXPECTED_WREQ_SHA256="$(awk -v name="$WREQ_BINARY_NAME" '
-  NF >= 2 {
-    filename = $NF
-    sub(/\r$/, "", filename)
-    sub(/^\*/, "", filename)
-    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
-    if (filename == name) { print $1; exit }
-  }
-' "$TMP_DIR/wreq-SHA256SUMS")"
-[[ "$EXPECTED_WREQ_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum da ponte wreq está ausente ou inválido."
-ACTUAL_WREQ_SHA256="$(sha256sum "$TMP_DIR/$WREQ_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_WREQ_SHA256" = "$EXPECTED_WREQ_SHA256" ] ||
-  fail "O checksum da ponte wreq não confere. O arquivo foi rejeitado."
+  EXPECTED_UTLS_SHA256="$(awk -v name="$UTLS_BINARY_NAME" '
+    NF >= 2 {
+      filename = $NF
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
+      while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
+      if (filename == name) { print $1; exit }
+    }
+  ' "$TMP_DIR/utls-SHA256SUMS")"
+  [[ "$EXPECTED_UTLS_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+    fail "O checksum da ponte Go uTLS está ausente ou inválido."
+  ACTUAL_UTLS_SHA256="$(sha256sum "$TMP_DIR/$UTLS_BINARY_NAME" | cut -d ' ' -f 1)"
+  [ "$ACTUAL_UTLS_SHA256" = "$EXPECTED_UTLS_SHA256" ] ||
+    fail "O checksum da ponte Go uTLS não confere. O arquivo foi rejeitado."
 fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
@@ -438,6 +394,11 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
 
+  # package.json e package-lock.json são intencionalmente ignorados:
+  # alterações locais nesses dois arquivos são descartadas em favor do commit remoto.
+  git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json package-lock.json ||
+    fail "Não foi possível alinhar package.json/package-lock.json ao commit remoto."
+
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
     printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
@@ -470,11 +431,10 @@ mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
-mkdir -p "$TARGET/experiments/wreq-armv7/dist"
-install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
-if [ "$INSTALL_WREQ_BRIDGE" -eq 1 ]; then
+if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
-  install -m 700 "$TMP_DIR/$WREQ_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"
+  install -m 700 "$TMP_DIR/$UTLS_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge"
+  rm -f "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"
 fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\n'
@@ -509,7 +469,12 @@ set_env "WHATSMEOW_DB_FILE" "data/whatsmeow.sqlite"
 set_env "MEDIA_CACHE_DB_FILE" "data/media-cache.sqlite"
 
 if grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE"; then
-  printf 'Ponte wreq ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
+  set_env "CHIRU_UTLS_YTDLP" "1"
+  sed -i '/^CHIRU_WREQ_YTDLP=/d' "$ENV_FILE"
+fi
+
+if grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE"; then
+  printf 'Ponte Go uTLS ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
   pkg install -y python python-yt-dlp ||
     fail "Não foi possível instalar Python e python-yt-dlp pelo Termux."
   command -v python3 >/dev/null 2>&1 ||
@@ -522,8 +487,9 @@ expected = "2026.12.12"
 if __version__ != expected:
     print(f"yt-dlp esperado: {expected}; instalado: {__version__}", file=sys.stderr)
     sys.exit(1)
-' || fail "A ponte wreq exige o módulo yt-dlp 2026.12.12. Atualize o pacote Termux python-yt-dlp antes de ativá-la."
+' || fail "A ponte Go uTLS exige o módulo yt-dlp 2026.12.12. Atualize o pacote Termux python-yt-dlp antes de ativá-la."
 fi
+
 
 cd "$TARGET"
 printf '\nInstalando dependências Node.js...\n'
@@ -542,9 +508,8 @@ printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
 printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
-printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
-printf 'Ponte wreq: %s/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge\n' "$TARGET"
-printf 'Ponte wreq habilitada: %s\n' "$(grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
+printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\n' "$TARGET"
+printf 'Ponte Go uTLS habilitada: %s\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
 printf 'Ruby instalado: %s\n' "$(ruby --version)"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
