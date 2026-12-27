@@ -29,6 +29,36 @@ func (u *allMediaUploader) Upload(_ context.Context, data []byte, mediaType what
 	}, nil
 }
 
+func TestVideoMessageIncludesMediaKeyTimestampFromUpload(t *testing.T) {
+	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadedAt := time.Date(2026, 12, 27, 12, 30, 0, 0, time.UTC)
+	cache.now = func() time.Time { return uploadedAt }
+	uploader := &allMediaUploader{}
+	scope := "video-timestamp-test"
+	data := []byte("video bytes")
+	key := KeyFor(scope, KindVideo, data)
+
+	first, err := cache.UploadMedia(context.Background(), uploader, scope, KindVideo, key, data, MediaOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := uploadedAt.Unix()
+	if got := first.GetVideoMessage().GetMediaKeyTimestamp(); got != want {
+		t.Fatalf("video MediaKeyTimestamp = %d, want upload timestamp %d", got, want)
+	}
+
+	cached, err := cache.GetMediaMessage(scope, KindVideo, key, MediaOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cached.GetVideoMessage().GetMediaKeyTimestamp(); got != want {
+		t.Fatalf("cached video MediaKeyTimestamp = %d, want upload timestamp %d", got, want)
+	}
+}
+
 func TestAllMediaKindsUseReusableUploadMetadata(t *testing.T) {
 	cache, err := Open(filepath.Join(t.TempDir(), "media.json"))
 	if err != nil {
