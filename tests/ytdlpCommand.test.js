@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { getYtDlpHeaderArgs, getYtDlpLaunch } from "../src/services/ytdlpCommand.js";
+import {
+  getYtDlpHeaderArgs,
+  getYtDlpLaunch,
+  getYtDlpVideoFormatSelector
+} from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
 
@@ -68,5 +72,26 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
       "--referer",
       "https://www.youtube.com/"
     ]
+  );
+});
+
+test("prefers H.264 video and AAC audio for Instagram, with the old selector as fallback", () => {
+  assert.equal(
+    getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
+    "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best"
+  );
+});
+
+test("prefers H.264 and AAC up to 720p for YouTube, preserving its current fallback", () => {
+  assert.equal(
+    getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
+    "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best"
+  );
+});
+
+test("leaves other sites on yt-dlp's default format selection", () => {
+  assert.equal(
+    getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
+    null
   );
 });
