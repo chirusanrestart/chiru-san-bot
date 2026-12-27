@@ -88,8 +88,8 @@ function isWhatsAppCompatibleMp4(probe) {
     audioStreams.length === 1 &&
     audio?.codec_name === "aac" &&
     String(audio?.profile || "").toLowerCase() === "lc" &&
-    Number(audio?.channels) >= 1 && Number(audio/.channels) <= 2 &&
-    [44100, 48000].includes(Number(audio/.sample_rate))
+    Number(audio?.channels) >= 1 && Number(audio?.channels) <= 2 &&
+    [44100, 48000].includes(Number(audio?.sample_rate))
   );
 
   return formatNames.includes("mp4") && videoCompatible && audioCompatible;
