@@ -411,10 +411,14 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
 
-  # package.json e package-lock.json são intencionalmente ignorados:
-  # alterações locais nesses dois arquivos são descartadas em favor do commit remoto.
-  git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json package-lock.json ||
-    fail "Não foi possível alinhar package.json/package-lock.json ao commit remoto."
+  # Alinha apenas os manifests que realmente existem no commit remoto.
+  # Algumas branches não versionam package-lock.json; passá-lo ao git restore
+  # nesse caso gera pathspec inexistente e interrompe a instalação.
+  mapfile -t PACKAGE_FILES < <(git -C "$TARGET" ls-tree -r --name-only "$COMMIT" -- package.json package-lock.json)
+  if [ "${#PACKAGE_FILES[@]}" -gt 0 ]; then
+    git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- "${PACKAGE_FILES[@]}" ||
+      fail "Não foi possível alinhar os manifests Node.js ao commit remoto."
+  fi
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
