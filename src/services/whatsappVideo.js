@@ -136,55 +136,94 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
   );
   if (!video) throw new Error("O arquivo não contém uma faixa de vídeo válida.");
 
-  const mode = isWhatsAppCompatibleMp4(inputProbe) ? "remux" : "transcode";
+  let mode = isWhatsAppCompatibleMp4(inputProbe) ? "remux" : "transcode";
   const directory = await mkdtemp(path.join(os.tmpdir(), "chiru-whatsapp-video-"));
   const outputPath = path.join(directory, "video.mp4");
 
   try {
     const audio = streams.find(stream => stream?.codec_type === "audio");
-    const args = [
-      "-hide_banner", "-loglevel", "error", "-y",
-      "-i", inputPath,
-      "-map", `0:${video.index}`,
-      "-map_metadata", "0",
-      "-sn", "-dn"
-    ];
-    if (audio) args.push("-map", `0:${audio.index}`);
+
+    const buildArgs = selectedMode => {
+      const args = [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-i", inputPath,
+        "-map", `0:${video.index}`,
+        "-map_metadata", "0",
+        "-sn", "-dn"
+      ];
+      if (audio) args.push("-map", `0:${audio.index}`);
+
+      if (selectedMode === "remux") {
+        args.push("-c", "copy");
+      } else {
+        args.push(
+          "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p",
+          "-c:v", "libx264",
+          "-preset", "veryfast",
+          "-crf", "23",
+          "-profile:v", "baseline",
+          "-bf", "0",
+          "-pix_fmt", "yuv420p",
+          "-c:a", "aac",
+          "-profile:a", "aac_low",
+          "-b:a", "128k",
+          "-ar", "44100",
+          "-ac", "2"
+        );
+      }
+
+      args.push("-movflags", "+faststart", "-f", "mp4", outputPath);
+      return args;
+    };
+
+    const validateOutput = async () => {
+      const outputStat = await stat(outputPath);
+      if (!outputStat.isFile() || outputStat.size <= 0) {
+        throw new Error("FFmpeg não gerou um MP4 válido.");
+      }
+
+      const probe = await probeVideo(
+        outputPath,
+        ffprobePath,
+        Math.min(timeoutMs, 30_000)
+      );
+      if (!isWhatsAppCompatibleMp4(probe)) {
+        throw new Error("O MP4 preparado ainda não atende ao perfil H.264/AAC compatível com WhatsApp.");
+      }
+
+      const outputStreams = Array.isArray(probe?.streams) ? probe.streams : [];
+      return {
+        probe,
+        video: outputStreams.find(stream =>
+          stream?.codec_type === "video" &&
+          Number(stream?.disposition?.attached_pic || 0) !== 1
+        ),
+        audio: outputStreams.find(stream => stream?.codec_type === "audio")
+      };
+    };
+
+    let validated;
 
     if (mode === "remux") {
-      args.push("-c", "copy");
+      try {
+        await run(ffmpegPath, buildArgs("remux"), { timeoutMs });
+        validated = await validateOutput();
+      } catch (remuxError) {
+        mode = "transcode";
+        console.warn(
+          "[Whatsmeow] Remux falhou; ativando Transcode de reserva:",
+          remuxError?.message || remuxError
+        );
+        await rm(outputPath, { force: true });
+        await run(ffmpegPath, buildArgs("transcode"), { timeoutMs });
+        validated = await validateOutput();
+      }
     } else {
-      args.push(
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "23",
-        "-profile:v", "baseline",
-        "-bf", "0",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-profile:a", "aac_low",
-        "-b:a", "128k",
-        "-ar", "44100",
-        "-ac", "2"
-      );
+      await run(ffmpegPath, buildArgs("transcode"), { timeoutMs });
+      validated = await validateOutput();
     }
 
-    args.push("-movflags", "+faststart", "-f", "mp4", outputPath);
-    await run(ffmpegPath, args, { timeoutMs });
-
-    const outputStat = await stat(outputPath);
-    if (!outputStat.isFile() || outputStat.size <= 0) {
-      throw new Error("FFmpeg não gerou um MP4 válido.");
-    }
-
-    const outputProbe = await probeVideo(outputPath, ffprobePath, Math.min(timeoutMs, 30_000));
-    const outputStreams = Array.isArray(outputProbe?.streams) ? outputProbe.streams : [];
-    const outputVideo = outputStreams.find(stream => stream?.codec_type === "video");
-    const outputAudio = outputStreams.find(stream => stream?.codec_type === "audio");
-    if (!isWhatsAppCompatibleMp4(outputProbe)) {
-      throw new Error("O MP4 preparado ainda não atende ao perfil H.264/AAC compatível com WhatsApp.");
-    }
+    const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
     const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
 
     return {
