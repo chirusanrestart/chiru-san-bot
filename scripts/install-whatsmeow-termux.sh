@@ -118,7 +118,6 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
-    RUST_BINARY_NAME="chiru-http-probe-android-arm64"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
@@ -126,7 +125,6 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
-    RUST_BINARY_NAME="chiru-http-probe-android-armv7"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
@@ -299,49 +297,6 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 
 
 
-RUST_RELEASE_TAG="chiru-rust-probe-$COMMIT"
-RUST_RELEASE_JSON="$TMP_DIR/rust-release.json"
-printf 'Consultando o binário Rust pré-compilado...\n'
-RUST_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUST_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUST_RELEASE_TAG")" ||
-  fail "Falha de rede ao consultar a release do teste Rust."
-
-if [ "$RUST_RELEASE_STATUS" = "404" ]; then
-  api_get "$API/releases?per_page=100" "$TMP_DIR/rust-releases.json"
-  jq -e --arg tag "$RUST_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/rust-releases.json" > "$RUST_RELEASE_JSON" ||
-    fail "A compilação Rust $RUST_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Rust terminar e execute novamente."
-elif [ "$RUST_RELEASE_STATUS" != "200" ]; then
-  fail "A API pública do GitHub respondeu HTTP $RUST_RELEASE_STATUS ao consultar o binário Rust."
-fi
-
-RUST_BINARY_URL="$(jq -er --arg name "$RUST_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release Rust não contém $RUST_BINARY_NAME."
-RUST_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUST_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release Rust não contém SHA256SUMS."
-
-printf 'Baixando o teste Rust %s...\n' "$RUST_BINARY_NAME"
-curl -fLsS "$RUST_BINARY_URL" -o "$TMP_DIR/$RUST_BINARY_NAME" ||
-  fail "Não foi possível baixar o binário Rust."
-curl -fLsS "$RUST_CHECKSUM_URL" -o "$TMP_DIR/rust-SHA256SUMS" ||
-  fail "Não foi possível baixar os checksums Rust."
-
-EXPECTED_RUST_SHA256="$(awk -v name="$RUST_BINARY_NAME" '
-  NF >= 2 {
-    filename = $NF
-    sub(/\\r$/, "", filename)
-    sub(/^\\*/, "", filename)
-    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
-    if (filename == name) { print $1; exit }
-  }
-' "$TMP_DIR/rust-SHA256SUMS")"
-[[ "$EXPECTED_RUST_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do binário Rust está ausente ou inválido."
-ACTUAL_RUST_SHA256="$(sha256sum "$TMP_DIR/$RUST_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_RUST_SHA256" = "$EXPECTED_RUST_SHA256" ] ||
-  fail "O checksum do binário Rust não confere. O arquivo foi rejeitado."
-
-
-
-
 INSTALL_UTLS_BRIDGE=0
 if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
    grep -Eq '^(CHIRU_UTLS_YTDLP|CHIRU_WREQ_YTDLP)=1$' "$TARGET/.env"; then
@@ -377,8 +332,8 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   EXPECTED_UTLS_SHA256="$(awk -v name="$UTLS_BINARY_NAME" '
     NF >= 2 {
       filename = $NF
-      sub(/\\r$/, "", filename)
-      sub(/^\\*/, "", filename)
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
       while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
       if (filename == name) { print $1; exit }
     }
@@ -471,8 +426,6 @@ mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
-mkdir -p "$TARGET/experiments/wreq-armv7/dist"
-install -m 700 "$TMP_DIR/$RUST_BINARY_NAME" "$TARGET/experiments/wreq-armv7/dist/chiru-http-probe"
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
   install -m 700 "$TMP_DIR/$UTLS_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge"
@@ -550,7 +503,6 @@ printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
 printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
-printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
 printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\n' "$TARGET"
 printf 'Ponte Go uTLS habilitada: %s\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
 printf 'Ruby instalado: %s\n' "$(ruby --version)"
