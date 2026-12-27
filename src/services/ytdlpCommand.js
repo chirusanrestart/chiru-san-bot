@@ -20,3 +20,16 @@ export function getYtDlpLaunch(args, env = process.env) {
     args: [UTLS_WRAPPER, ...args]
   };
 }
+
+export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
+  // Instagram works with yt-dlp's native request headers on the tested
+  // Termux path. Do not override them with a synthetic browser identity.
+  if (isInstagram) return [];
+
+  return [
+    "--user-agent",
+    "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    "--referer",
+    isYouTube ? "https://www.youtube.com/" : origin
+  ];
+}
