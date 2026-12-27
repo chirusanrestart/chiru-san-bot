@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getYtDlpLaunch } from "./ytdlpCommand.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -94,10 +94,11 @@ export default class Downloader {
     const args = [
       "--newline",
       "--no-playlist",
-      "--user-agent",
-      "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-      "--referer",
-      isYouTube ? "https://www.youtube.com/" : parsedUrl.origin,
+      ...getYtDlpHeaderArgs({
+        isInstagram,
+        isYouTube,
+        origin: parsedUrl.origin
+      }),
       "--restrict-filenames",
       "--print", "ChiruTitle:%(title)s",
       "--print", "ChiruDescription:%(description)s",
@@ -106,6 +107,11 @@ export default class Downloader {
       "--merge-output-format", "mp4",
       "-o", output
     ];
+
+    // Instagram usa a mesma seleção explícita que passou no teste local do Termux.
+    if (type !== "audio" && isInstagram) {
+      args.push("-f", "bestvideo*+bestaudio/best");
+    }
 
     // Pede vídeo HD até 720p com áudio separado quando disponível.
     // Não fixa o player Android do YouTube, que pode restringir os formatos oferecidos.
