@@ -1,0 +1,106 @@
+name: Build Ruby for Termux Android ARMv7
+
+on:
+  push:
+    branches:
+      - feat/chiru-media-engine-go
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruby-termux-armv7-${{ github.ref }}
+  queue: max
+
+jobs:
+  build:
+    name: Build and verify Ruby ARMv7 package
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout official Termux package recipes
+        uses: actions/checkout@v7
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: termux-packages
+
+      - name: Build Ruby for Android ARMv7
+        working-directory: termux-packages
+        env:
+          CI: "true"
+          CONTAINER_NAME: termux-ruby-armv7
+        run: ./scripts/run-docker.sh ./build-package.sh -a arm -I ruby
+
+      - name: Verify and package the Ruby build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(find termux-packages -type f -name 'ruby_*.deb' -print)
+          if [ "${#packages[@]}" -ne 1 ]; then
+            printf 'Expected exactly one Ruby package, found %s\\n' "${#packages[@]}"
+            find termux-packages -type f -name '*.deb' -print
+            exit 1
+          fi
+
+          package="${packages[0]}"
+          architecture="$(dpkg-deb -f "$package" Architecture)"
+          version="$(dpkg-deb -f "$package" Version)"
+          test "$architecture" = "arm"
+
+          extracted="$RUNNER_TEMP/ruby-armv7-root"
+          mkdir -p "$extracted" release-assets
+          dpkg-deb -x "$package" "$extracted"
+          ruby_bin="$(find "$extracted" -type f -name ruby -print -quit)"
+          test -n "$ruby_bin"
+          header="$(readelf -h "$ruby_bin")"
+          printf '%s\\n' "$header"
+          grep -q 'Class:.*ELF32' <<< "$header"
+          grep -q 'Machine:.*ARM' <<< "$header"
+
+          cp "$package" release-assets/ruby-termux-armv7.deb
+          {
+            echo "package=ruby"
+            echo "version=$version"
+            echo "debian_architecture=$architecture"
+            echo "elf_class=ELF32"
+            echo "elf_machine=ARM"
+            echo "termux_packages_commit=$(git -C termux-packages rev-parse HEAD)"
+            echo "target=Termux Android 32-bit ARM (arm)"
+          } > release-assets/build-info.txt
+          cd release-assets
+          sha256sum ruby-termux-armv7.deb build-info.txt > SHA256SUMS
+
+      - name: Upload verified Ruby package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ruby-termux-armv7
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-test-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/chiru-media-engine-go'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Ruby package
+        uses: actions/download-artifact@v7
+        with:
+          name: ruby-termux-armv7
+          path: release-assets
+
+      - name: Publish verified Termux Ruby package
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: chiru-ruby-termux-${{ github.sha }}
+          name: Chiru Termux Ruby ARMv7 test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          overwrite_files: true

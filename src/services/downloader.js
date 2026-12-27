@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -93,10 +94,11 @@ export default class Downloader {
     const args = [
       "--newline",
       "--no-playlist",
-      "--user-agent",
-      "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-      "--referer",
-      isYouTube ? "https://www.youtube.com/" : parsedUrl.origin,
+      ...getYtDlpHeaderArgs({
+        isInstagram,
+        isYouTube,
+        origin: parsedUrl.origin
+      }),
       "--restrict-filenames",
       "--print", "ChiruTitle:%(title)s",
       "--print", "ChiruDescription:%(description)s",
@@ -106,10 +108,14 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Pede vídeo HD até 720p com áudio separado quando disponível.
-    // Não fixa o player Android do YouTube, que pode restringir os formatos oferecidos.
-    if (type !== "audio" && isYouTube) {
-      args.push("-f", "bv*[height<=720]+ba/b[height<=720]/best");
+    // Prioriza H.264 + AAC para reduzir incompatibilidades no WhatsApp.
+    // Se a origem não oferecer esses codecs, mantém o seletor anterior como fallback.
+    if (type !== "audio") {
+      const formatSelector = getYtDlpVideoFormatSelector({
+        isInstagram,
+        isYouTube
+      });
+      if (formatSelector) args.push("-f", formatSelector);
     }
 
     // Só força impersonation se a instalação local do yt-dlp confirmar um alvo Chrome.
@@ -135,7 +141,8 @@ export default class Downloader {
 
 function runDownload(args) {
   return new Promise((resolve, reject) => {
-    const yt = spawn("yt-dlp", args);
+    const launch = getYtDlpLaunch(args);
+    const yt = spawn(launch.command, launch.args);
     let outputData = "";
     let errorData = "";
     let settled = false;
@@ -144,8 +151,11 @@ function runDownload(args) {
       if (settled) return;
       settled = true;
       if (error?.code === "ENOENT") {
-        const unavailable = new Error("yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
-        unavailable.code = "YTDLP_NOT_INSTALLED";
+        const isBridgeMode = launch.command === "python3";
+        const unavailable = new Error(isBridgeMode
+          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_UTLS_YTDLP (ou o alias CHIRU_WREQ_YTDLP) ou instale Python 3 para usar a ponte experimental."
+          : "yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
+        unavailable.code = isBridgeMode ? "PYTHON3_NOT_INSTALLED" : "YTDLP_NOT_INSTALLED";
         reject(unavailable);
         return;
       }

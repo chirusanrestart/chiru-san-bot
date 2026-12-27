@@ -2,6 +2,10 @@ import {
     enable,
     disable
 } from "../../services/autoSticker.js";
+import {
+    getMessageParticipantIdentifiers,
+    isGroupAdmin
+} from "../../services/groupAdmin.js";
 
 
 export default {
@@ -39,20 +43,7 @@ export default {
             );
 
 
-        const participant =
-            metadata.participants.find(
-                p =>
-                    p.id ===
-                    msg.key.participant
-            );
-
-
-        const isAdmin =
-            participant?.admin === "admin" ||
-            participant?.admin === "superadmin";
-
-
-        if (!isAdmin) {
+        if (!isGroupAdmin(metadata, getMessageParticipantIdentifiers(msg))) {
 
             await sock.sendMessage(
                 jid,

@@ -2,6 +2,7 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { unlink, stat } from "node:fs/promises";
 import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
+import { tryMediaEngine } from "./mediaEngine.js";
 
 const execCommand = promisify(exec);
 const execAsync = (command, options = {}) =>
@@ -397,9 +398,16 @@ export async function webpToImage(
     input,
     output
 ) {
-    await execAsync(
-        `${FFMPEG} -y -i ${shellPath(input)} ${shellPath(output)}`
+    const converted = await tryMediaEngine(
+        "webp-to-png",
+        [input, output]
     );
+
+    if (!converted) {
+        await execAsync(
+            `${FFMPEG} -y -i ${shellPath(input)} ${shellPath(output)}`
+        );
+    }
 
     return output;
 }
