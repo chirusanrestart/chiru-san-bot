@@ -4,20 +4,19 @@ import { stat, unlink } from "node:fs/promises";
 import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "./stickerLimits.js";
 
 const execFileAsync = promisify(execFile);
-const MAX_DURATION = 10;
-const MAX_ATTEMPTS = 5;
+const MAX_DURATION = 15.1;
 const PROFILES = [
-    { size: 512, fps: 30, quality: 76 },
-    { size: 512, fps: 24, quality: 74 },
-    { size: 480, fps: 18, quality: 72 },
-    { size: 448, fps: 15, quality: 70 },
-    { size: 416, fps: 12, quality: 68 },
-    { size: 384, fps: 10, quality: 66 },
-    { size: 352, fps: 10, quality: 64 },
-    { size: 320, fps: 8, quality: 62 },
-    { size: 288, fps: 6, quality: 58 },
-    { size: 256, fps: 6, quality: 54 }
+    { size: 512, fps: 15, quality: 73 },
+    { size: 256, fps: 15, quality: 67 },
+    { size: 192, fps: 15, quality: 61 },
+    { size: 192, fps: 13, quality: 55 },
+    { size: 192, fps: 13, quality: 52 },
+    { size: 192, fps: 13, quality: 49 }
 ];
+
+export function getAnimatedStickerProfiles() {
+    return PROFILES.map(profile => ({ ...profile }));
+}
 
 let vulkanProbe;
 let vulkanDisabled = false;
@@ -146,7 +145,12 @@ async function encode(input, output, profile, duration, crop, useVulkan) {
     await run(args, 45_000);
 }
 
-export async function encodeAnimatedSticker(input, output) {
+export async function encodeAnimatedSticker(input, output, maxOutputBytes = MAX_ANIMATED_STICKER_ENCODED_BYTES) {
+    const requestedBudget = Number(maxOutputBytes);
+    if (!Number.isSafeInteger(requestedBudget) || requestedBudget < 1) {
+        throw new TypeError("Orçamento de saída do WebP inválido.");
+    }
+    const outputBudget = Math.min(requestedBudget, MAX_ANIMATED_STICKER_ENCODED_BYTES);
     const { duration, fps: sourceFps } = await getVideoInfo(input);
     const crop = await detectCrop(input);
     const candidate = `${output}.candidate`;
@@ -157,7 +161,7 @@ export async function encodeAnimatedSticker(input, output) {
     await unlink(output).catch(() => {});
 
     try {
-        for (let index = 0; index < Math.min(PROFILES.length, MAX_ATTEMPTS + 5); index++) {
+        for (let index = 0; index < PROFILES.length; index++) {
             const base = PROFILES[index];
             const profile = { ...base, fps: Math.max(1, Math.min(base.fps, sourceFps)) };
             const useVulkan = await canUseVulkan();
@@ -184,11 +188,11 @@ export async function encodeAnimatedSticker(input, output) {
             const size = (await stat(candidate)).size;
             if (size < bestSize) bestSize = size;
 
-            if (size > 0 && size <= MAX_ANIMATED_STICKER_ENCODED_BYTES) {
+            if (size > 0 && size <= outputBudget) {
                 await unlink(output).catch(() => {});
                 const { rename } = await import("node:fs/promises");
                 await rename(candidate, output);
-                console.info(`Figurinha animada: ${profile.size}px, ${profile.fps} FPS, qualidade ${profile.quality}, ${size} bytes.`);
+                console.info(`Figurinha animada: ${profile.size}px, ${profile.fps} FPS, qualidade ${profile.quality}, ${size}/${outputBudget} bytes.`);
                 return output;
             }
 
@@ -197,7 +201,7 @@ export async function encodeAnimatedSticker(input, output) {
 
         throw new Error(
             bestSize < Number.POSITIVE_INFINITY
-                ? `A figurinha continuou acima de 1.000.000 bytes após compressão (${bestSize} bytes).`
+                ? `A figurinha continuou acima do orçamento de ${outputBudget} bytes após compressão (${bestSize} bytes).`
                 : `Não foi possível codificar a figurinha animada: ${lastError?.message || "FFmpeg falhou"}`
         );
     } finally {
