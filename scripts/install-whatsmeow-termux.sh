@@ -368,7 +368,7 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   UTLS_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
     fail "A release da ponte Go uTLS não contém SHA256SUMS."
 
-  printf 'Baixando a ponte Go uTLS %s...\\n' "$UTLS_BINARY_NAME"
+  printf 'Baixando a ponte Go uTLS %s...\n' "$UTLS_BINARY_NAME"
   curl -fLsS "$UTLS_BINARY_URL" -o "$TMP_DIR/$UTLS_BINARY_NAME" ||
     fail "Não foi possível baixar a ponte Go uTLS."
   curl -fLsS "$UTLS_CHECKSUM_URL" -o "$TMP_DIR/utls-SHA256SUMS" ||
@@ -516,7 +516,7 @@ if grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE"; then
 fi
 
 if grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE"; then
-  printf 'Ponte Go uTLS ativada no .env: instalando Python e yt-dlp para o adaptador...\\n'
+  printf 'Ponte Go uTLS ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
   pkg install -y python python-yt-dlp ||
     fail "Não foi possível instalar Python e python-yt-dlp pelo Termux."
   command -v python3 >/dev/null 2>&1 ||
@@ -551,8 +551,8 @@ printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
 printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
 printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
-printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\\n' "$TARGET"
-printf 'Ponte Go uTLS habilitada: %s\\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
+printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\n' "$TARGET"
+printf 'Ponte Go uTLS habilitada: %s\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
 printf 'Ruby instalado: %s\n' "$(ruby --version)"
 printf '\nPara iniciar o bot de teste:\n'
 printf '  cd "%s"\n' "$TARGET"
