@@ -5,7 +5,8 @@ import test from "node:test";
 import {
   getYtDlpHeaderArgs,
   getYtDlpLaunch,
-  getYtDlpVideoFormatSelector
+  getYtDlpVideoFormatSelector,
+  getYtDlpVideoFormatSort
 } from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
@@ -86,6 +87,20 @@ test("prefers H.264 and AAC up to 720p for YouTube, preserving its current fallb
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
     "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best"
+  );
+});
+
+test("sorts Instagram fallback formats to prefer H.264 over VP9/AV1", () => {
+  assert.equal(
+    getYtDlpVideoFormatSort({ isInstagram: true }),
+    "codec:h264"
+  );
+});
+
+test("does not change format sorting for non-Instagram sites", () => {
+  assert.equal(
+    getYtDlpVideoFormatSort({ isInstagram: false }),
+    null
   );
 });
 
