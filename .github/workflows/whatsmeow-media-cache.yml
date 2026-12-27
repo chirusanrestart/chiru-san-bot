@@ -5,6 +5,7 @@ on:
     branches:
       - migration/video-media-cache
       - integrate/go-gomaxprocs-media-cache-v2
+      - test/go-ytdlp-bridge
     paths:
       - "whatsmeow/**"
       - "src/services/whatsmeowSQLiteBridge.js"
