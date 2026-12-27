@@ -4,6 +4,13 @@ const UTLS_WRAPPER = fileURLToPath(
   new URL("../../scripts/yt-dlp-utls.py", import.meta.url)
 );
 
+export function getVideoFormatSelector(isYouTube = false) {
+  // Exige H.264 (avc1); mantém o limite original de 720p do YouTube.
+  return isYouTube
+    ? "bv*[vcodec^=avc1][height<=720]+ba/b[vcodec^=avc1][height<=720]"
+    : "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
+}
+
 export function getYtDlpLaunch(args, env = process.env) {
   const bridgeEnabled =
     env.CHIRU_UTLS_YTDLP === "1" || env.CHIRU_WREQ_YTDLP === "1";
