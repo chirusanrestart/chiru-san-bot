@@ -10,6 +10,7 @@ on:
       - feat/chiru-media-engine-go
     paths:
       - "scripts/yt-dlp-utls.py"
+      - "scripts/install-whatsmeow-termux.sh"
       - "tests/utls_bridge/**"
       - "tests/ytdlpCommand.test.js"
       - "src/services/ytdlpCommand.js"
@@ -228,6 +229,27 @@ jobs:
           chmod 755 "$CHIRU_UTLS_BRIDGE_BIN"
           python -m unittest discover -s tests/utls_bridge -p "test_*.py" -v
 
+  installer-validation:
+    name: Termux installer syntax and Go bridge selection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate installer shell syntax
+        run: bash -n scripts/install-whatsmeow-termux.sh
+
+      - name: Verify Go bridge download and legacy migration
+        shell: bash
+        run: |
+          grep -Fq 'UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'CHIRU_UTLS_YTDLP' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'rm -f "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"' scripts/install-whatsmeow-termux.sh
+          ! grep -Eq 'RUST_RELEASE_TAG|RUST_BINARY_URL|chiru-http-probe|chiru-wreq-bridge-android' scripts/install-whatsmeow-termux.sh
+
   publish-test-release:
     name: Publish checksum-verified Go bridge binaries
     if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go')
@@ -237,6 +259,7 @@ jobs:
       - python-adapter
       - build
       - python-go-integration
+      - installer-validation
     runs-on: ubuntu-latest
     permissions:
       contents: write
