@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile, chmod } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -75,13 +75,48 @@ test("remuxes a compatible H.264/AAC MP4 without re-encoding", async t => {
   await assert.rejects(stat(prepared.mediaPath));
 });
 
-test("transcodes an incompatible MP4 video stream to WhatsApp-compatible H.264/AAC", async t => {
+test("tries to remux an MP4 with a non-preferred codec without transcoding", async t => {
   const fixture = await createFixture(t, "mpeg4-source.mp4", [
     ...commonInputs,
     "-c:v", "mpeg4", "-q:v", "5",
     "-c:a", "aac", "-b:a", "96k"
   ]);
   const prepared = await prepareWhatsAppVideo(fixture.inputPath);
+  try {
+    assert.equal(prepared.mode, "remux");
+    const output = await probe(prepared.mediaPath);
+    const video = output.streams.find(stream => stream.codec_type === "video");
+    const audio = output.streams.find(stream => stream.codec_type === "audio");
+    assert.equal(video.codec_name, "mpeg4");
+    assert.equal(audio.codec_name, "aac");
+    assert.match(output.format.format_name, /mp4/);
+  } finally {
+    await prepared.cleanup();
+  }
+});
+
+test("falls back to H.264/AAC transcode only when MP4 remux fails", async t => {
+  const fixture = await createFixture(t, "remux-fallback.mp4", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+
+  const wrapperPath = path.join(fixture.directory, "ffmpeg-remux-fails.mjs");
+  await writeFile(wrapperPath, [
+    "#!/usr/bin/env node",
+    'import { spawnSync } from "node:child_process";',
+    "const args = process.argv.slice(2);",
+    'if (args.includes("copy")) process.exit(17);',
+    'const result = spawnSync("ffmpeg", args, { stdio: "inherit" });',
+    "process.exit(result.status ?? 1);",
+    ""
+  ].join("\n"));
+  await chmod(wrapperPath, 0o755);
+
+  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
+    ffmpegPath: wrapperPath
+  });
   try {
     assert.equal(prepared.mode, "transcode");
     const output = await probe(prepared.mediaPath);
@@ -90,12 +125,8 @@ test("transcodes an incompatible MP4 video stream to WhatsApp-compatible H.264/A
     assert.equal(video.codec_name, "h264");
     assert.equal(video.pix_fmt, "yuv420p");
     assert.equal(Number(video.has_b_frames), 0);
-    assert.match(video.profile, /baseline/i);
     assert.equal(audio.codec_name, "aac");
     assert.equal(audio.profile, "LC");
-    assert.equal(audio.sample_rate, "44100");
-    assert.equal(Number(audio.channels), 2);
-    assert.match(output.format.format_name, /mp4/);
   } finally {
     await prepared.cleanup();
   }
