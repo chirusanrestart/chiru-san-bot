@@ -38,7 +38,7 @@ Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
 Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
-Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever.
+Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json e package-lock.json, que são descartados e substituídos pela versão da branch.
 EOF
 }
 
@@ -102,9 +102,9 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh'; then
-    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json'; then
+    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador e package.json/package-lock.json). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
@@ -393,6 +393,11 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   FETCHED_COMMIT="$(git -C "$TARGET" rev-parse FETCH_HEAD)"
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
+
+  # package.json e package-lock.json são intencionalmente ignorados:
+  # alterações locais nesses dois arquivos são descartadas em favor do commit remoto.
+  git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json package-lock.json ||
+    fail "Não foi possível alinhar package.json/package-lock.json ao commit remoto."
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
