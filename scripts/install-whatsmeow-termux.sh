@@ -327,8 +327,8 @@ curl -fLsS "$RUST_CHECKSUM_URL" -o "$TMP_DIR/rust-SHA256SUMS" ||
 EXPECTED_RUST_SHA256="$(awk -v name="$RUST_BINARY_NAME" '
   NF >= 2 {
     filename = $NF
-    sub(/\\r$/, "", filename)
-    sub(/^\\*/, "", filename)
+    sub(/\r$/, "", filename)
+    sub(/^\*/, "", filename)
     while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
     if (filename == name) { print $1; exit }
   }
@@ -351,7 +351,7 @@ fi
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"
   UTLS_RELEASE_JSON="$TMP_DIR/utls-release.json"
-  printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\\n'
+  printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\n'
   UTLS_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$UTLS_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$UTLS_RELEASE_TAG")" ||
     fail "Falha de rede ao consultar a release da ponte Go uTLS."
 
@@ -368,7 +368,7 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   UTLS_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
     fail "A release da ponte Go uTLS não contém SHA256SUMS."
 
-  printf 'Baixando a ponte Go uTLS %s...\\n' "$UTLS_BINARY_NAME"
+  printf 'Baixando a ponte Go uTLS %s...\n' "$UTLS_BINARY_NAME"
   curl -fLsS "$UTLS_BINARY_URL" -o "$TMP_DIR/$UTLS_BINARY_NAME" ||
     fail "Não foi possível baixar a ponte Go uTLS."
   curl -fLsS "$UTLS_CHECKSUM_URL" -o "$TMP_DIR/utls-SHA256SUMS" ||
@@ -377,8 +377,8 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   EXPECTED_UTLS_SHA256="$(awk -v name="$UTLS_BINARY_NAME" '
     NF >= 2 {
       filename = $NF
-      sub(/\\r$/, "", filename)
-      sub(/^\\*/, "", filename)
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
       while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
       if (filename == name) { print $1; exit }
     }
@@ -511,8 +511,162 @@ set_env "AUTH_DB_FILE" "data/auth.sqlite"
 set_env "WHATSMEOW_DB_FILE" "data/whatsmeow.sqlite"
 set_env "MEDIA_CACHE_DB_FILE" "data/media-cache.sqlite"
 
-if grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE"; then
-  printf 'Ponte wreq ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
+if grep -q '^CHIRU_WREQ_YTDLP=1
+
+cd "$TARGET"
+printf '\nInstalando dependências Node.js...\n'
+npm install --no-audit --no-fund
+
+printf '\nExecutando verificações de sintaxe...\n'
+npm run check:syntax
+
+printf '\nExecutando testes de estado e SQLite...\n'
+npm run test:state
+
+printf '\nInstalação/atualização preparada com sucesso!\n'
+printf 'Código e executável estão juntos em: %s\n' "$TARGET"
+printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
+printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
+printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
+printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\n' "$TARGET"
+printf 'Ponte Go uTLS habilitada: %s\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
+printf '\nPara iniciar o bot de teste:\n'
+printf '  cd "%s"\n' "$TARGET"
+printf '  npm start\n'
+printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
+ "$ENV_FILE"; then
+  set_env "CHIRU_UTLS_YTDLP" "1"
+  sed -i '/^CHIRU_WREQ_YTDLP=/d' "$ENV_FILE"
+fi
+
+if grep -q '^CHIRU_UTLS_YTDLP=1
+
+cd "$TARGET"
+printf '\nInstalando dependências Node.js...\n'
+npm install --no-audit --no-fund
+
+printf '\nExecutando verificações de sintaxe...\n'
+npm run check:syntax
+
+printf '\nExecutando testes de estado e SQLite...\n'
+npm run test:state
+
+printf '\nInstalação/atualização preparada com sucesso!\n'
+printf 'Código e executável estão juntos em: %s\n' "$TARGET"
+printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
+printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
+printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
+printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ponte wreq: %s/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge\n' "$TARGET"
+printf 'Ponte wreq habilitada: %s\n' "$(grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
+printf '\nPara iniciar o bot de teste:\n'
+printf '  cd "%s"\n' "$TARGET"
+printf '  npm start\n'
+printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
+ "$ENV_FILE"; then
+  printf 'Ponte Go uTLS ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
+  pkg install -y python python-yt-dlp ||
+    fail "Não foi possível instalar Python e python-yt-dlp pelo Termux."
+  command -v python3 >/dev/null 2>&1 ||
+    fail "python3 não ficou disponível após a instalação."
+  python3 -c '
+import sys
+import yt_dlp
+from yt_dlp.version import __version__
+expected = "2026.12.12"
+if __version__ != expected:
+    print(f"yt-dlp esperado: {expected}; instalado: {__version__}", file=sys.stderr)
+    sys.exit(1)
+' || fail "A ponte Go uTLS exige o módulo yt-dlp 2026.12.12. Atualize o pacote Termux python-yt-dlp antes de ativá-la."
+fi
+
+cd "$TARGET"
+printf '\nInstalando dependências Node.js...\n'
+npm install --no-audit --no-fund
+
+printf '\nExecutando verificações de sintaxe...\n'
+npm run check:syntax
+
+printf '\nExecutando testes de estado e SQLite...\n'
+npm run test:state
+
+printf '\nInstalação/atualização preparada com sucesso!\n'
+printf 'Código e executável estão juntos em: %s\n' "$TARGET"
+printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
+printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
+printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
+printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ponte wreq: %s/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge\n' "$TARGET"
+printf 'Ponte wreq habilitada: %s\n' "$(grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
+printf '\nPara iniciar o bot de teste:\n'
+printf '  cd "%s"\n' "$TARGET"
+printf '  npm start\n'
+printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
+ "$ENV_FILE" && echo sim || echo não)"
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
+printf '\nPara iniciar o bot de teste:\n'
+printf '  cd "%s"\n' "$TARGET"
+printf '  npm start\n'
+printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
+ "$ENV_FILE"; then
+  set_env "CHIRU_UTLS_YTDLP" "1"
+  sed -i '/^CHIRU_WREQ_YTDLP=/d' "$ENV_FILE"
+fi
+
+if grep -q '^CHIRU_UTLS_YTDLP=1
+
+cd "$TARGET"
+printf '\nInstalando dependências Node.js...\n'
+npm install --no-audit --no-fund
+
+printf '\nExecutando verificações de sintaxe...\n'
+npm run check:syntax
+
+printf '\nExecutando testes de estado e SQLite...\n'
+npm run test:state
+
+printf '\nInstalação/atualização preparada com sucesso!\n'
+printf 'Código e executável estão juntos em: %s\n' "$TARGET"
+printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
+printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
+printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
+printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Teste Rust: %s/experiments/wreq-armv7/dist/chiru-http-probe\n' "$TARGET"
+printf 'Ponte wreq: %s/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge\n' "$TARGET"
+printf 'Ponte wreq habilitada: %s\n' "$(grep -q '^CHIRU_WREQ_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
+printf 'Ruby instalado: %s\n' "$(ruby --version)"
+printf '\nPara iniciar o bot de teste:\n'
+printf '  cd "%s"\n' "$TARGET"
+printf '  npm start\n'
+printf '\nA pasta original ~/chiru-san-bot não foi alterada.\n'
+if [ "$EXISTING_TARGET" -eq 1 ]; then
+  printf 'Os bancos SQLite e os arquivos locais não rastreados pelo Git foram mantidos.\n'
+fi
+ "$ENV_FILE"; then
+  printf 'Ponte Go uTLS ativada no .env: instalando Python e yt-dlp para o adaptador...\n'
   pkg install -y python python-yt-dlp ||
     fail "Não foi possível instalar Python e python-yt-dlp pelo Termux."
   command -v python3 >/dev/null 2>&1 ||
