@@ -5,6 +5,7 @@ on:
     branches:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
+      - fix/whatsapp-compatible-video-formats
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
@@ -215,7 +216,7 @@ jobs:
 
   publish-test-release:
     name: Publish checksum-verified test binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/fix/whatsapp-compatible-video-formats')
     needs:
       - build
     runs-on: ubuntu-latest
