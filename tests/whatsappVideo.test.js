@@ -165,10 +165,11 @@ test("keeps a video-only source playable without inventing an audio track", asyn
   ]);
   const prepared = await prepareWhatsAppVideo(inputPath);
   try {
+    assert.equal(prepared.mode, "remux");
     const output = await probe(prepared.mediaPath);
     assert.equal(output.streams.filter(stream => stream.codec_type === "video").length, 1);
     assert.equal(output.streams.filter(stream => stream.codec_type === "audio").length, 0);
-    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "h264");
+    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "mpeg4");
   } finally {
     await prepared.cleanup();
   }
