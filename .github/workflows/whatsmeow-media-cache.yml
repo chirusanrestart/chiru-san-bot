@@ -15,6 +15,8 @@ on:
       - "src/services/stickerTransport.js"
       - "src/services/stickerPack.js"
       - "src/services/downloader.js"
+      - "src/services/ytdlpCommand.js"
+      - "tests/ytdlpCommand.test.js"
       - "src/commands/member/mp4.js"
       - "src/commands/member/**"
       - "src/utils/**"
@@ -125,6 +127,10 @@ jobs:
       - name: Test Node state and SQLite services
         working-directory: .
         run: npm run test:state
+
+      - name: Test yt-dlp WhatsApp-compatible format selection
+        working-directory: .
+        run: node --test tests/ytdlpCommand.test.js
 
       - name: Test Node-owned SQLite bridge, media cache and sticker transport
         working-directory: .
