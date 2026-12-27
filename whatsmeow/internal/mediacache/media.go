@@ -478,6 +478,9 @@ func buildMediaMessage(record uploadRecord, kind MediaKind, options MediaOptions
 			StreamingSidecar: cloneBytes(record.StreamingSidecar), Mimetype: proto.String(mimetype),
 			GifPlayback: proto.Bool(options.GIFPlayback),
 		}
+		if !record.UploadedAt.IsZero() {
+			msg.MediaKeyTimestamp = proto.Int64(record.UploadedAt.Unix())
+		}
 		if options.Caption != "" { msg.Caption = proto.String(options.Caption) }
 		if options.Seconds > 0 { msg.Seconds = proto.Uint32(options.Seconds) }
 		if options.Width > 0 { msg.Width = proto.Uint32(options.Width) }
