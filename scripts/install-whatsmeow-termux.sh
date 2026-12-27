@@ -448,6 +448,14 @@ else
     fail "A referência avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
   git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$REMOTE_REF"
 fi
+CURRENT_BRANCH="$(git -C "$TARGET" symbolic-ref --quiet --short HEAD || true)"
+if [ "$CURRENT_BRANCH" != "$LOCAL_BRANCH" ]; then
+  if git -C "$TARGET" show-ref --verify --quiet "refs/heads/$LOCAL_BRANCH"; then
+    fail "A branch local $LOCAL_BRANCH já existe e não está selecionada. Troque de branch manualmente antes de mudar a referência do instalador."
+  fi
+  git -C "$TARGET" checkout -b "$LOCAL_BRANCH" ||
+    fail "Não foi possível criar a branch local para acompanhar a referência selecionada."
+fi
 git -C "$TARGET" branch --set-upstream-to="$REMOTE_REF" "$LOCAL_BRANCH" >/dev/null ||
   fail "Não foi possível configurar o acompanhamento Git da referência selecionada."
 git -C "$TARGET" config pull.ff only
