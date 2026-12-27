@@ -52,7 +52,7 @@ Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
 Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH; para instalar uma PR, use CHIRU_WHATSMEOW_PR=60. O clone registra refs de todas as PRs em origin/pr/* e deixa a referência escolhida com upstream para git pull.
-Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json. package-lock.json é ignorado pelo instalador e nunca é restaurado.
+Alterações locais em outros arquivos rastreados fazem a atualização parar. package.json é alinhado à versão remota; package-lock.json e .env locais são preservados.
 EOF
 }
 
@@ -116,9 +116,17 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json'; then
-    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador e package.json/package-lock.json). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  if ! git -C "$TARGET" diff --quiet -- . \
+       ':(exclude)scripts/install-whatsmeow-termux.sh' \
+       ':(exclude)package.json' \
+       ':(exclude)package-lock.json' \
+       ':(exclude).env' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . \
+       ':(exclude)scripts/install-whatsmeow-termux.sh' \
+       ':(exclude)package.json' \
+       ':(exclude)package-lock.json' \
+       ':(exclude).env'; then
+    fail "Há alterações locais em outros arquivos rastreados pelo Git. package.json, package-lock.json e .env são tratados separadamente; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
@@ -395,9 +403,14 @@ fi
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
+  PACKAGE_LOCK_BACKUP=""
   if [ -f "$TARGET/.env" ]; then
     ENV_BACKUP="$TMP_DIR/user.env"
     cp -p "$TARGET/.env" "$ENV_BACKUP"
+  fi
+  if [ -f "$TARGET/package-lock.json" ]; then
+    PACKAGE_LOCK_BACKUP="$TMP_DIR/user.package-lock.json"
+    cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
   fi
 
   if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
@@ -436,6 +449,9 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   fi
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
+  fi
+  if [ -n "$PACKAGE_LOCK_BACKUP" ]; then
+    cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
   fi
 else
   printf 'Baixando a base do código-fonte...\\n'
