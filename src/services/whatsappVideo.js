@@ -136,55 +136,98 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
   );
   if (!video) throw new Error("O arquivo não contém uma faixa de vídeo válida.");
 
-  const mode = isWhatsAppCompatibleMp4(inputProbe) ? "remux" : "transcode";
+  const inputFormats = String(inputProbe?.format?.format_name || "").split(",");
+  let mode = inputFormats.includes("mp4") ? "remux" : "transcode";
   const directory = await mkdtemp(path.join(os.tmpdir(), "chiru-whatsapp-video-"));
   const outputPath = path.join(directory, "video.mp4");
 
   try {
     const audio = streams.find(stream => stream?.codec_type === "audio");
-    const args = [
-      "-hide_banner", "-loglevel", "error", "-y",
-      "-i", inputPath,
-      "-map", `0:${video.index}`,
-      "-map_metadata", "0",
-      "-sn", "-dn"
-    ];
-    if (audio) args.push("-map", `0:${audio.index}`);
 
-    if (mode === "remux") {
-      args.push("-c", "copy");
-    } else {
-      args.push(
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "23",
-        "-profile:v", "baseline",
-        "-bf", "0",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-profile:a", "aac_low",
-        "-b:a", "128k",
-        "-ar", "44100",
-        "-ac", "2"
+    const buildArgs = selectedMode => {
+      const args = [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-i", inputPath,
+        "-map", `0:${video.index}`,
+        "-map_metadata", "0",
+        "-sn", "-dn"
+      ];
+      if (audio) args.push("-map", `0:${audio.index}`);
+
+      if (selectedMode === "remux") {
+        args.push("-c", "copy");
+      } else {
+        args.push(
+          "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p",
+          "-c:v", "libx264",
+          "-preset", "veryfast",
+          "-crf", "23",
+          "-profile:v", "baseline",
+          "-bf", "0",
+          "-pix_fmt", "yuv420p",
+          "-c:a", "aac",
+          "-profile:a", "aac_low",
+          "-b:a", "128k",
+          "-ar", "44100",
+          "-ac", "2"
+        );
+      }
+
+      args.push("-movflags", "+faststart", "-f", "mp4", outputPath);
+      return args;
+    };
+
+    const validateOutput = async requireWhatsAppCompatibility => {
+      const outputStat = await stat(outputPath);
+      if (!outputStat.isFile() || outputStat.size <= 0) {
+        throw new Error("FFmpeg não gerou um MP4 válido.");
+      }
+
+      const probe = await probeVideo(
+        outputPath,
+        ffprobePath,
+        Math.min(timeoutMs, 30_000)
       );
+      const outputStreams = Array.isArray(probe?.streams) ? probe.streams : [];
+      const outputVideo = outputStreams.find(stream =>
+        stream?.codec_type === "video" &&
+        Number(stream?.disposition?.attached_pic || 0) !== 1
+      );
+      const outputAudio = outputStreams.find(stream => stream?.codec_type === "audio");
+      const outputFormats = String(probe?.format?.format_name || "").split(",");
+      if (!outputFormats.includes("mp4") || !outputVideo) {
+        throw new Error("O arquivo remuxado não contém um MP4 com faixa de vídeo válida.");
+      }
+      if (requireWhatsAppCompatibility && !isWhatsAppCompatibleMp4(probe)) {
+        throw new Error("O MP4 transcodificado ainda não atende ao perfil H.264/AAC compatível com WhatsApp.");
+      }
+
+      return { probe, video: outputVideo, audio: outputAudio };
+    };
+
+    let validated;
+    if (mode === "remux") {
+      try {
+        // Primeiro tenta preservar os fluxos originais. Isso evita re-encode
+        // mesmo quando o perfil/codec não passa no filtro conservador do WhatsApp.
+        await run(ffmpegPath, buildArgs("remux"), { timeoutMs });
+        validated = await validateOutput(false);
+      } catch (remuxError) {
+        mode = "transcode";
+        console.warn(
+          "[Whatsmeow] Remux do vídeo baixado falhou; ativando transcode de reserva:",
+          remuxError?.message || remuxError
+        );
+        await rm(outputPath, { force: true });
+        await run(ffmpegPath, buildArgs("transcode"), { timeoutMs });
+        validated = await validateOutput(true);
+      }
+    } else {
+      await run(ffmpegPath, buildArgs("transcode"), { timeoutMs });
+      validated = await validateOutput(true);
     }
 
-    args.push("-movflags", "+faststart", "-f", "mp4", outputPath);
-    await run(ffmpegPath, args, { timeoutMs });
-
-    const outputStat = await stat(outputPath);
-    if (!outputStat.isFile() || outputStat.size <= 0) {
-      throw new Error("FFmpeg não gerou um MP4 válido.");
-    }
-
-    const outputProbe = await probeVideo(outputPath, ffprobePath, Math.min(timeoutMs, 30_000));
-    const outputStreams = Array.isArray(outputProbe?.streams) ? outputProbe.streams : [];
-    const outputVideo = outputStreams.find(stream => stream?.codec_type === "video");
-    const outputAudio = outputStreams.find(stream => stream?.codec_type === "audio");
-    if (!isWhatsAppCompatibleMp4(outputProbe)) {
-      throw new Error("O MP4 preparado ainda não atende ao perfil H.264/AAC compatível com WhatsApp.");
-    }
+    const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
     const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
 
     return {
