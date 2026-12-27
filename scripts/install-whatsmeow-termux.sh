@@ -5,6 +5,20 @@ REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
 BRANCH="${CHIRU_WHATSMEOW_BRANCH:-feat/chiru-media-engine-go}"
+PR="${CHIRU_WHATSMEOW_PR:-}"
+if [ -n "$PR" ]; then
+  [[ "$PR" =~ ^[0-9]+$ ]] || { printf 'ERRO: CHIRU_WHATSMEOW_PR deve conter somente o número da PR.\\n' >&2; exit 1; }
+  SOURCE_REF="refs/pull/$PR/head"
+  REMOTE_REF="refs/remotes/origin/pr/$PR"
+  LOCAL_BRANCH="pr-$PR"
+  SOURCE_LABEL="PR #$PR"
+else
+  SOURCE_REF="refs/heads/$BRANCH"
+  REMOTE_REF="refs/remotes/origin/$BRANCH"
+  LOCAL_BRANCH="$BRANCH"
+  SOURCE_LABEL="branch $BRANCH"
+fi
+PR_FETCH_REFSPEC='+refs/pull/*/head:refs/remotes/origin/pr/*'
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 UPDATE_MODE=0
@@ -37,7 +51,7 @@ Uso:
 Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
-Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
+Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH; para instalar uma PR, use CHIRU_WHATSMEOW_PR=60. O clone registra refs de todas as PRs em origin/pr/* e deixa a referência escolhida com upstream para git pull.
 Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json e package-lock.json, que são descartados e substituídos pela versão da branch.
 EOF
 }
@@ -139,11 +153,11 @@ printf 'Binário escolhido: %s\n' "$BINARY_NAME"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-printf 'Consultando o commit atual da branch de teste...\n'
-COMMIT="$(git ls-remote "$CLONE_URL" "refs/heads/$BRANCH" | cut -f1)" ||
-  fail "Não foi possível consultar a branch pública $BRANCH."
+printf 'Consultando o commit atual da %s...\\n' "$SOURCE_LABEL"
+COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
+  fail "Não foi possível consultar a referência pública da $SOURCE_LABEL."
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
-  fail "O GitHub não retornou um commit válido para a branch $BRANCH."
+  fail "O GitHub não retornou um commit válido para a $SOURCE_LABEL."
 
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
@@ -386,9 +400,12 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     cp -p "$TARGET/.env" "$ENV_BACKUP"
   fi
 
-  printf 'Buscando o commit exato da branch remota...\n'
-  git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
-    fail "Não foi possível buscar a branch remota. A instalação existente foi mantida."
+  if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
+    git -C "$TARGET" config --add remote.origin.fetch "$PR_FETCH_REFSPEC"
+  fi
+  printf 'Buscando o commit exato da %s...\\n' "$SOURCE_LABEL"
+  git -C "$TARGET" fetch --quiet --filter=blob:none origin "+$SOURCE_REF:$REMOTE_REF" ||
+    fail "Não foi possível buscar a referência remota. A instalação existente foi mantida."
 
   FETCHED_COMMIT="$(git -C "$TARGET" rev-parse FETCH_HEAD)"
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
@@ -404,7 +421,7 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
-    git -C "$TARGET" checkout --detach "$COMMIT" ||
+    git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$COMMIT" ||
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
   else
     COMMON_BASE="$(git -C "$TARGET" merge-base "$CURRENT_HEAD" "$COMMIT")"
@@ -419,12 +436,22 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
   fi
 else
-  printf 'Baixando o código-fonte do mesmo commit...\n'
+  printf 'Baixando a base do código-fonte...\\n'
   git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
-  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse HEAD)"
+  if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
+    git -C "$TARGET" config --add remote.origin.fetch "$PR_FETCH_REFSPEC"
+  fi
+  git -C "$TARGET" fetch --quiet --filter=blob:none origin "+$SOURCE_REF:$REMOTE_REF" ||
+    fail "Não foi possível buscar a referência selecionada ($SOURCE_LABEL)."
+  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse "$REMOTE_REF")"
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
-    fail "A branch avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
-  git -C "$TARGET" checkout --detach "$COMMIT"
+    fail "A referência avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
+  git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$REMOTE_REF"
+fi
+git -C "$TARGET" branch --set-upstream-to="$REMOTE_REF" "$LOCAL_BRANCH" >/dev/null ||
+  fail "Não foi possível configurar o acompanhamento Git da referência selecionada."
+git -C "$TARGET" config pull.ff only
+
 fi
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
