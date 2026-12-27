@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getVideoFormatSelector, getYtDlpLaunch } from "./ytdlpCommand.js";
+import { getVideoFormatSelector, getYtDlpHeaderArgs, getYtDlpLaunch } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -94,10 +94,11 @@ export default class Downloader {
     const args = [
       "--newline",
       "--no-playlist",
-      "--user-agent",
-      "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-      "--referer",
-      isYouTube ? "https://www.youtube.com/" : parsedUrl.origin,
+      ...getYtDlpHeaderArgs({
+        isInstagram,
+        isYouTube,
+        origin: parsedUrl.origin
+      }),
       "--restrict-filenames",
       "--print", "ChiruTitle:%(title)s",
       "--print", "ChiruDescription:%(description)s",
@@ -108,7 +109,6 @@ export default class Downloader {
     ];
 
     // Exige H.264 (avc1) em todos os downloads de vídeo feitos pelo yt-dlp.
-    // Assim VP9/AV1 não entram no arquivo destinado ao envio pelo WhatsApp.
     // YouTube continua limitado a 720p; os demais sites mantêm a resolução disponível.
     if (type !== "audio") {
       args.push("-f", getVideoFormatSelector(isYouTube));
@@ -149,7 +149,7 @@ function runDownload(args) {
       if (error?.code === "ENOENT") {
         const isBridgeMode = launch.command === "python3";
         const unavailable = new Error(isBridgeMode
-          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_WREQ_YTDLP ou instale Python 3 para usar a ponte experimental."
+          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_UTLS_YTDLP (ou o alias CHIRU_WREQ_YTDLP) ou instale Python 3 para usar a ponte experimental."
           : "yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
         unavailable.code = isBridgeMode ? "PYTHON3_NOT_INSTALLED" : "YTDLP_NOT_INSTALLED";
         reject(unavailable);
