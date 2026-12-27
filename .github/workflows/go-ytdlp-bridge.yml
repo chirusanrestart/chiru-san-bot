@@ -72,8 +72,16 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Test launcher selection and legacy alias
-        run: node --test tests/ytdlpCommand.test.js
+      - name: Install FFmpeg and ffprobe for media integration tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Test launcher and WhatsApp video compatibility
+        run: node --test tests/ytdlpCommand.test.js tests/whatsappVideo.test.js
+
+      - name: Check Whatsmeow app syntax
+        run: |
+          node --check src/app.js
+          node --check src/commands/member/mp4.js
 
   python-adapter:
     name: Python yt-dlp RequestHandler tests
