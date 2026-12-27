@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { getYtDlpLaunch } from "../src/services/ytdlpCommand.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch } from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
 
@@ -42,4 +42,31 @@ test("does not enable the bridge for values other than exactly 1", () => {
       "yt-dlp"
     );
   }
+});
+
+test("does not override Instagram's default request headers", () => {
+  assert.deepEqual(
+    getYtDlpHeaderArgs({
+      isInstagram: true,
+      isYouTube: false,
+      origin: "https://www.instagram.com"
+    }),
+    []
+  );
+});
+
+test("preserves the existing request headers for non-Instagram downloads", () => {
+  assert.deepEqual(
+    getYtDlpHeaderArgs({
+      isInstagram: false,
+      isYouTube: true,
+      origin: "https://www.youtube.com"
+    }),
+    [
+      "--user-agent",
+      "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      "--referer",
+      "https://www.youtube.com/"
+    ]
+  );
 });
