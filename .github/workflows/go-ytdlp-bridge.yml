@@ -1,0 +1,289 @@
+name: Go uTLS yt-dlp bridge
+
+on:
+  push:
+    branches:
+      - test/go-ytdlp-bridge
+      - feat/chiru-media-engine-go
+  pull_request:
+    branches:
+      - feat/chiru-media-engine-go
+    paths:
+      - "scripts/yt-dlp-utls.py"
+      - "scripts/install-whatsmeow-termux.sh"
+      - "tests/utls_bridge/**"
+      - "tests/ytdlpCommand.test.js"
+      - "src/services/ytdlpCommand.js"
+      - "experiments/wreq-ytdlp-bridge/**"
+      - ".github/workflows/go-ytdlp-bridge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-ytdlp-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-tests:
+    name: Go bridge tests and vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: experiments/wreq-ytdlp-bridge/go.mod
+
+      - name: Format Go sources
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: gofmt -w *.go
+
+      - name: Resolve modules and verify checksums
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: |
+          go mod tidy
+          go mod verify
+
+      - name: Run Go tests with race detector
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: go test -race ./...
+
+      - name: Run go vet
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: go vet ./...
+
+  node-tests:
+    name: yt-dlp launcher tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Test launcher selection and legacy alias
+        run: node --test tests/ytdlpCommand.test.js
+
+  python-adapter:
+    name: Python yt-dlp RequestHandler tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install tested yt-dlp version
+        run: python -m pip install --disable-pip-version-check yt-dlp==2026.12.12
+
+      - name: Test Python adapter
+        run: python -m unittest discover -s tests/utls_bridge -p "test_ytdlp_utls.py" -v
+
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - name: Linux x86_64
+            goos: linux
+            goarch: amd64
+            goarm: ""
+            ndk_target: ""
+            artifact: linux-x86_64
+            elf_class: ELF64
+            elf_machine: X86-64
+          - name: Android ARMv7
+            goos: android
+            goarch: arm
+            goarm: "7"
+            ndk_target: armv7a-linux-androideabi24
+            artifact: android-armv7
+            elf_class: ELF32
+            elf_machine: ARM
+          - name: Android ARM64
+            goos: android
+            goarch: arm64
+            goarm: ""
+            ndk_target: aarch64-linux-android24
+            artifact: android-arm64
+            elf_class: ELF64
+            elf_machine: AArch64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: experiments/wreq-ytdlp-bridge/go.mod
+
+      - name: Resolve modules and verify checksums
+        working-directory: experiments/wreq-ytdlp-bridge
+        run: |
+          go mod tidy
+          go mod verify
+
+      - name: Set up Android SDK
+        if: matrix.goos == 'android'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK
+        if: matrix.goos == 'android'
+        run: sdkmanager --install "ndk;27.2.12479018"
+
+      - name: Build standalone bridge
+        working-directory: experiments/wreq-ytdlp-bridge
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+        run: |
+          if [[ "$GOOS" == "android" ]]; then
+            export CGO_ENABLED=1
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          else
+            export CGO_ENABLED=0
+          fi
+          gofmt -w *.go
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o "dist/chiru-utls-bridge-${{ matrix.artifact }}" .
+
+      - name: Verify ELF architecture and checksum
+        working-directory: experiments/wreq-ytdlp-bridge
+        shell: bash
+        run: |
+          BIN="dist/chiru-utls-bridge-${{ matrix.artifact }}"
+          test -s "$BIN"
+          chmod 755 "$BIN"
+          file "$BIN"
+          readelf -h "$BIN" | grep -E "Class:.*${{ matrix.elf_class }}"
+          readelf -h "$BIN" | grep -E "Machine:.*${{ matrix.elf_machine }}"
+          sha256sum "$BIN" > "dist/SHA256SUMS-${{ matrix.artifact }}"
+
+      - name: Upload architecture binary as soon as it is ready
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiru-utls-bridge-${{ matrix.artifact }}
+          path: |
+            experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge-${{ matrix.artifact }}
+            experiments/wreq-ytdlp-bridge/dist/SHA256SUMS-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+  python-go-integration:
+    name: Python to Go bridge integration
+    needs:
+      - build
+      - python-adapter
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install tested yt-dlp version
+        run: python -m pip install --disable-pip-version-check yt-dlp==2026.12.12
+
+      - name: Download Linux bridge
+        uses: actions/download-artifact@v7
+        with:
+          name: chiru-utls-bridge-linux-x86_64
+          path: dist
+
+      - name: Test Python adapter and Go loopback bridge
+        env:
+          CHIRU_UTLS_BRIDGE_BIN: ${{ github.workspace }}/dist/chiru-utls-bridge-linux-x86_64
+        run: |
+          chmod 755 "$CHIRU_UTLS_BRIDGE_BIN"
+          python -m unittest discover -s tests/utls_bridge -p "test_*.py" -v
+
+  installer-validation:
+    name: Termux installer syntax and Go bridge selection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate installer shell syntax
+        run: bash -n scripts/install-whatsmeow-termux.sh
+
+      - name: Verify Go bridge download and legacy migration
+        shell: bash
+        run: |
+          grep -Fq 'UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'CHIRU_UTLS_YTDLP' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'rm -f "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-wreq-bridge"' scripts/install-whatsmeow-termux.sh
+          ! grep -Eq 'RUST_RELEASE_TAG|RUST_BINARY_URL|chiru-http-probe|chiru-wreq-bridge-android' scripts/install-whatsmeow-termux.sh
+
+  publish-test-release:
+    name: Publish checksum-verified Go bridge binaries
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go')
+    needs:
+      - go-tests
+      - node-tests
+      - python-adapter
+      - build
+      - python-go-integration
+      - installer-validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android bridge binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: chiru-utls-bridge-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate release checksums
+        run: |
+          cd release-assets
+          sha256sum chiru-utls-bridge-android-* > SHA256SUMS
+
+      - name: Publish exact-commit Go test binaries
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: chiru-utls-bridge-${{ github.sha }}
+          name: Chiru Go uTLS yt-dlp bridge test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          overwrite_files: true

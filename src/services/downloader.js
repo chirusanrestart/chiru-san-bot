@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { resolveInstagramMediaWithWreq } from "./instagramWreq.js";
+import { getYtDlpLaunch } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -58,24 +58,6 @@ export default class Downloader {
       }
     }
 
-    // Instagram público: wreq resolve a URL do CDN; yt-dlp baixa o arquivo final.
-    // Se a página exigir login ou não expuser metadados, o yt-dlp recebe a URL original.
-    let downloadUrl = url;
-    let downloadReferer = isYouTube ? "https://www.youtube.com/" : parsedUrl.origin;
-
-    if (isInstagram && type !== "audio") {
-      try {
-        const mediaUrl = await resolveInstagramMediaWithWreq(url);
-        if (mediaUrl) {
-          downloadUrl = mediaUrl;
-          downloadReferer = "https://www.instagram.com/";
-          console.log("[Instagram/wreq] URL pública do CDN resolvida; download será feito pelo yt-dlp.");
-        }
-      } catch (error) {
-        console.warn("[Instagram/wreq] Resolução falhou; tentando yt-dlp com a URL original: " + error.message);
-      }
-    }
-
     // TikTok mantém TikWM como fallback; yt-dlp continua como alternativa final.
     if (type !== "audio" && isTikTok) {
       try {
@@ -115,7 +97,7 @@ export default class Downloader {
       "--user-agent",
       "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
       "--referer",
-      downloadReferer,
+      isYouTube ? "https://www.youtube.com/" : parsedUrl.origin,
       "--restrict-filenames",
       "--print", "ChiruTitle:%(title)s",
       "--print", "ChiruDescription:%(description)s",
@@ -147,14 +129,15 @@ export default class Downloader {
     }
 
     // Impede que uma URL iniciada por hífen seja interpretada como opção do yt-dlp.
-    args.push("--", downloadUrl);
+    args.push("--", url);
     return runDownload(args);
   }
 }
 
 function runDownload(args) {
   return new Promise((resolve, reject) => {
-    const yt = spawn("yt-dlp", args);
+    const launch = getYtDlpLaunch(args);
+    const yt = spawn(launch.command, launch.args);
     let outputData = "";
     let errorData = "";
     let settled = false;
@@ -163,8 +146,11 @@ function runDownload(args) {
       if (settled) return;
       settled = true;
       if (error?.code === "ENOENT") {
-        const unavailable = new Error("yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
-        unavailable.code = "YTDLP_NOT_INSTALLED";
+        const isBridgeMode = launch.command === "python3";
+        const unavailable = new Error(isBridgeMode
+          ? "Python 3 não está instalado. O bot continua funcionando; desative CHIRU_UTLS_YTDLP (ou o alias CHIRU_WREQ_YTDLP) ou instale Python 3 para usar a ponte experimental."
+          : "yt-dlp não está instalado. O bot continua funcionando; este download local não está disponível e a API Melissa pode ser usada quando configurada.");
+        unavailable.code = isBridgeMode ? "PYTHON3_NOT_INSTALLED" : "YTDLP_NOT_INSTALLED";
         reject(unavailable);
         return;
       }
