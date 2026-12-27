@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
+import { getYtDlpVideoFormatSelector } from "./ytdlpVideoFormat.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -106,10 +107,15 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Pede vídeo HD até 720p com áudio separado quando disponível.
-    // Não fixa o player Android do YouTube, que pode restringir os formatos oferecidos.
-    if (type !== "audio" && isYouTube) {
-      args.push("-f", "bv*[height<=720]+ba/b[height<=720]/best");
+    // Prioriza H.264 + AAC para que o MP4 já chegue em formato compatível
+    // com o WhatsApp e possa ser remuxado, sem re-encode, quando possível.
+    // Mantém o seletor anterior como fallback se a origem não oferecer esses codecs.
+    if (type !== "audio") {
+      const formatSelector = getYtDlpVideoFormatSelector({
+        isInstagram,
+        isYouTube
+      });
+      if (formatSelector) args.push("-f", formatSelector);
     }
 
     // Só força impersonation se a instalação local do yt-dlp confirmar um alvo Chrome.
