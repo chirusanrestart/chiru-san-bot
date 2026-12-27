@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getYtDlpLaunch } from "./ytdlpCommand.js";
+import { getVideoFormatSelector, getYtDlpLaunch } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -107,10 +107,11 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Pede vídeo HD até 720p com áudio separado quando disponível.
-    // Não fixa o player Android do YouTube, que pode restringir os formatos oferecidos.
-    if (type !== "audio" && isYouTube) {
-      args.push("-f", "bv*[height<=720]+ba/b[height<=720]/best");
+    // Exige H.264 (avc1) em todos os downloads de vídeo feitos pelo yt-dlp.
+    // Assim VP9/AV1 não entram no arquivo destinado ao envio pelo WhatsApp.
+    // YouTube continua limitado a 720p; os demais sites mantêm a resolução disponível.
+    if (type !== "audio") {
+      args.push("-f", getVideoFormatSelector(isYouTube));
     }
 
     // Só força impersonation se a instalação local do yt-dlp confirmar um alvo Chrome.
