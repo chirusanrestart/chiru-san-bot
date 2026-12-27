@@ -47,3 +47,8 @@ export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
 
   return null;
 }
+
+// Keep H.264 ahead of VP9/AV1 in Instagram's fallback format selection.
+export function getYtDlpVideoFormatSort({ isInstagram }) {
+  return isInstagram ? "codec:h264" : null;
+}
