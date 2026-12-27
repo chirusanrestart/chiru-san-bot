@@ -33,3 +33,17 @@ export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
     isYouTube ? "https://www.youtube.com/" : origin
   ];
 }
+
+// Prefer WhatsApp-friendly codecs when the extractor exposes them. The last
+// alternative preserves the previous behavior when H.264/AAC are unavailable.
+export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
+  if (isInstagram) {
+    return "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best";
+  }
+
+  if (isYouTube) {
+    return "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best";
+  }
+
+  return null;
+}
