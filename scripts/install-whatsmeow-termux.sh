@@ -4,7 +4,7 @@ set -Eeuo pipefail
 REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
-BRANCH="${CHIRU_WHATSMEOW_BRANCH:-feat/chiru-media-engine-go}"
+BRANCH="${CHIRU_WHATSMEOW_BRANCH:-fix/whatsapp-compatible-video-formats}"
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 UPDATE_MODE=0
@@ -37,7 +37,7 @@ Uso:
 Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
-Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
+Por padrão, usa fix/whatsapp-compatible-video-formats (Remux com fallback para Transcode). Para usar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
 Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json e package-lock.json, que são descartados e substituídos pela versão da branch.
 EOF
 }
