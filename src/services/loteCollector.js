@@ -3,6 +3,7 @@ import { sendStickerPack } from "./stickerPack.js";
 import { sendStickerBatch } from "./stickerTransport.js";
 import { enqueuePack } from "./packQueue.js";
 import { createLocalStickerBuffer } from "./localSticker.js";
+import { mahoragaEngine } from "./mahoragaEngine.js";
 
 const MAX_IMAGES = 100;
 const MAX_STICKERS_PER_PACK = 60;
@@ -58,7 +59,7 @@ async function drainSession(session) {
             if (!image) continue;
 
             try {
-                const media = await downloadMedia(image, "image");
+                const media = await mahoragaEngine.measure("lote-image-download", () => downloadMedia(image, "image"));
                 if (!media.length || media.length > MAX_IMAGE_BYTES) {
                     session.failed++;
                     continue;
@@ -66,10 +67,10 @@ async function drainSession(session) {
 
                 let localSticker = null;
                 const queued = await enqueuePack(async () => {
-                    localSticker = await createLocalStickerBuffer(media, {
+                    localSticker = await mahoragaEngine.measure("lote-image-convert", () => createLocalStickerBuffer(media, {
                         packname: "Chiru-san-bot",
                         author: session.requester
-                    });
+                    }));
                 }, { awaitCompletion: true });
 
                 if (!queued?.success || !localSticker?.length || localSticker.length > 1024 * 1024) {

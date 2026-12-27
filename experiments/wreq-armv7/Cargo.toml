@@ -5,5 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-wreq = { version = "=0.16.5", features = ["prefix-symbols"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+futures-util = "0.3.31"
+wreq = { version = "=0.16.5", features = ["prefix-symbols", "stream"] }
+wreq-util = "=0.2.1"

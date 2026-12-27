@@ -28,6 +28,10 @@ export function normalizeWhatsmeowMessage(event) {
         ? info.sender.trim()
         : undefined;
 
+    const senderAlt = typeof info.senderAlt === "string" && info.senderAlt.trim()
+        ? info.senderAlt.trim()
+        : undefined;
+
     const key = {
         remoteJid,
         id,
@@ -36,6 +40,10 @@ export function normalizeWhatsmeowMessage(event) {
 
     if (isGroup && sender) {
         key.participant = sender;
+    }
+
+    if (isGroup && senderAlt) {
+        key.participantAlt = senderAlt;
     }
 
     const timestamp = typeof info.timestamp === "number" && Number.isFinite(info.timestamp)

@@ -35,7 +35,7 @@ export async function executeMp4(sock, msg, args, {
         url,
         "mp4",
         "video",
-        { pipeline: "mp4-download-v1" }
+        { pipeline: "mp4-whatsapp-h264-v2" }
       ) || "";
 
       if (cacheReferenceKey) {
