@@ -6,7 +6,8 @@ import {
   getVideoFormatSelector,
   getYtDlpHeaderArgs,
   getYtDlpLaunch,
-  getYtDlpVideoFormatSelector
+  getYtDlpVideoFormatSelector,
+  isH264VideoCodec
 } from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
@@ -76,10 +77,10 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
   );
 });
 
-test("selects the highest-quality H.264 format for Instagram and rejects other video codecs", () => {
+test("allows unknown Instagram vcodec metadata while still preferring H.264", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
-    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
+    "bv*[vcodec^=?avc1]+ba/b[vcodec^=?avc1]"
   );
 });
 
@@ -95,6 +96,16 @@ test("leaves other sites on yt-dlp's default format selection", () => {
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
     null
   );
+});
+
+test("accepts ffprobe's exact H.264 codec name and rejects other or unknown codecs", () => {
+  assert.equal(isH264VideoCodec("h264"), true);
+  assert.equal(isH264VideoCodec(" H264 "), true);
+  assert.equal(isH264VideoCodec("avc1"), false);
+  assert.equal(isH264VideoCodec("vp9"), false);
+  assert.equal(isH264VideoCodec("av1"), false);
+  assert.equal(isH264VideoCodec(""), false);
+  assert.equal(isH264VideoCodec(null), false);
 });
 
 test("requires H.264 and preserves the YouTube 720p limit", () => {
