@@ -76,28 +76,28 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
   );
 });
 
-test("selects the best available H.264 video for Instagram without VP9/AV1 fallback", () => {
+test("selects the highest-quality H.264 format for Instagram and rejects other codecs", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
     "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
   );
 });
 
-test("selects the best available H.264 video for YouTube without a 720p cap", () => {
+test("selects the highest-quality H.264 format up to 720p for YouTube", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
-    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
+    "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]"
   );
 });
 
-test("requires H.264 for every other video source too", () => {
+test("leaves other sites on yt-dlp's default format selection", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
-    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
+    null
   );
 });
 
-test("sorts Instagram fallback formats to prefer H.264 over VP9/AV1", () => {
+test("keeps Instagram format sorting restricted to H.264", () => {
   assert.equal(
     getYtDlpVideoFormatSort({ isInstagram: true }),
     "codec:h264"
@@ -107,13 +107,6 @@ test("sorts Instagram fallback formats to prefer H.264 over VP9/AV1", () => {
 test("does not change format sorting for non-Instagram sites", () => {
   assert.equal(
     getYtDlpVideoFormatSort({ isInstagram: false }),
-    null
-  );
-});
-
-test("leaves other sites on yt-dlp's default format selection", () => {
-  assert.equal(
-    getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
     null
   );
 });
