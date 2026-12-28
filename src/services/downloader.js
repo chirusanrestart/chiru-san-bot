@@ -108,8 +108,8 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Exige vídeo H.264 e seleciona a melhor qualidade/resolução disponível.
-    // Não permite fallback para VP9, AV1 ou outro codec de vídeo.
+    // Instagram: exige H.264 na melhor qualidade disponível.
+    // YouTube: exige H.264 até 720p. Sem fallback para outros codecs e sem transcode.
     if (type !== "audio") {
       const formatSelector = getYtDlpVideoFormatSelector({
         isInstagram,
