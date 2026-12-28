@@ -135,11 +135,11 @@ export default class Downloader {
 
     // Impede que uma URL iniciada por hífen seja interpretada como opção do yt-dlp.
     args.push("--", url);
-    return runDownload(args);
+    return runDownload(args, { requireH264: type !== "audio" });
   }
 }
 
-function runDownload(args) {
+function runDownload(args, { requireH264 = false } = {}) {
   return new Promise((resolve, reject) => {
     const launch = getYtDlpLaunch(args);
     const yt = spawn(launch.command, launch.args);
@@ -196,7 +196,18 @@ function runDownload(args) {
         return;
       }
 
-      console.log("[LOCAL] yt-dlp concluiu o download no aparelho.");
+      if (requireH264) {
+        try {
+          filePath = await transcodeToH264(filePath);
+        } catch (error) {
+          fail(error);
+          return;
+        }
+      }
+
+      console.log(requireH264
+        ? "[LOCAL] Download convertido e validado para H.264."
+        : "[LOCAL] yt-dlp concluiu o download no aparelho.");
       settled = true;
       resolve({
         success: true,
@@ -207,6 +218,75 @@ function runDownload(args) {
       });
     });
   });
+}
+
+async function transcodeToH264(inputPath) {
+  const outputPath = path.join(
+    path.dirname(inputPath),
+    `${path.basename(inputPath, path.extname(inputPath))}-h264.mp4`
+  );
+
+  await fs.unlink(outputPath).catch(() => {});
+
+  await new Promise((resolve, reject) => {
+    const ffmpeg = spawn("ffmpeg", [
+      "-hide_banner",
+      "-loglevel", "error",
+      "-y",
+      "-i", inputPath,
+      "-map", "0:v:0",
+      "-map", "0:a?",
+      "-c:v", "libx264",
+      "-preset", "veryfast",
+      "-crf", "23",
+      "-pix_fmt", "yuv420p",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-movflags", "+faststart",
+      outputPath
+    ]);
+
+    let errorOutput = "";
+    let settled = false;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve();
+    };
+
+    ffmpeg.stderr.on("data", chunk => {
+      errorOutput += chunk.toString();
+    });
+    ffmpeg.on("error", error => {
+      if (error.code === "ENOENT") {
+        const unavailable = new Error(
+          "FFmpeg não está instalado. O download foi obtido, mas não foi entregue porque o Chiru exige saída H.264."
+        );
+        unavailable.code = "FFMPEG_NOT_INSTALLED";
+        finish(unavailable);
+        return;
+      }
+      finish(error);
+    });
+    ffmpeg.on("close", code => {
+      if (code === 0) finish();
+      else finish(new Error(errorOutput.trim() || `FFmpeg falhou ao converter para H.264 (código ${code}).`));
+    });
+  });
+
+  if (!(await exists(outputPath))) {
+    throw new Error("FFmpeg terminou sem produzir o arquivo H.264 esperado.");
+  }
+
+  const stats = await fs.stat(outputPath);
+  if (!stats.isFile() || stats.size === 0) {
+    await fs.unlink(outputPath).catch(() => {});
+    throw new Error("FFmpeg produziu um arquivo H.264 vazio ou inválido.");
+  }
+
+  await fs.unlink(inputPath).catch(() => {});
+  return outputPath;
 }
 
 function hasChromeImpersonation() {
