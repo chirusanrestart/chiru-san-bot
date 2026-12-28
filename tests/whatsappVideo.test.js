@@ -95,8 +95,8 @@ test("tries to remux an MP4 with a non-preferred codec without transcoding", asy
   }
 });
 
-test("falls back to H.264/AAC transcode only when MP4 remux fails", async t => {
-  const fixture = await createFixture(t, "remux-fallback.mp4", [
+test("rejects an MP4 when remux fails instead of transcoding", async t => {
+  const fixture = await createFixture(t, "remux-failure.mp4", [
     ...commonInputs,
     "-c:v", "mpeg4", "-q:v", "5",
     "-c:a", "aac", "-b:a", "96k"
@@ -105,31 +105,29 @@ test("falls back to H.264/AAC transcode only when MP4 remux fails", async t => {
   const wrapperPath = path.join(fixture.directory, "ffmpeg-remux-fails.mjs");
   await writeFile(wrapperPath, [
     "#!/usr/bin/env node",
-    'import { spawnSync } from "node:child_process";',
-    "const args = process.argv.slice(2);",
-    'if (args.includes("copy")) process.exit(17);',
-    'const result = spawnSync("ffmpeg", args, { stdio: "inherit" });',
-    "process.exit(result.status ?? 1);",
+    'const args = process.argv.slice(2);',
+    'process.exit(args.includes("copy") ? 17 : 23);',
     ""
   ].join("\n"));
   await chmod(wrapperPath, 0o755);
 
-  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
-    ffmpegPath: wrapperPath
-  });
-  try {
-    assert.equal(prepared.mode, "transcode");
-    const output = await probe(prepared.mediaPath);
-    const video = output.streams.find(stream => stream.codec_type === "video");
-    const audio = output.streams.find(stream => stream.codec_type === "audio");
-    assert.equal(video.codec_name, "h264");
-    assert.equal(video.pix_fmt, "yuv420p");
-    assert.equal(Number(video.has_b_frames), 0);
-    assert.equal(audio.codec_name, "aac");
-    assert.equal(audio.profile, "LC");
-  } finally {
-    await prepared.cleanup();
-  }
+  await assert.rejects(
+    prepareWhatsAppVideo(fixture.inputPath, { ffmpegPath: wrapperPath }),
+    /encerrou com código 17/i
+  );
+});
+
+test("rejects non-MP4 input instead of transcoding it", async t => {
+  const fixture = await createFixture(t, "source.mkv", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+
+  await assert.rejects(
+    prepareWhatsAppVideo(fixture.inputPath),
+    /arquivo precisa estar em MP4.*desativada/i
+  );
 });
 
 test("rejects media without a video stream", async t => {
