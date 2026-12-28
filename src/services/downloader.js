@@ -108,8 +108,8 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Prioriza H.264 + AAC para reduzir incompatibilidades no WhatsApp.
-    // Se a origem não oferecer esses codecs, mantém o seletor anterior como fallback.
+    // Exige vídeo H.264 e seleciona a melhor qualidade/resolução disponível.
+    // Não permite fallback para VP9, AV1 ou outro codec de vídeo.
     if (type !== "audio") {
       const formatSelector = getYtDlpVideoFormatSelector({
         isInstagram,
