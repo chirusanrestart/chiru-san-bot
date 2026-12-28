@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getVideoFormatSelector, getYtDlpHeaderArgs, getYtDlpLaunch } from "./ytdlpCommand.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -108,10 +108,14 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Exige H.264 (avc1) em todos os downloads de vídeo feitos pelo yt-dlp.
-    // YouTube continua limitado a 720p; os demais sites mantêm a resolução disponível.
+    // Prioriza H.264 + AAC quando disponíveis, sem bloquear formatos alternativos.
+    // YouTube continua limitado a 720p; os demais sites usam a seleção padrão do yt-dlp.
     if (type !== "audio") {
-      args.push("-f", getVideoFormatSelector(isYouTube));
+      const formatSelector = getYtDlpVideoFormatSelector({
+        isInstagram,
+        isYouTube
+      });
+      if (formatSelector) args.push("-f", formatSelector);
     }
 
     // Só força impersonation se a instalação local do yt-dlp confirmar um alvo Chrome.
