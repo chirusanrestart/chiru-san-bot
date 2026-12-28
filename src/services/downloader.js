@@ -31,9 +31,9 @@ export default class Downloader {
     }
 
     const hostname = parsedUrl.hostname.toLowerCase();
-    const isYouTube = /(^|\\.)((youtube\\.com)|(youtu\\.be)|(youtube-nocookie\\.com))$/.test(hostname);
-    const isTikTok = /(^|\\.)((tiktok\\.com)|(tiktokv\\.com)|(tiktokcdn\\.com))$/.test(hostname);
-    const isInstagram = /(^|\\.)(instagram\\.com|instagr\\.am)$/.test(hostname);
+    const isYouTube = /(^|\.)((youtube\.com)|(youtu\.be)|(youtube-nocookie\.com))$/.test(hostname);
+    const isTikTok = /(^|\.)((tiktok\.com)|(tiktokv\.com)|(tiktokcdn\.com))$/.test(hostname);
+    const isInstagram = /(^|\.)(instagram\.com|instagr\.am)$/.test(hostname);
 
     // Vídeos de YouTube e Instagram usam yt-dlp local para garantir o codec H.264.
     // A Melissa API continua disponível para áudio dessas plataformas e TikTok.
@@ -180,7 +180,7 @@ function runDownload(args, { requireH264 = false } = {}) {
         return;
       }
 
-      const lines = outputData.split("\\n").map(line => line.trim()).filter(Boolean);
+      const lines = outputData.split("\n").map(line => line.trim()).filter(Boolean);
       let title = null;
       let description = null;
       let thumbnail = null;
@@ -274,7 +274,7 @@ function getVideoCodec(filePath) {
         return;
       }
 
-      const codec = output.trim().split(/\\r?\\n/).find(Boolean)?.toLowerCase();
+      const codec = output.trim().split(/\r?\n/).find(Boolean)?.toLowerCase();
       if (!codec) {
         finish(new Error("ffprobe não encontrou uma faixa de vídeo."));
         return;
@@ -301,8 +301,8 @@ function hasChromeImpersonation() {
     proc.on("close", code => {
       if (settled) return;
       settled = true;
-      const availableChrome = output.split("\\n").some(line =>
-        /Chrome(?:-\\d+)?\\s+.*curl_cffi/i.test(line) &&
+      const availableChrome = output.split("\n").some(line =>
+        /Chrome(?:-\d+)?\s+.*curl_cffi/i.test(line) &&
         !/unavailable|not available/i.test(line)
       );
       resolve(code === 0 && availableChrome);
@@ -339,7 +339,7 @@ function hasAudioStream(filePath) {
     probe.on("error", () => finish(null));
     probe.on("close", code => {
       if (code !== 0) return finish(null);
-      finish(output.trim().split(/\\r?\\n/).some(line => line.trim() === "audio"));
+      finish(output.trim().split(/\r?\n/).some(line => line.trim() === "audio"));
     });
   });
 }
