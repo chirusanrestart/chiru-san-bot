@@ -34,18 +34,11 @@ export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
   ];
 }
 
-// Prefer WhatsApp-friendly codecs when the extractor exposes them. The last
-// alternative preserves the previous behavior when H.264/AAC are unavailable.
+// Select only H.264 video. yt-dlp ranks matching formats by its normal
+// quality rules, so this chooses the highest-quality/resolution AVC stream
+// available and never falls back to VP9/AV1 or another video codec.
 export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
-  if (isInstagram) {
-    return "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best";
-  }
-
-  if (isYouTube) {
-    return "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best";
-  }
-
-  return null;
+  return "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
 }
 
 // Keep H.264 ahead of VP9/AV1 in Instagram's fallback format selection.
