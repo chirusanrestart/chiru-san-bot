@@ -76,17 +76,17 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
   );
 });
 
-test("prefers H.264 video and AAC audio for Instagram, with the old selector as fallback", () => {
+test("selects the highest-quality H.264 format for Instagram and rejects other video codecs", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
-    "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best"
+    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
   );
 });
 
-test("prefers H.264 and AAC up to 720p for YouTube, preserving its current fallback", () => {
+test("selects the highest-quality H.264 format up to 720p for YouTube and rejects other codecs", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
-    "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best"
+    "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]"
   );
 });
 
