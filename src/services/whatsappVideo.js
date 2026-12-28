@@ -158,7 +158,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
 
     await run(ffmpegPath, buildArgs(), { timeoutMs });
     const validated = await validateOutput();
-    const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;    const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
+    const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
     const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
 
     return {
