@@ -3,6 +3,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  getVideoFormatSelector,
   getYtDlpHeaderArgs,
   getYtDlpLaunch,
   getYtDlpVideoFormatSelector
@@ -93,5 +94,19 @@ test("leaves other sites on yt-dlp's default format selection", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
     null
+  );
+});
+
+test("requires H.264 and preserves the YouTube 720p limit", () => {
+  assert.equal(
+    getVideoFormatSelector(true),
+    "bv*[vcodec^=avc1][height<=720]+ba/b[vcodec^=avc1][height<=720]"
+  );
+});
+
+test("requires H.264 for video downloads on other sites", () => {
+  assert.equal(
+    getVideoFormatSelector(false),
+    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
   );
 });
