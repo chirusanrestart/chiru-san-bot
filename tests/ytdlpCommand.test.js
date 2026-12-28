@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 
 import {
@@ -120,4 +121,11 @@ test("requires H.264 for video downloads on other sites", () => {
     getVideoFormatSelector(false),
     "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
   );
+});
+
+test("keeps downloader.js syntactically valid under the current Node.js runtime", () => {
+  const result = spawnSync(process.execPath, ["--check", "src/services/downloader.js"], {
+    encoding: "utf8"
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout || "node --check failed");
 });
