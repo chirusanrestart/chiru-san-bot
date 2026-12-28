@@ -41,11 +41,13 @@ export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
   ];
 }
 
-// Instagram: highest-quality H.264 available, rejecting every other video codec.
-// YouTube: highest-quality H.264 available up to 720p, rejecting other codecs.
+// Instagram may omit vcodec in its format metadata. The ? after ^= tells
+// yt-dlp to keep unknown-codec candidates; downloader.js verifies the actual
+// downloaded stream with ffprobe and rejects anything other than H.264.
+// YouTube exposes its codec and height, so its strict selector is unchanged.
 export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
   if (isInstagram) {
-    return "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
+    return "bv*[vcodec^=?avc1]+ba/b[vcodec^=?avc1]";
   }
 
   if (isYouTube) {
@@ -53,4 +55,9 @@ export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
   }
 
   return null;
+}
+
+// ffprobe reports H.264 as "h264" (not "avc1").
+export function isH264VideoCodec(codecName) {
+  return typeof codecName === "string" && codecName.trim().toLowerCase() === "h264";
 }
