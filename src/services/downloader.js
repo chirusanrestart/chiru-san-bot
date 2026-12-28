@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector } from "./ytdlpCommand.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector, getYtDlpVideoFormatSort } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -108,14 +108,16 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Prioriza H.264 + AAC para reduzir incompatibilidades no WhatsApp.
-    // Se a origem não oferecer esses codecs, mantém o seletor anterior como fallback.
+    // Instagram: exige H.264 na melhor qualidade disponível.
+    // YouTube: exige H.264 até 720p. Sem fallback para outros codecs e sem transcode.
     if (type !== "audio") {
       const formatSelector = getYtDlpVideoFormatSelector({
         isInstagram,
         isYouTube
       });
       if (formatSelector) args.push("-f", formatSelector);
+      const formatSort = getYtDlpVideoFormatSort({ isInstagram });
+      if (formatSort) args.push("-S", formatSort);
     }
 
     // Só força impersonation se a instalação local do yt-dlp confirmar um alvo Chrome.

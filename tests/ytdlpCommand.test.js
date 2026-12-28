@@ -5,7 +5,8 @@ import test from "node:test";
 import {
   getYtDlpHeaderArgs,
   getYtDlpLaunch,
-  getYtDlpVideoFormatSelector
+  getYtDlpVideoFormatSelector,
+  getYtDlpVideoFormatSort
 } from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
@@ -75,23 +76,37 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
   );
 });
 
-test("prefers H.264 video and AAC audio for Instagram, with the old selector as fallback", () => {
+test("selects the highest-quality H.264 format for Instagram and rejects other codecs", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
-    "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best"
+    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
   );
 });
 
-test("prefers H.264 and AAC up to 720p for YouTube, preserving its current fallback", () => {
+test("selects the highest-quality H.264 format up to 720p for YouTube", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
-    "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best"
+    "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]"
   );
 });
 
 test("leaves other sites on yt-dlp's default format selection", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
+    null
+  );
+});
+
+test("keeps Instagram format sorting restricted to H.264", () => {
+  assert.equal(
+    getYtDlpVideoFormatSort({ isInstagram: true }),
+    "codec:h264"
+  );
+});
+
+test("does not change format sorting for non-Instagram sites", () => {
+  assert.equal(
+    getYtDlpVideoFormatSort({ isInstagram: false }),
     null
   );
 });
