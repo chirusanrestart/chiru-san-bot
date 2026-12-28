@@ -34,14 +34,21 @@ export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
   ];
 }
 
-// Select only H.264 video. yt-dlp ranks matching formats by its normal
-// quality rules, so this chooses the highest-quality/resolution AVC stream
-// available and never falls back to VP9/AV1 or another video codec.
+// Instagram: highest-quality H.264 available, with no non-H.264 fallback.
+// YouTube: highest-quality H.264 up to 720p, also with no codec fallback.
 export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
-  return "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
+  if (isInstagram) {
+    return "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
+  }
+
+  if (isYouTube) {
+    return "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]";
+  }
+
+  return null;
 }
 
-// Keep H.264 ahead of VP9/AV1 in Instagram's fallback format selection.
+// Explicit H.264 sorting for Instagram; the selector itself rejects other codecs.
 export function getYtDlpVideoFormatSort({ isInstagram }) {
   return isInstagram ? "codec:h264" : null;
 }
