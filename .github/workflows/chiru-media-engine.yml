@@ -71,6 +71,7 @@ jobs:
           set -euo pipefail
           cmake -S experiments/mp4v2-remux -B build/mp4v2-remux/linux \
             -DMP4V2_SOURCE_DIR="$MP4V2_SOURCE_DIR" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build/mp4v2-remux/linux --target chiru-mp4-remux --parallel "$(nproc)"
           mkdir -p experiments/mp4v2-remux/dist
@@ -321,6 +322,7 @@ jobs:
           BUILD_DIR="build/mp4v2-remux/${{matrix.artifact}}"
           cmake -S experiments/mp4v2-remux -B "$BUILD_DIR" \
             -DMP4V2_SOURCE_DIR="$MP4V2_SOURCE_DIR" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="${{matrix.abi}}" \
             -DANDROID_PLATFORM=24 \
