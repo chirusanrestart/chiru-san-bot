@@ -181,7 +181,11 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
       }
     }
     const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
-    const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
+    const videoDuration = Number(outputVideo?.duration);
+    const containerDuration = Number(outputProbe?.format?.duration);
+    const duration = Number.isFinite(videoDuration) && videoDuration > 0
+      ? videoDuration
+      : containerDuration;
 
     return {
       mediaPath: outputPath,
