@@ -228,6 +228,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build Android MP4v2 remux helper
+        if: matrix.goos == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          MP4V2_SOURCE_DIR="$RUNNER_TEMP/mp4v2"
+          git clone --depth 1 --branch v2.1.3 https://github.com/enzo1982/mp4v2.git "$MP4V2_SOURCE_DIR"
+          if [ "${{ matrix.artifact }}" = "android-armv7" ]; then
+            ABI="armeabi-v7a"
+          else
+            ABI="arm64-v8a"
+          fi
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          cmake -S experiments/mp4v2-remux -B "build/mp4v2-remux/$ABI" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DMP4V2_SOURCE_DIR="$MP4V2_SOURCE_DIR" \
+            -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM=24 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "build/mp4v2-remux/$ABI" --target chiru-mp4-remux --parallel
+          install -m 755 "build/mp4v2-remux/$ABI/chiru-mp4-remux" \
+            "media-engine/dist/chiru-mp4-remux-${{ matrix.artifact }}"
+
+      - name: Upload Android MP4v2 remux helper
+        if: matrix.goos == 'android'
+        uses: actions/upload-artifact@v6
+        with:
+          name: chiru-mp4-remux-${{ matrix.artifact }}
+          path: media-engine/dist/chiru-mp4-remux-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
   publish-test-release:
     name: Publish checksum-verified test binaries
     if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
@@ -244,8 +277,15 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Download Android MP4v2 remux helpers
+        uses: actions/download-artifact@v7
+        with:
+          pattern: chiru-mp4-remux-android-*
+          path: release-assets
+          merge-multiple: true
+
       - name: Generate SHA-256 checksums
-        run: sha256sum release-assets/chiru-media-engine-* release-assets/chiru-media-vulkan-* > release-assets/SHA256SUMS
+        run: sha256sum release-assets/chiru-media-engine-* release-assets/chiru-media-vulkan-* release-assets/chiru-mp4-remux-android-* > release-assets/SHA256SUMS
 
       - name: Publish public test release
         uses: softprops/action-gh-release@v3
