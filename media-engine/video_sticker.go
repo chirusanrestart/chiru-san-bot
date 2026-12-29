@@ -1,0 +1,545 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"math"
+	"os"
+	"time"
+
+	"github.com/deepteams/webp/animation"
+	"github.com/go-avkit/avkit/container"
+	"github.com/go-avkit/decode"
+)
+
+const (
+	maxVideoStickerDuration = 15100 * time.Millisecond
+	maxVideoStickerFPS      = 15
+	maxVideoStickerFrames   = 227
+	defaultVideoQuality     = 76
+)
+
+var errVideoWebPOutputLimit = errors.New("animated WebP output exceeds byte limit")
+
+type videoWebPByteLimitWriter struct {
+	dst       io.Writer
+	maxBytes  int64
+	written   int64
+}
+
+func (w *videoWebPByteLimitWriter) Write(data []byte) (int, error) {
+	if w == nil || w.dst == nil || w.maxBytes < 0 || w.written < 0 || w.written > w.maxBytes {
+		return 0, errors.New("invalid animated WebP byte limit writer")
+	}
+	if int64(len(data)) > w.maxBytes-w.written {
+		return 0, errVideoWebPOutputLimit
+	}
+	n, err := w.dst.Write(data)
+	w.written += int64(n)
+	if err == nil && n != len(data) {
+		return n, io.ErrShortWrite
+	}
+	return n, err
+}
+
+type videoFrameSampler struct {
+	initialized     bool
+	firstPTS        int64
+	lastPTS         int64
+	nextPTS         int64
+	intervalTicks      int64
+	maxDurationTick    int64
+	trackDurationTicks int64
+	selectedFrames     int
+}
+
+func newVideoFrameSampler(timescale uint32, trackDuration uint64) (*videoFrameSampler, error) {
+	interval, err := videoFrameIntervalTicks(timescale)
+	if err != nil {
+		return nil, err
+	}
+	maxDurationTicks, err := videoDurationToTicks(maxVideoStickerDuration, timescale)
+	if err != nil {
+		return nil, err
+	}
+	trackDurationTicks := int64(0)
+	if trackDuration > 0 {
+		if trackDuration < uint64(maxDurationTicks) {
+			maxDurationTicks = int64(trackDuration)
+			trackDurationTicks = int64(trackDuration)
+		} else {
+			trackDurationTicks = maxDurationTicks
+		}
+	}
+	if maxDurationTicks <= 0 {
+		return nil, errors.New("video track has no usable duration")
+	}
+	return &videoFrameSampler{
+		intervalTicks:      interval,
+		maxDurationTick:    maxDurationTicks,
+		trackDurationTicks: trackDurationTicks,
+	}, nil
+}
+
+func (s *videoFrameSampler) finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks int64) (int64, error) {
+	if s == nil {
+		return 0, errors.New("video frame sampler is nil")
+	}
+	remainingTicks := s.maxDurationTick - relativePTS
+	if remainingTicks <= 0 {
+		return 0, errors.New("video ended without a usable final frame duration")
+	}
+
+	durationTicks := s.intervalTicks
+	if lastObservedIntervalTicks > 0 {
+		durationTicks = lastObservedIntervalTicks
+	}
+	if s.trackDurationTicks > relativePTS {
+		durationTicks = s.trackDurationTicks - relativePTS
+	}
+	if durationTicks > remainingTicks {
+		durationTicks = remainingTicks
+	}
+	if durationTicks <= 0 {
+		return 0, errors.New("video final frame duration is invalid")
+	}
+	return durationTicks, nil
+}
+
+func (s *videoFrameSampler) selectFrame(pts int64) (selected, stop bool, err error) {
+	if s == nil {
+		return false, false, errors.New("video frame sampler is nil")
+	}
+	if !s.initialized {
+		s.initialized = true
+		s.firstPTS = pts
+		s.lastPTS = pts
+		s.nextPTS = pts
+	} else {
+		if pts < s.lastPTS {
+			return false, false, fmt.Errorf("video presentation timestamps are not monotonic: %d follows %d", pts, s.lastPTS)
+		}
+		if pts == s.lastPTS {
+			return false, false, nil
+		}
+		s.lastPTS = pts
+	}
+
+	if s.selectedFrames >= maxVideoStickerFrames {
+		return false, true, nil
+	}
+	if s.firstPTS < 0 && pts > math.MaxInt64+s.firstPTS {
+		return false, false, errors.New("video presentation timestamp range overflows")
+	}
+	relativePTS := pts - s.firstPTS
+	if relativePTS < 0 {
+		return false, false, errors.New("video presentation timestamp precedes the first frame")
+	}
+	if relativePTS >= s.maxDurationTick {
+		return false, true, nil
+	}
+	if pts < s.nextPTS {
+		return false, false, nil
+	}
+	if pts > math.MaxInt64-s.intervalTicks {
+		return false, false, errors.New("video presentation timestamp cannot be advanced safely")
+	}
+
+	s.selectedFrames++
+	s.nextPTS = pts + s.intervalTicks
+	return true, false, nil
+}
+
+func planeContainsFrameData(plane []byte, stride, rows, rowWidth int) bool {
+	if stride < rowWidth || rows <= 0 || rowWidth <= 0 {
+		return false
+	}
+	maxInt := int(^uint(0) >> 1)
+	if rows-1 > (maxInt-rowWidth)/stride {
+		return false
+	}
+	requiredBytes := (rows-1)*stride + rowWidth
+	return len(plane) >= requiredBytes
+}
+
+func videoFrameToNRGBA(frame *decode.Frame) (*image.NRGBA, error) {
+	if frame == nil {
+		return nil, errors.New("decoded video frame is nil")
+	}
+	if frame.Corrupt {
+		return nil, errors.New("decoded video frame is corrupt")
+	}
+	if frame.Chroma != decode.Chroma420 {
+		return nil, fmt.Errorf("unsupported video chroma format %d: only 4:2:0 is supported", frame.Chroma)
+	}
+	if frame.BitDepth != 8 || frame.BitDepthC != 8 {
+		return nil, fmt.Errorf("unsupported video bit depth Y=%d C=%d: only 8-bit is supported", frame.BitDepth, frame.BitDepthC)
+	}
+	if err := validateImageDimensions(frame.Width, frame.Height); err != nil {
+		return nil, err
+	}
+
+	chromaWidth, chromaHeight := frame.ChromaSize()
+	if !planeContainsFrameData(frame.Y, frame.YStride, frame.Height, frame.Width) ||
+		!planeContainsFrameData(frame.Cb, frame.CStride, chromaHeight, chromaWidth) ||
+		!planeContainsFrameData(frame.Cr, frame.CStride, chromaHeight, chromaWidth) {
+		return nil, errors.New("decoded video frame has an invalid stride or truncated YUV plane")
+	}
+
+	source := &image.YCbCr{
+		Y:              frame.Y,
+		Cb:             frame.Cb,
+		Cr:             frame.Cr,
+		YStride:        frame.YStride,
+		CStride:        frame.CStride,
+		SubsampleRatio: image.YCbCrSubsampleRatio420,
+		Rect:           image.Rect(0, 0, frame.Width, frame.Height),
+	}
+	return contiguousNRGBA(source)
+}
+
+func videoTicksToDuration(ticks int64, timescale uint32) (time.Duration, error) {
+	if ticks < 0 {
+		return 0, errors.New("video timestamp delta cannot be negative")
+	}
+	if timescale == 0 {
+		return 0, errors.New("video track timescale is zero")
+	}
+
+	scale := int64(timescale)
+	seconds := ticks / scale
+	remainder := ticks % scale
+	if seconds > math.MaxInt64/int64(time.Second) {
+		return 0, errors.New("video timestamp duration overflows time.Duration")
+	}
+	baseNanoseconds := seconds * int64(time.Second)
+	fractionalNanoseconds := (remainder * int64(time.Second)) / scale
+	if baseNanoseconds > math.MaxInt64-fractionalNanoseconds {
+		return 0, errors.New("video timestamp duration overflows time.Duration")
+	}
+	return time.Duration(baseNanoseconds + fractionalNanoseconds), nil
+}
+
+func videoDurationToTicks(duration time.Duration, timescale uint32) (int64, error) {
+	if duration < 0 {
+		return 0, errors.New("video duration cannot be negative")
+	}
+	if timescale == 0 {
+		return 0, errors.New("video track timescale is zero")
+	}
+	scale := int64(timescale)
+	seconds := int64(duration / time.Second)
+	remainder := int64(duration % time.Second)
+	if seconds > math.MaxInt64/scale {
+		return 0, errors.New("video duration exceeds track timestamp range")
+	}
+	whole := seconds * scale
+	fraction := (remainder * scale) / int64(time.Second)
+	if whole > math.MaxInt64-fraction {
+		return 0, errors.New("video duration exceeds track timestamp range")
+	}
+	return whole + fraction, nil
+}
+
+func videoFrameIntervalTicks(timescale uint32) (int64, error) {
+	if timescale == 0 {
+		return 0, errors.New("video track timescale is zero")
+	}
+	interval := (int64(timescale) + maxVideoStickerFPS - 1) / maxVideoStickerFPS
+	if interval < 1 {
+		interval = 1
+	}
+	return interval, nil
+}
+
+type videoAnimationFrame struct {
+	pixels   *image.NRGBA
+	duration time.Duration
+}
+
+type videoEncodeStats struct {
+	frames    int
+	gpuFrames int
+	cpuFrames int
+}
+
+func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) {
+	if len(frames) == 0 {
+		return nil, false, errors.New("video frame batch is empty")
+	}
+	if width, height, err := validateRGBAFrameBatch(frames); err == nil {
+		contentWidth, contentHeight, offsetX, offsetY, geometryErr := gpuFitGeometry(width, height, stickerSize)
+		if geometryErr == nil {
+			resized, _, gpuErr := resizeRGBAFramesWithVulkan(
+				frames, contentWidth, contentHeight, offsetX, offsetY,
+			)
+			if gpuErr == nil {
+				return resized, true, nil
+			}
+		}
+	}
+
+	resized := make([]*image.NRGBA, len(frames))
+	for index, frame := range frames {
+		fitted, err := fitToSquare(frame, stickerSize)
+		if err != nil {
+			return nil, false, fmt.Errorf("CPU resize video frame %d: %w", index+1, err)
+		}
+		resized[index] = fitted
+	}
+	return resized, false, nil
+}
+
+func videoFrameBatchWouldExceedLimit(currentBytes, nextFrameBytes int64) bool {
+	if currentBytes < 0 || nextFrameBytes < 0 || currentBytes > maxGPUFrameBatchInputBytes {
+		return true
+	}
+	return currentBytes > 0 && nextFrameBytes > maxGPUFrameBatchInputBytes-currentBytes
+}
+
+func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimationFrame, stats *videoEncodeStats) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	pixels := make([]*image.NRGBA, len(batch))
+	for index, frame := range batch {
+		if frame.pixels == nil {
+			return fmt.Errorf("video frame %d has no pixels", index+1)
+		}
+		if frame.duration <= 0 {
+			return fmt.Errorf("video frame %d has an invalid duration", index+1)
+		}
+		pixels[index] = frame.pixels
+	}
+
+	resized, usedGPU, resizeErr := resizeVideoFrameBatch(pixels)
+	if resizeErr != nil {
+		return resizeErr
+	}
+	if len(resized) != len(batch) {
+		return errors.New("video frame resize returned an unexpected frame count")
+	}
+	for index, frame := range resized {
+		if err := encoder.AddFrame(frame, batch[index].duration); err != nil {
+			return fmt.Errorf("append animated WebP frame %d: %w", stats.frames+1, err)
+		}
+		stats.frames++
+		if usedGPU {
+			stats.gpuFrames++
+		} else {
+			stats.cpuFrames++
+		}
+	}
+	return nil
+}
+
+func streamVideoFrames(
+	reader *container.Reader,
+	trackID uint32,
+	timescale uint32,
+	trackDuration uint64,
+	encoder *animation.AnimEncoder,
+) (videoEncodeStats, error) {
+	stats := videoEncodeStats{}
+	sampler, err := newVideoFrameSampler(timescale, trackDuration)
+	if err != nil {
+		return stats, err
+	}
+
+	batch := make([]videoAnimationFrame, 0, maxGPUFrameBatchFrames)
+	var batchBytes int64
+	var pendingPixels *image.NRGBA
+	var pendingPTS int64
+	var lastObservedIntervalTicks int64
+
+	flush := func() error {
+		if err := flushVideoFrameBatch(encoder, batch, &stats); err != nil {
+			return err
+		}
+		for index := range batch {
+			batch[index] = videoAnimationFrame{}
+		}
+		batch = batch[:0]
+		batchBytes = 0
+		return nil
+	}
+
+	for decoded, decodeErr := range decode.Frames(reader, trackID, decode.Config{}) {
+		if decodeErr != nil {
+			return stats, fmt.Errorf("decode video frame: %w", decodeErr)
+		}
+		selected, stop, selectErr := sampler.selectFrame(decoded.PTS)
+		if selectErr != nil {
+			return stats, selectErr
+		}
+		if stop {
+			break
+		}
+		if !selected {
+			continue
+		}
+
+		if pendingPixels != nil {
+			pendingBytes := int64(len(pendingPixels.Pix))
+			if videoFrameBatchWouldExceedLimit(batchBytes, pendingBytes) {
+				if err := flush(); err != nil {
+					return stats, err
+				}
+			}
+			deltaTicks := decoded.PTS - pendingPTS
+			duration, durationErr := videoTicksToDuration(deltaTicks, timescale)
+			if durationErr != nil {
+				return stats, durationErr
+			}
+			if duration <= 0 {
+				return stats, errors.New("video decoder produced a zero-length frame interval")
+			}
+			lastObservedIntervalTicks = deltaTicks
+			batch = append(batch, videoAnimationFrame{
+				pixels: pendingPixels,
+				duration: duration,
+			})
+			batchBytes += pendingBytes
+			if len(batch) >= maxGPUFrameBatchFrames || batchBytes >= maxGPUFrameBatchInputBytes {
+				if err := flush(); err != nil {
+					return stats, err
+				}
+			}
+		}
+
+		pixels, frameErr := videoFrameToNRGBA(decoded)
+		if frameErr != nil {
+			return stats, frameErr
+		}
+		pendingPixels = pixels
+		pendingPTS = decoded.PTS
+	}
+
+	if pendingPixels != nil {
+		relativePTS := pendingPTS - sampler.firstPTS
+			remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks)
+		if remainingErr != nil {
+			return stats, remainingErr
+		}
+		duration, durationErr := videoTicksToDuration(remainingTicks, timescale)
+		if durationErr != nil {
+			return stats, durationErr
+		}
+		if duration <= 0 {
+			return stats, errors.New("video final frame duration is too short")
+		}
+		batch = append(batch, videoAnimationFrame{
+			pixels: pendingPixels,
+			duration: duration,
+		})
+	}
+	if err := flush(); err != nil {
+		return stats, err
+	}
+	if stats.frames == 0 {
+		return stats, errors.New("video contains no usable frames")
+	}
+	return stats, nil
+}
+
+func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
+	if quality < 1 || quality > 100 {
+		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
+	if maxOutputBytes < 1 || maxOutputBytes > maxAnimatedStickerOutput {
+		return "", fmt.Errorf("output byte limit must be from 1 to %d, got %d", maxAnimatedStickerOutput, maxOutputBytes)
+	}
+	if outputPath == "" {
+		return "", errors.New("output path is empty")
+	}
+
+	info, err := os.Stat(inputPath)
+	if err != nil {
+		return "", fmt.Errorf("stat video input: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("video input must be a regular file")
+	}
+	if info.Size() <= 0 || info.Size() > maxInputBytes {
+		return "", fmt.Errorf("video input size must be between 1 and %d bytes", maxInputBytes)
+	}
+
+	reader, closeReader, err := container.OpenFile(inputPath)
+	if err != nil {
+		return "", fmt.Errorf("open video container: %w", err)
+	}
+	defer func() {
+		_ = closeReader()
+	}()
+
+	trackID, err := decode.FirstVideoTrack(reader)
+	if err != nil {
+		return "", fmt.Errorf("find video track: %w", err)
+	}
+	var videoTrack *container.Track
+	for _, track := range reader.File().VideoTracks() {
+		if track.ID == trackID {
+			copy := track
+			videoTrack = &copy
+			break
+		}
+	}
+	if videoTrack == nil {
+		return "", errors.New("video track metadata was not found")
+	}
+	if videoTrack.Timescale == 0 {
+		return "", errors.New("video track timescale is zero")
+	}
+
+	var stats videoEncodeStats
+	err = writeAtomically(outputPath, func(dst io.Writer) error {
+		limitedOutput := &videoWebPByteLimitWriter{
+			dst:      dst,
+			maxBytes: int64(maxOutputBytes),
+		}
+		encoder := animation.NewEncoder(limitedOutput, stickerSize, stickerSize, &animation.EncodeOptions{
+			Quality:   quality,
+			LoopCount: 0,
+		})
+		if encoder == nil {
+			return errors.New("create animated WebP encoder: invalid canvas dimensions")
+		}
+		streamStats, streamErr := streamVideoFrames(
+			reader, trackID, videoTrack.Timescale, videoTrack.Duration, encoder,
+		)
+		closeErr := encoder.Close()
+		stats = streamStats
+		if streamErr != nil {
+			return streamErr
+		}
+		if closeErr != nil {
+			return fmt.Errorf("finalize animated WebP: %w", closeErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	outputInfo, err := os.Stat(outputPath)
+	if err != nil {
+		return "", fmt.Errorf("stat animated WebP output: %w", err)
+	}
+	if outputInfo.Size() <= 0 || outputInfo.Size() > int64(maxOutputBytes) {
+		_ = os.Remove(outputPath)
+		return "", fmt.Errorf("animated WebP output is %d bytes; limit is %d", outputInfo.Size(), maxOutputBytes)
+	}
+
+	backend := "CPU"
+	if stats.gpuFrames > 0 && stats.cpuFrames == 0 {
+		backend = "Vulkan-GPU"
+	} else if stats.gpuFrames > 0 && stats.cpuFrames > 0 {
+		backend = "hybrid"
+	}
+	return fmt.Sprintf(
+		"backend=%s; decoder=go-avkit; encoder=Go-WebP; frames=%d; gpu_frames=%d; cpu_frames=%d",
+		backend, stats.frames, stats.gpuFrames, stats.cpuFrames,
+	), nil
+}

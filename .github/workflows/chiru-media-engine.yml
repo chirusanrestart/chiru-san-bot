@@ -6,9 +6,11 @@ on:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
       - test/instagram-video-remux-first
+      - test/go-webp-h264-integration
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
+      - test/instagram-video-remux-first
   workflow_dispatch:
 
 permissions:
@@ -53,10 +55,12 @@ jobs:
         run: go mod tidy
 
       - name: Test media engine CLI contract
-        run: node --test tests/mediaEngineCli.test.js
+        run: node --test tests/mediaEngineCli.test.js tests/videoStickerBackend.test.js
 
       - name: Test Go packages
         working-directory: media-engine
+        env:
+          RUN_GO_VIDEO_STICKER_INTEGRATION: "1"
         run: go test ./...
 
       - name: Test pure-Go fallback build
@@ -226,7 +230,7 @@ jobs:
 
   publish-test-release:
     name: Publish checksum-verified test binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
     needs:
       - build
     runs-on: ubuntu-latest

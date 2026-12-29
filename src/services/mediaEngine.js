@@ -7,7 +7,8 @@ const SUPPORTED_COMMANDS = new Set([
     "sticker-webp",
     "webp-to-png",
     "gpu-sticker-webp",
-    "gif-sticker-webp"
+    "gif-sticker-webp",
+    "video-sticker-webp"
 ]);
 
 function resolveBinaryPath() {

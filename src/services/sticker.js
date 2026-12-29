@@ -6,6 +6,7 @@ import path from "node:path";
 import { runFFmpegSticker } from "./ffmpeg.js";
 import { tryMediaEngine } from "./mediaEngine.js";
 import { encodeAnimatedSticker } from "./advancedSticker.js";
+import { encodeVideoSticker } from "./videoStickerBackend.js";
 import webp from "node-webpmux";
 import { MAX_ANIMATED_STICKER_BYTES } from "./stickerLimits.js";
 
@@ -83,7 +84,7 @@ export async function createSticker(input, output, metadata, type = "image", med
     let temporaryInput = null;
     try {
         if (type === "video") {
-            await encodeAnimatedSticker(input, output);
+            await encodeVideoSticker(input, output, undefined, mediaEngine, encodeAnimatedSticker);
         } else {
             const converted = await mediaEngine(
                 "gpu-sticker-webp",

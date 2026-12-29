@@ -89,6 +89,20 @@ test("reports a missing helper so callers can use the FFmpeg fallback", async ()
     }
 });
 
+test("Go video sticker command is accepted and reports a missing binary cleanly", async () => {
+    const previous = process.env.CHIRU_MEDIA_ENGINE_BIN;
+    process.env.CHIRU_MEDIA_ENGINE_BIN = path.join(os.tmpdir(), "chiru-media-engine-video-test-missing");
+    try {
+        assert.equal(
+            await tryMediaEngine("video-sticker-webp", ["source.mp4", "output.webp", "76"]),
+            false
+        );
+    } finally {
+        if (previous === undefined) delete process.env.CHIRU_MEDIA_ENGINE_BIN;
+        else process.env.CHIRU_MEDIA_ENGINE_BIN = previous;
+    }
+});
+
 test("rejects unsupported media engine commands", async () => {
     await assert.rejects(
         runMediaEngine("run-shell", []),
