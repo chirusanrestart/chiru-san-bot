@@ -123,6 +123,12 @@ int main(int argc, char** argv) {
     MP4Close(destination);
     MP4Close(source);
 
+    // Keep the previous FFmpeg -movflags +faststart playback layout.
+    // MP4Optimize copies media in chunks; it does not decode or re-encode samples.
+    if (!MP4Optimize(outputPath.c_str())) {
+        return fail("não foi possível otimizar o layout do MP4 para reprodução progressiva.", outputPath);
+    }
+
     struct stat outputStat {};
     if (stat(outputPath.c_str(), &outputStat) != 0 ||
         !S_ISREG(outputStat.st_mode) ||
