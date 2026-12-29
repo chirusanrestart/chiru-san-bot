@@ -137,7 +137,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
     const validateOutput = async () => {
       const outputStat = await stat(outputPath);
       if (!outputStat.isFile() || outputStat.size <= 0) {
-        throw new Error("FFmpeg não gerou um MP4 válido.");
+        throw new Error("O remuxer não gerou um MP4 válido.");
       }
 
       const probe = await probeVideo(
