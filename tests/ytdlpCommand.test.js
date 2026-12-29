@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 
 import {
+  getVideoFormatSelector,
   getYtDlpHeaderArgs,
   getYtDlpLaunch,
-  getYtDlpVideoFormatSelector
+  getYtDlpVideoFormatSelector,
+  isH264VideoCodec
 } from "../src/services/ytdlpCommand.js";
 
 const wrapperPath = path.resolve("scripts/yt-dlp-utls.py");
@@ -75,17 +78,17 @@ test("preserves the existing request headers for non-Instagram downloads", () =>
   );
 });
 
-test("prefers H.264 video and AAC audio for Instagram, with the old selector as fallback", () => {
+test("allows unknown Instagram vcodec metadata while still preferring H.264", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: true, isYouTube: false }),
-    "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best"
+    "bv*[vcodec^=?avc1]+ba/b[vcodec^=?avc1]"
   );
 });
 
-test("prefers H.264 and AAC up to 720p for YouTube, preserving its current fallback", () => {
+test("selects the highest-quality H.264 format up to 720p for YouTube and rejects other codecs", () => {
   assert.equal(
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: true }),
-    "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best"
+    "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]"
   );
 });
 
@@ -94,4 +97,35 @@ test("leaves other sites on yt-dlp's default format selection", () => {
     getYtDlpVideoFormatSelector({ isInstagram: false, isYouTube: false }),
     null
   );
+});
+
+test("accepts ffprobe's exact H.264 codec name and rejects other or unknown codecs", () => {
+  assert.equal(isH264VideoCodec("h264"), true);
+  assert.equal(isH264VideoCodec(" H264 "), true);
+  assert.equal(isH264VideoCodec("avc1"), false);
+  assert.equal(isH264VideoCodec("vp9"), false);
+  assert.equal(isH264VideoCodec("av1"), false);
+  assert.equal(isH264VideoCodec(""), false);
+  assert.equal(isH264VideoCodec(null), false);
+});
+
+test("requires H.264 and preserves the YouTube 720p limit", () => {
+  assert.equal(
+    getVideoFormatSelector(true),
+    "bv*[vcodec^=avc1][height<=720]+ba/b[vcodec^=avc1][height<=720]"
+  );
+});
+
+test("requires H.264 for video downloads on other sites", () => {
+  assert.equal(
+    getVideoFormatSelector(false),
+    "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]"
+  );
+});
+
+test("keeps downloader.js syntactically valid under the current Node.js runtime", () => {
+  const result = spawnSync(process.execPath, ["--check", "src/services/downloader.js"], {
+    encoding: "utf8"
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout || "node --check failed");
 });

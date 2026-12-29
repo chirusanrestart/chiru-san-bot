@@ -4,6 +4,13 @@ const UTLS_WRAPPER = fileURLToPath(
   new URL("../../scripts/yt-dlp-utls.py", import.meta.url)
 );
 
+export function getVideoFormatSelector(isYouTube = false) {
+  // Exige H.264 (avc1); mantém o limite original de 720p do YouTube.
+  return isYouTube
+    ? "bv*[vcodec^=avc1][height<=720]+ba/b[vcodec^=avc1][height<=720]"
+    : "bv*[vcodec^=avc1]+ba/b[vcodec^=avc1]";
+}
+
 export function getYtDlpLaunch(args, env = process.env) {
   const bridgeEnabled =
     env.CHIRU_UTLS_YTDLP === "1" || env.CHIRU_WREQ_YTDLP === "1";
@@ -34,16 +41,23 @@ export function getYtDlpHeaderArgs({ isInstagram, isYouTube, origin }) {
   ];
 }
 
-// Prefer WhatsApp-friendly codecs when the extractor exposes them. The last
-// alternative preserves the previous behavior when H.264/AAC are unavailable.
+// Instagram may omit vcodec in its format metadata. The ? after ^= tells
+// yt-dlp to keep unknown-codec candidates; downloader.js verifies the actual
+// downloaded stream with ffprobe and rejects anything other than H.264.
+// YouTube exposes its codec and height, so its strict selector is unchanged.
 export function getYtDlpVideoFormatSelector({ isInstagram, isYouTube }) {
   if (isInstagram) {
-    return "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/bestvideo*+bestaudio/best";
+    return "bv*[vcodec^=?avc1]+ba/b[vcodec^=?avc1]";
   }
 
   if (isYouTube) {
-    return "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bv*[height<=720]+ba/b[height<=720]/best";
+    return "bv*[vcodec^=avc1][height<=720]+ba/b[height<=720][vcodec^=avc1]";
   }
 
   return null;
+}
+
+// ffprobe reports H.264 as "h264" (not "avc1").
+export function isH264VideoCodec(codecName) {
+  return typeof codecName === "string" && codecName.trim().toLowerCase() === "h264";
 }

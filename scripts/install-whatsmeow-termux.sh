@@ -5,6 +5,20 @@ REPO="chirusanrestart/chiru-san-bot"
 API="https://api.github.com/repos/${REPO}"
 CLONE_URL="https://github.com/${REPO}.git"
 BRANCH="${CHIRU_WHATSMEOW_BRANCH:-feat/chiru-media-engine-go}"
+PR="${CHIRU_WHATSMEOW_PR:-}"
+if [ -n "$PR" ]; then
+  [[ "$PR" =~ ^[0-9]+$ ]] || { printf 'ERRO: CHIRU_WHATSMEOW_PR deve conter somente o número da PR.\\n' >&2; exit 1; }
+  SOURCE_REF="refs/pull/$PR/head"
+  REMOTE_REF="refs/remotes/origin/pr/$PR"
+  LOCAL_BRANCH="pr-$PR"
+  SOURCE_LABEL="PR #$PR"
+else
+  SOURCE_REF="refs/heads/$BRANCH"
+  REMOTE_REF="refs/remotes/origin/$BRANCH"
+  LOCAL_BRANCH="$BRANCH"
+  SOURCE_LABEL="branch $BRANCH"
+fi
+PR_FETCH_REFSPEC='+refs/pull/*/head:refs/remotes/origin/pr/*'
 TARGET="${HOME}/chiru-whatsmeow-test"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 UPDATE_MODE=0
@@ -37,8 +51,8 @@ Uso:
 Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
-Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH.
-Alterações locais em arquivos rastreados fazem a atualização parar sem sobrescrever, exceto package.json e package-lock.json, que são descartados e substituídos pela versão da branch.
+Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH; para instalar uma PR, use CHIRU_WHATSMEOW_PR=60. O clone registra refs de todas as PRs em origin/pr/* e deixa a referência escolhida com upstream para git pull.
+Alterações locais em outros arquivos rastreados fazem a atualização parar. package.json é alinhado à versão remota; package-lock.json e .env locais são preservados.
 EOF
 }
 
@@ -102,9 +116,17 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)package.json' ':(exclude)package-lock.json'; then
-    fail "Há alterações locais em arquivos rastreados pelo Git (exceto este instalador e package.json/package-lock.json). Salve-as ou reverta-as antes de atualizar; nada foi sobrescrito."
+  if ! git -C "$TARGET" diff --quiet -- . \
+       ':(exclude)scripts/install-whatsmeow-termux.sh' \
+       ':(exclude)package.json' \
+       ':(exclude)package-lock.json' \
+       ':(exclude).env' ||
+     ! git -C "$TARGET" diff --cached --quiet -- . \
+       ':(exclude)scripts/install-whatsmeow-termux.sh' \
+       ':(exclude)package.json' \
+       ':(exclude)package-lock.json' \
+       ':(exclude).env'; then
+    fail "Há alterações locais em outros arquivos rastreados pelo Git. package.json, package-lock.json e .env são tratados separadamente; nada foi sobrescrito."
   fi
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
@@ -118,6 +140,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
+    MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-arm64"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
@@ -125,6 +148,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
+    MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-armv7"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
@@ -139,11 +163,11 @@ printf 'Binário escolhido: %s\n' "$BINARY_NAME"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-printf 'Consultando o commit atual da branch de teste...\n'
-COMMIT="$(git ls-remote "$CLONE_URL" "refs/heads/$BRANCH" | cut -f1)" ||
-  fail "Não foi possível consultar a branch pública $BRANCH."
+printf 'Consultando o commit atual da %s...\\n' "$SOURCE_LABEL"
+COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
+  fail "Não foi possível consultar a referência pública da $SOURCE_LABEL."
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
-  fail "O GitHub não retornou um commit válido para a branch $BRANCH."
+  fail "O GitHub não retornou um commit válido para a $SOURCE_LABEL."
 
 printf 'Commit do código e do binário: %s\n' "$COMMIT"
 
@@ -295,6 +319,30 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 [ "$ACTUAL_VULKAN_SHA256" = "$EXPECTED_VULKAN_SHA256" ] ||
   fail "O checksum do helper Vulkan não confere. O arquivo foi rejeitado."
 
+MP4_REMUX_URL="$(jq -er --arg name "$MP4_REMUX_BINARY_NAME" '
+  .assets[] | select(.name == $name) | .browser_download_url
+' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release do Media Engine ainda não contém $MP4_REMUX_BINARY_NAME."
+
+printf 'Baixando o remuxer MP4v2 %s...\n' "$MP4_REMUX_BINARY_NAME"
+curl -fLsS "$MP4_REMUX_URL" -o "$TMP_DIR/$MP4_REMUX_BINARY_NAME" ||
+  fail "Não foi possível baixar o remuxer MP4v2."
+
+EXPECTED_MP4_REMUX_SHA256="$(awk -v name="$MP4_REMUX_BINARY_NAME" '
+  NF >= 2 {
+    filename = $NF
+    sub(/\r$/, "", filename)
+    sub(/^\*/, "", filename)
+    while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
+    if (filename == name) { print $1; exit }
+  }
+' "$TMP_DIR/media-engine-SHA256SUMS")"
+[[ "$EXPECTED_MP4_REMUX_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum do remuxer MP4v2 está ausente ou inválido."
+ACTUAL_MP4_REMUX_SHA256="$(sha256sum "$TMP_DIR/$MP4_REMUX_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_MP4_REMUX_SHA256" = "$EXPECTED_MP4_REMUX_SHA256" ] ||
+  fail "O checksum do remuxer MP4v2 não confere. O arquivo foi rejeitado."
+
 
 
 INSTALL_UTLS_BRIDGE=0
@@ -381,30 +429,40 @@ fi
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
+  PACKAGE_LOCK_BACKUP=""
   if [ -f "$TARGET/.env" ]; then
     ENV_BACKUP="$TMP_DIR/user.env"
     cp -p "$TARGET/.env" "$ENV_BACKUP"
   fi
+  if [ -f "$TARGET/package-lock.json" ]; then
+    PACKAGE_LOCK_BACKUP="$TMP_DIR/user.package-lock.json"
+    cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
+  fi
 
-  printf 'Buscando o commit exato da branch remota...\n'
-  git -C "$TARGET" fetch --quiet --filter=blob:none origin "refs/heads/$BRANCH" ||
-    fail "Não foi possível buscar a branch remota. A instalação existente foi mantida."
+  if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
+    git -C "$TARGET" config --add remote.origin.fetch "$PR_FETCH_REFSPEC"
+  fi
+  printf 'Buscando o commit exato da %s...\\n' "$SOURCE_LABEL"
+  git -C "$TARGET" fetch --quiet --filter=blob:none origin "+$SOURCE_REF:$REMOTE_REF" ||
+    fail "Não foi possível buscar a referência remota. A instalação existente foi mantida."
 
   FETCHED_COMMIT="$(git -C "$TARGET" rev-parse FETCH_HEAD)"
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
 
-  # package.json e package-lock.json são intencionalmente ignorados:
-  # alterações locais nesses dois arquivos são descartadas em favor do commit remoto.
-  git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json package-lock.json ||
-    fail "Não foi possível alinhar package.json/package-lock.json ao commit remoto."
+  # package-lock.json é deliberadamente ignorado: pode não existir nesta branch
+  # e não é necessário para instalar as dependências com npm install.
+  if git -C "$TARGET" cat-file -e "$COMMIT:package.json" 2>/dev/null; then
+    git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json ||
+      fail "Não foi possível alinhar package.json ao commit remoto."
+  fi
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
     printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
-    git -C "$TARGET" checkout --detach "$COMMIT" ||
+    git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$COMMIT" ||
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
   else
     COMMON_BASE="$(git -C "$TARGET" merge-base "$CURRENT_HEAD" "$COMMIT")"
@@ -418,19 +476,39 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
   fi
+  if [ -n "$PACKAGE_LOCK_BACKUP" ]; then
+    cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
+  fi
 else
-  printf 'Baixando o código-fonte do mesmo commit...\n'
+  printf 'Baixando a base do código-fonte...\\n'
   git clone --filter=blob:none --single-branch --branch "$BRANCH" "$CLONE_URL" "$TARGET"
-  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse HEAD)"
+  if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
+    git -C "$TARGET" config --add remote.origin.fetch "$PR_FETCH_REFSPEC"
+  fi
+  git -C "$TARGET" fetch --quiet --filter=blob:none origin "+$SOURCE_REF:$REMOTE_REF" ||
+    fail "Não foi possível buscar a referência selecionada ($SOURCE_LABEL)."
+  FETCHED_COMMIT="$(git -C "$TARGET" rev-parse "$REMOTE_REF")"
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
-    fail "A branch avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
-  git -C "$TARGET" checkout --detach "$COMMIT"
+    fail "A referência avançou durante a instalação (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
+  git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$REMOTE_REF"
 fi
+CURRENT_BRANCH="$(git -C "$TARGET" symbolic-ref --quiet --short HEAD || true)"
+if [ "$CURRENT_BRANCH" != "$LOCAL_BRANCH" ]; then
+  if git -C "$TARGET" show-ref --verify --quiet "refs/heads/$LOCAL_BRANCH"; then
+    fail "A branch local $LOCAL_BRANCH já existe e não está selecionada. Troque de branch manualmente antes de mudar a referência do instalador."
+  fi
+  git -C "$TARGET" checkout -b "$LOCAL_BRANCH" ||
+    fail "Não foi possível criar a branch local para acompanhar a referência selecionada."
+fi
+git -C "$TARGET" branch --set-upstream-to="$REMOTE_REF" "$LOCAL_BRANCH" >/dev/null ||
+  fail "Não foi possível configurar o acompanhamento Git da referência selecionada."
+git -C "$TARGET" config pull.ff only
 
 mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
+install -m 700 "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "$TARGET/media-engine/dist/chiru-mp4-remux"
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
   install -m 700 "$TMP_DIR/$UTLS_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge"
@@ -508,6 +586,7 @@ printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
 printf 'Helper Vulkan: %s/media-engine/dist/chiru-media-vulkan\n' "$TARGET"
+printf 'Remuxer MP4v2: %s/media-engine/dist/chiru-mp4-remux\n' "$TARGET"
 printf 'Ponte Go uTLS: %s/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge\n' "$TARGET"
 printf 'Ponte Go uTLS habilitada: %s\n' "$(grep -q '^CHIRU_UTLS_YTDLP=1$' "$ENV_FILE" && echo sim || echo não)"
 printf 'Ruby instalado: %s\n' "$(ruby --version)"

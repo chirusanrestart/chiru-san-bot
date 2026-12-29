@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { downloadTikwm } from "./tikwm.js";
 import { downloadToFile, isMelissaApiConfigured } from "./melissaApi.js";
 import { enqueueDownload } from "./downloadQueue.js";
-import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector } from "./ytdlpCommand.js";
+import { getYtDlpHeaderArgs, getYtDlpLaunch, getYtDlpVideoFormatSelector, isH264VideoCodec } from "./ytdlpCommand.js";
 
 const DOWNLOAD_DIR = path.resolve("downloads");
 
@@ -35,9 +35,9 @@ export default class Downloader {
     const isTikTok = /(^|\.)((tiktok\.com)|(tiktokv\.com)|(tiktokcdn\.com))$/.test(hostname);
     const isInstagram = /(^|\.)(instagram\.com|instagr\.am)$/.test(hostname);
 
-    // Para TikTok em vídeo, prioriza o TikWM e usa a Melissa API como fallback.
-    // YouTube, Instagram e TikTok em áudio continuam podendo usar a API primeiro.
-    if (isYouTube || isInstagram || (isTikTok && type === "audio")) {
+    // Vídeos de YouTube e Instagram usam yt-dlp local para garantir o codec H.264.
+    // A Melissa API continua disponível para áudio dessas plataformas e TikTok.
+    if (type === "audio" && (isYouTube || isInstagram || isTikTok)) {
       if (isMelissaApiConfigured()) {
         const extension = type === "audio" ? "m4a" : "mp4";
         const apiOutput = path.join(DOWNLOAD_DIR, `${randomUUID()}-melissa-api.${extension}`);
@@ -108,8 +108,8 @@ export default class Downloader {
       "-o", output
     ];
 
-    // Prioriza H.264 + AAC para reduzir incompatibilidades no WhatsApp.
-    // Se a origem não oferecer esses codecs, mantém o seletor anterior como fallback.
+    // Instagram: permite metadado de codec ausente, mas valida H.264 real com ffprobe.
+    // YouTube: exige H.264 até 720p. Nenhuma plataforma faz fallback para outro codec.
     if (type !== "audio") {
       const formatSelector = getYtDlpVideoFormatSelector({
         isInstagram,
@@ -135,11 +135,13 @@ export default class Downloader {
 
     // Impede que uma URL iniciada por hífen seja interpretada como opção do yt-dlp.
     args.push("--", url);
-    return runDownload(args);
+    return runDownload(args, {
+      requireH264: type !== "audio" && (isYouTube || isInstagram)
+    });
   }
 }
 
-function runDownload(args) {
+function runDownload(args, { requireH264 = false } = {}) {
   return new Promise((resolve, reject) => {
     const launch = getYtDlpLaunch(args);
     const yt = spawn(launch.command, launch.args);
@@ -196,7 +198,30 @@ function runDownload(args) {
         return;
       }
 
-      console.log("[LOCAL] yt-dlp concluiu o download no aparelho.");
+      if (requireH264) {
+        let codec;
+        try {
+          codec = await getVideoCodec(filePath);
+        } catch (error) {
+          await fs.unlink(filePath).catch(() => {});
+          fail(new Error(`Não foi possível validar o codec do vídeo com ffprobe: ${error.message}`));
+          return;
+        }
+
+        if (!isH264VideoCodec(codec)) {
+          await fs.unlink(filePath).catch(() => {});
+          const error = new Error(
+            `Download recusado: o vídeo retornou codec "${codec}", mas somente H.264 é permitido. Nenhuma transcodificação foi realizada.`
+          );
+          error.code = "VIDEO_CODEC_NOT_H264";
+          fail(error);
+          return;
+        }
+      }
+
+      console.log(requireH264
+        ? "[LOCAL] yt-dlp concluiu; ffprobe confirmou H.264."
+        : "[LOCAL] yt-dlp concluiu o download no aparelho.");
       settled = true;
       resolve({
         success: true,
@@ -205,6 +230,56 @@ function runDownload(args) {
         description: description || null,
         thumbnail: thumbnail || null
       });
+    });
+  });
+}
+
+function getVideoCodec(filePath) {
+  return new Promise((resolve, reject) => {
+    const ffprobe = spawn(process.env.FFPROBE_PATH || "ffprobe", [
+      "-v", "error",
+      "-select_streams", "v:0",
+      "-show_entries", "stream=codec_name",
+      "-of", "default=noprint_wrappers=1:nokey=1",
+      filePath
+    ]);
+    let output = "";
+    let errorData = "";
+    let settled = false;
+    let timeout;
+
+    const finish = (error, codec) => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
+      error ? reject(error) : resolve(codec);
+    };
+
+    timeout = setTimeout(() => {
+      ffprobe.kill("SIGTERM");
+      finish(new Error("ffprobe excedeu o limite de 15 segundos."));
+    }, 15_000);
+    timeout.unref?.();
+
+    ffprobe.stdout.on("data", chunk => {
+      output += chunk.toString();
+    });
+    ffprobe.stderr.on("data", chunk => {
+      errorData = (errorData + chunk.toString()).slice(-2000);
+    });
+    ffprobe.once("error", error => finish(error));
+    ffprobe.once("close", code => {
+      if (code !== 0) {
+        finish(new Error(errorData.trim() || `ffprobe encerrou com código ${code}.`));
+        return;
+      }
+
+      const codec = output.trim().split(/\r?\n/).find(Boolean)?.toLowerCase();
+      if (!codec) {
+        finish(new Error("ffprobe não encontrou uma faixa de vídeo."));
+        return;
+      }
+      finish(null, codec);
     });
   });
 }

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/chiru-media-engine-go
+      - test/instagram-video-remux-first
   workflow_dispatch:
 
 permissions:
@@ -81,7 +82,7 @@ jobs:
           retention-days: 14
 
   publish-test-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/chiru-media-engine-go'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first')
     needs: build
     runs-on: ubuntu-latest
     permissions:
