@@ -97,6 +97,9 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
 
   const ffmpegPath = options.ffmpegPath || process.env.FFMPEG_PATH || "ffmpeg";
   const ffprobePath = options.ffprobePath || process.env.FFPROBE_PATH || "ffprobe";
+  const mp4RemuxPath = options.mp4RemuxPath ||
+    process.env.CHIRU_MP4_REMUX_BIN ||
+    path.resolve("media-engine/dist/chiru-mp4-remux");
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0
     ? options.timeoutMs
     : 180_000;
@@ -156,14 +159,34 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
       return { probe, video: outputVideo, audio: outputAudio };
     };
 
-    await run(ffmpegPath, buildArgs(), { timeoutMs });
-    const validated = await validateOutput();
+    let backend = "mp4v2";
+    let validated;
+    try {
+      await run(mp4RemuxPath, [inputPath, outputPath], { timeoutMs });
+      validated = await validateOutput();
+    } catch (mp4v2Error) {
+      await rm(outputPath, { force: true }).catch(() => {});
+      console.warn(
+        `[Whatsmeow/Video] MP4v2 falhou; tentando FFmpeg com -c copy: ${mp4v2Error.message}`
+      );
+      try {
+        await run(ffmpegPath, buildArgs(), { timeoutMs });
+        validated = await validateOutput();
+        backend = "ffmpeg";
+      } catch (ffmpegError) {
+        throw new Error(
+          `MP4v2 falhou: ${mp4v2Error.message}; FFmpeg -c copy também falhou: ${ffmpegError.message}`,
+          { cause: ffmpegError }
+        );
+      }
+    }
     const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
     const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
 
     return {
       mediaPath: outputPath,
       mode,
+      backend,
       metadata: {
         seconds: Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.ceil(duration)) : 0,
         width: firstPositiveUint32(outputVideo?.width),
