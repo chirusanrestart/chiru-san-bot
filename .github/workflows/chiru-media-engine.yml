@@ -78,6 +78,9 @@ jobs:
           echo "CHIRU_MP4_REMUX_BIN=$GITHUB_WORKSPACE/experiments/mp4v2-remux/dist/chiru-mp4-remux" >> "$GITHUB_ENV"
           experiments/mp4v2-remux/dist/chiru-mp4-remux --version
 
+      - name: Check Termux installer syntax
+        run: bash -n scripts/install-whatsmeow-termux.sh
+
       - name: Test yt-dlp H.264 selection and Whatsmeow remux
         run: node --test tests/ytdlpCommand.test.js tests/whatsappVideo.test.js
 
@@ -327,10 +330,11 @@ jobs:
           mkdir -p experiments/mp4v2-remux/dist
           OUTPUT="experiments/mp4v2-remux/dist/chiru-mp4-remux-${{matrix.artifact}}"
           install -m 755 "$BUILD_DIR/chiru-mp4-remux" "$OUTPUT"
+          HEADER="$(readelf -h "$OUTPUT")"
           if [[ "${{matrix.abi}}" == "armeabi-v7a" ]]; then
-            readelf -h "$OUTPUT" | grep -q 'Machine:.*ARM'
+            grep -q 'Machine:.*ARM' <<<"$HEADER"
           else
-            readelf -h "$OUTPUT" | grep -q 'Machine:.*AArch64'
+            grep -q 'Machine:.*AArch64' <<<"$HEADER"
           fi
           ls -lh "$OUTPUT"
 
