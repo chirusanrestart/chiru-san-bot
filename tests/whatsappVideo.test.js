@@ -50,10 +50,10 @@ async function packetHashes(filePath, selector) {
     "-show_packets",
     "-show_entries", "packet=data_hash",
     "-show_data_hash", "sha256",
-    "-of", "csv=p=0",
+    "-of", "json",
     filePath
   ]);
-  return output.trim().split(/\r?\n/).filter(Boolean);
+  return JSON.parse(output).packets.map(packet => packet.data_hash);
 }
 
 const commonInputs = [
