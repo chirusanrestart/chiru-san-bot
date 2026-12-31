@@ -2,6 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SERVICE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_MP4_REMUX_PATH = path.resolve(SERVICE_DIRECTORY, "../../media-engine/dist/chiru-mp4-remux");
 
 function run(command, args, { timeoutMs = 180_000, maxOutputBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -97,6 +101,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
 
   const ffmpegPath = options.ffmpegPath || process.env.FFMPEG_PATH || "ffmpeg";
   const ffprobePath = options.ffprobePath || process.env.FFPROBE_PATH || "ffprobe";
+  const mp4RemuxPath = options.mp4RemuxPath || process.env.CHIRU_MP4_REMUX_BIN || DEFAULT_MP4_REMUX_PATH;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0
     ? options.timeoutMs
     : 180_000;
@@ -134,7 +139,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
     const validateOutput = async () => {
       const outputStat = await stat(outputPath);
       if (!outputStat.isFile() || outputStat.size <= 0) {
-        throw new Error("FFmpeg não gerou um MP4 válido.");
+        throw new Error("O remux não gerou um MP4 válido.");
       }
 
       const probe = await probeVideo(
@@ -156,8 +161,22 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
       return { probe, video: outputVideo, audio: outputAudio };
     };
 
-    await run(ffmpegPath, buildArgs(), { timeoutMs });
-    const validated = await validateOutput();
+    let validated;
+    try {
+      await run(mp4RemuxPath, [inputPath, outputPath], { timeoutMs });
+      validated = await validateOutput();
+    } catch (mp4RemuxError) {
+      await rm(outputPath, { force: true });
+      try {
+        await run(ffmpegPath, buildArgs(), { timeoutMs });
+        validated = await validateOutput();
+      } catch (ffmpegError) {
+        throw new Error(
+          `MP4v2 falhou: ${mp4RemuxError.message}; fallback FFmpeg -c copy também falhou: ${ffmpegError.message}`,
+          { cause: ffmpegError }
+        );
+      }
+    }
     const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
     const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
 
