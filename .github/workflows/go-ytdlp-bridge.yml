@@ -253,7 +253,7 @@ jobs:
       - name: Verify Go bridge download and legacy migration
         shell: bash
         run: |
-          grep -Fq 'UTLS_RELEASE_TAG="chiru-utls-bridge-$ARTIFACT_COMMIT"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'UTLS_RELEASE_TAG="chiru-utls-bridge-$UTLS_ARTIFACT_COMMIT"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'CHIRU_UTLS_YTDLP' scripts/install-whatsmeow-termux.sh
