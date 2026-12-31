@@ -324,7 +324,7 @@ MP4_REMUX_BINARY_URL="$(jq -er --arg name "$MP4_REMUX_BINARY_NAME" '
 ' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
   fail "A release do Media Engine ainda não contém $MP4_REMUX_BINARY_NAME."
 
-printf 'Baixando o helper MP4v2 %s...\\n' "$MP4_REMUX_BINARY_NAME"
+printf 'Baixando o helper MP4v2 %s...\n' "$MP4_REMUX_BINARY_NAME"
 curl -fLsS "$MP4_REMUX_BINARY_URL" -o "$TMP_DIR/$MP4_REMUX_BINARY_NAME" ||
   fail "Não foi possível baixar o helper MP4v2."
 
@@ -332,8 +332,8 @@ EXPECTED_MP4_REMUX_SHA256="$(
   awk -v name="$MP4_REMUX_BINARY_NAME" '
     NF >= 2 {
       filename = $NF
-      sub(/\\r$/, "", filename)
-      sub(/^\\*/, "", filename)
+      sub(/\r$/, "", filename)
+      sub(/^\*/, "", filename)
       while ((slash = index(filename, "/")) > 0) {
         filename = substr(filename, slash + 1)
       }
