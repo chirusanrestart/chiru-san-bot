@@ -121,7 +121,7 @@ if [ -e "$TARGET" ]; then
     [ -n "$change" ] || continue
     changed_path="${change:3}"
     case "$changed_path" in
-      package.json|package-lock.json|.env|scripts/install-whatsmeow-termux.sh)
+      package.json|package-lock.json|.env|scripts/install-whatsmeow-termux.sh|install-whatsmeow-termux.sh)
         ;;
       *)
         fail "Há alteração local em outro arquivo rastreado: $changed_path. package.json, package-lock.json e .env são ignorados nesta verificação."
