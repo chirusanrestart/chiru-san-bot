@@ -172,3 +172,66 @@ test("keeps a video-only source playable without inventing an audio track", asyn
     await prepared.cleanup();
   }
 });
+
+
+test("uses the configured MP4v2 helper before FFmpeg", async t => {
+  const fixture = await createFixture(t, "mp4v2-preferred.mp4", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+  const helperPath = path.join(fixture.directory, "mp4v2-helper.mjs");
+  const markerPath = path.join(fixture.directory, "mp4v2-used");
+  await writeFile(helperPath, [
+    "#!/usr/bin/env node",
+    'import { spawnSync } from "node:child_process";',
+    'import { writeFileSync } from "node:fs";',
+    `writeFileSync(${JSON.stringify(markerPath)}, "used");`,
+    "const [input, output] = process.argv.slice(2);",
+    'const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", output], { stdio: "ignore" });',
+    "process.exit(result.status ?? 1);",
+    ""
+  ].join("\\n"));
+  await chmod(helperPath, 0o755);
+
+  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
+    mp4RemuxPath: helperPath
+  });
+  try {
+    assert.equal((await stat(markerPath)).isFile(), true);
+    const output = await probe(prepared.mediaPath);
+    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "mpeg4");
+  } finally {
+    await prepared.cleanup();
+  }
+});
+
+test("falls back to FFmpeg stream copy when the MP4v2 helper fails", async t => {
+  const fixture = await createFixture(t, "mp4v2-fallback.mp4", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+  const helperPath = path.join(fixture.directory, "mp4v2-helper-fails.mjs");
+  const markerPath = path.join(fixture.directory, "mp4v2-attempted");
+  await writeFile(helperPath, [
+    "#!/usr/bin/env node",
+    'import { writeFileSync } from "node:fs";',
+    `writeFileSync(${JSON.stringify(markerPath)}, "attempted");`,
+    "process.exit(17);",
+    ""
+  ].join("\\n"));
+  await chmod(helperPath, 0o755);
+
+  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
+    mp4RemuxPath: helperPath
+  });
+  try {
+    assert.equal((await stat(markerPath)).isFile(), true);
+    const output = await probe(prepared.mediaPath);
+    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "mpeg4");
+    assert.equal(output.streams.find(stream => stream.codec_type === "audio").codec_name, "aac");
+  } finally {
+    await prepared.cleanup();
+  }
+});
