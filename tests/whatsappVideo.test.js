@@ -43,6 +43,19 @@ async function probe(filePath) {
   return JSON.parse(output);
 }
 
+async function packetHashes(filePath, selector) {
+  const output = await run("ffprobe", [
+    "-v", "error",
+    "-select_streams", selector,
+    "-show_packets",
+    "-show_entries", "packet=data_hash",
+    "-show_data_hash", "sha256",
+    "-of", "json",
+    filePath
+  ]);
+  return JSON.parse(output).packets.map(packet => packet.data_hash);
+}
+
 const commonInputs = [
   "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=1",
   "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=44100:duration=1"
@@ -57,6 +70,8 @@ test("remuxes a compatible H.264/AAC MP4 without re-encoding", async t => {
   const prepared = await prepareWhatsAppVideo(fixture.inputPath);
   try {
     assert.equal(prepared.mode, "remux");
+    if (process.env.CHIRU_MP4_REMUX_BIN) assert.equal(prepared.backend, "mp4v2");
+    assert.ok(["mp4v2", "ffmpeg"].includes(prepared.backend));
     const output = await probe(prepared.mediaPath);
     const video = output.streams.find(stream => stream.codec_type === "video");
     const audio = output.streams.find(stream => stream.codec_type === "audio");
@@ -68,8 +83,15 @@ test("remuxes a compatible H.264/AAC MP4 without re-encoding", async t => {
     assert.equal(audio.profile, "LC");
     assert.equal(prepared.metadata.width, 320);
     assert.equal(prepared.metadata.height, 240);
-    const outputDuration = Number(output.format.duration || video.duration || 0);
-    assert.equal(prepared.metadata.seconds, Math.max(1, Math.ceil(outputDuration)));
+    assert.equal(prepared.metadata.seconds, 1);
+    assert.deepEqual(
+      await packetHashes(prepared.mediaPath, "v:0"),
+      await packetHashes(fixture.inputPath, "v:0")
+    );
+    assert.deepEqual(
+      await packetHashes(prepared.mediaPath, "a:0"),
+      await packetHashes(fixture.inputPath, "a:0")
+    );
   } finally {
     await prepared.cleanup();
   }
@@ -96,36 +118,86 @@ test("tries to remux an MP4 with a non-preferred codec without transcoding", asy
   }
 });
 
-test("rejects an MP4 when remux fails instead of transcoding", async t => {
+test("falls back to FFmpeg copy when MP4v2 is unavailable", async t => {
+  const fixture = await createFixture(t, "mp4v2-missing.mp4", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+
+  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
+    mp4RemuxPath: path.join(fixture.directory, "missing-mp4v2-helper")
+  });
+  try {
+    assert.equal(prepared.backend, "ffmpeg");
+    const output = await probe(prepared.mediaPath);
+    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "mpeg4");
+    assert.equal(output.streams.find(stream => stream.codec_type === "audio").codec_name, "aac");
+  } finally {
+    await prepared.cleanup();
+  }
+});
+
+test("falls back to FFmpeg copy when MP4v2 rejects a file", async t => {
+  const fixture = await createFixture(t, "mp4v2-failure.mp4", [
+    ...commonInputs,
+    "-c:v", "mpeg4", "-q:v", "5",
+    "-c:a", "aac", "-b:a", "96k"
+  ]);
+
+  const wrapperPath = path.join(fixture.directory, "mp4v2-remux-fails.mjs");
+  await writeFile(wrapperPath, [
+    "#!/usr/bin/env node",
+    'console.error("MP4v2 synthetic failure");',
+    "process.exit(17);",
+    ""
+  ].join("\n"));
+  await chmod(wrapperPath, 0o755);
+
+  const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
+    mp4RemuxPath: wrapperPath
+  });
+  try {
+    assert.equal(prepared.backend, "ffmpeg");
+    const output = await probe(prepared.mediaPath);
+    assert.equal(output.streams.find(stream => stream.codec_type === "video").codec_name, "mpeg4");
+  } finally {
+    await prepared.cleanup();
+  }
+});
+
+test("rejects an MP4 when both remux copy backends fail instead of transcoding", async t => {
   const fixture = await createFixture(t, "remux-failure.mp4", [
     ...commonInputs,
     "-c:v", "mpeg4", "-q:v", "5",
     "-c:a", "aac", "-b:a", "96k"
   ]);
 
-  const wrapperPath = path.join(fixture.directory, "ffmpeg-remux-fails.mjs");
-  await writeFile(wrapperPath, [
+  const mp4v2Path = path.join(fixture.directory, "mp4v2-remux-fails.mjs");
+  const ffmpegPath = path.join(fixture.directory, "ffmpeg-remux-fails.mjs");
+  await writeFile(mp4v2Path, [
+    "#!/usr/bin/env node",
+    'console.error("MP4v2 failed");',
+    "process.exit(17);",
+    ""
+  ].join("\n"));
+  await writeFile(ffmpegPath, [
     "#!/usr/bin/env node",
     'const args = process.argv.slice(2);',
-    'process.exit(args.includes("copy") ? 17 : 23);',
+    'if (!args.includes("copy")) process.exit(23);',
+    'console.error("FFmpeg copy failed");',
+    "process.exit(17);",
     ""
   ].join("\n"));
-  await chmod(wrapperPath, 0o755);
-
-  const mp4RemuxFailurePath = path.join(fixture.directory, "mp4v2-remux-fails.mjs");
-  await writeFile(mp4RemuxFailurePath, [
-    "#!/usr/bin/env node",
-    "process.exit(23);",
-    ""
-  ].join("\n"));
-  await chmod(mp4RemuxFailurePath, 0o755);
+  await chmod(mp4v2Path, 0o755);
+  await chmod(ffmpegPath, 0o755);
 
   await assert.rejects(
     prepareWhatsAppVideo(fixture.inputPath, {
-      ffmpegPath: wrapperPath,
-      mp4RemuxPath: mp4RemuxFailurePath
+      mp4RemuxPath: mp4v2Path,
+      ffmpegPath
     }),
-    /MP4v2 falhou:.*fallback FFmpeg -c copy também falhou:.*encerrou com código 17/i
+    /FFmpeg -c copy também falhou.*FFmpeg copy failed/i
   );
 });
 
@@ -184,7 +256,6 @@ test("keeps a video-only source playable without inventing an audio track", asyn
     await prepared.cleanup();
   }
 });
-
 
 test("uses the configured MP4v2 helper before FFmpeg", async t => {
   const fixture = await createFixture(t, "mp4v2-preferred.mp4", [

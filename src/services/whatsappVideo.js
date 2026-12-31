@@ -101,7 +101,9 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
 
   const ffmpegPath = options.ffmpegPath || process.env.FFMPEG_PATH || "ffmpeg";
   const ffprobePath = options.ffprobePath || process.env.FFPROBE_PATH || "ffprobe";
-  const mp4RemuxPath = options.mp4RemuxPath || process.env.CHIRU_MP4_REMUX_BIN || DEFAULT_MP4_REMUX_PATH;
+  const mp4RemuxPath = options.mp4RemuxPath ||
+    process.env.CHIRU_MP4_REMUX_BIN ||
+    DEFAULT_MP4_REMUX_PATH;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0
     ? options.timeoutMs
     : 180_000;
@@ -139,7 +141,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
     const validateOutput = async () => {
       const outputStat = await stat(outputPath);
       if (!outputStat.isFile() || outputStat.size <= 0) {
-        throw new Error("O remux não gerou um MP4 válido.");
+        throw new Error("O remuxer não gerou um MP4 válido.");
       }
 
       const probe = await probeVideo(
@@ -161,28 +163,38 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
       return { probe, video: outputVideo, audio: outputAudio };
     };
 
+    let backend = "mp4v2";
     let validated;
     try {
       await run(mp4RemuxPath, [inputPath, outputPath], { timeoutMs });
       validated = await validateOutput();
-    } catch (mp4RemuxError) {
-      await rm(outputPath, { force: true });
+    } catch (mp4v2Error) {
+      await rm(outputPath, { force: true }).catch(() => {});
+      console.warn(
+        `[Whatsmeow/Video] MP4v2 falhou; tentando FFmpeg com -c copy: ${mp4v2Error.message}`
+      );
       try {
         await run(ffmpegPath, buildArgs(), { timeoutMs });
         validated = await validateOutput();
+        backend = "ffmpeg";
       } catch (ffmpegError) {
         throw new Error(
-          `MP4v2 falhou: ${mp4RemuxError.message}; fallback FFmpeg -c copy também falhou: ${ffmpegError.message}`,
+          `MP4v2 falhou: ${mp4v2Error.message}; FFmpeg -c copy também falhou: ${ffmpegError.message}`,
           { cause: ffmpegError }
         );
       }
     }
     const { probe: outputProbe, video: outputVideo, audio: outputAudio } = validated;
-    const duration = Number(outputProbe?.format?.duration || outputVideo?.duration || 0);
+    const videoDuration = Number(outputVideo?.duration);
+    const containerDuration = Number(outputProbe?.format?.duration);
+    const duration = Number.isFinite(videoDuration) && videoDuration > 0
+      ? videoDuration
+      : containerDuration;
 
     return {
       mediaPath: outputPath,
       mode,
+      backend,
       metadata: {
         seconds: Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.ceil(duration)) : 0,
         width: firstPositiveUint32(outputVideo?.width),
