@@ -161,7 +161,30 @@ printf 'Arquitetura detectada: %s\n' "$ARCH"
 printf 'Binário escolhido: %s\n' "$BINARY_NAME"
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+PACKAGE_JSON_BACKUP=""
+PACKAGE_LOCK_BACKUP=""
+HAD_PACKAGE_JSON=0
+HAD_PACKAGE_LOCK=0
+PACKAGE_MANIFESTS_BACKED_UP=0
+
+cleanup_installer() {
+  # Mesmo se o checkout falhar, restaura os manifests locais antes de apagar
+  # os backups temporários. Em instalação inicial, não remove arquivos.
+  if [ "$PACKAGE_MANIFESTS_BACKED_UP" -eq 1 ]; then
+    if [ "$HAD_PACKAGE_JSON" -eq 1 ]; then
+      cp -p "$PACKAGE_JSON_BACKUP" "$TARGET/package.json"
+    else
+      rm -f "$TARGET/package.json"
+    fi
+    if [ "$HAD_PACKAGE_LOCK" -eq 1 ]; then
+      cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
+    else
+      rm -f "$TARGET/package-lock.json"
+    fi
+  fi
+  rm -rf "$TMP_DIR"
+}
+trap cleanup_installer EXIT
 
 printf 'Consultando o commit atual da %s...\\n' "$SOURCE_LABEL"
 COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
@@ -437,10 +460,6 @@ fi
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
-  PACKAGE_JSON_BACKUP=""
-  PACKAGE_LOCK_BACKUP=""
-  HAD_PACKAGE_JSON=0
-  HAD_PACKAGE_LOCK=0
   if [ -f "$TARGET/.env" ]; then
     ENV_BACKUP="$TMP_DIR/user.env"
     cp -p "$TARGET/.env" "$ENV_BACKUP"
@@ -455,6 +474,7 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
     PACKAGE_LOCK_BACKUP="$TMP_DIR/user.package-lock.json"
     cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
   fi
+  PACKAGE_MANIFESTS_BACKED_UP=1
 
   if ! git -C "$TARGET" config --get-all remote.origin.fetch | grep -Fqx "$PR_FETCH_REFSPEC"; then
     git -C "$TARGET" config --add remote.origin.fetch "$PR_FETCH_REFSPEC"
