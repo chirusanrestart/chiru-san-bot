@@ -191,7 +191,7 @@ test("uses the configured MP4v2 helper before FFmpeg", async t => {
     'const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", output], { stdio: "ignore" });',
     "process.exit(result.status ?? 1);",
     ""
-  ].join("\\n"));
+  ].join("\n"));
   await chmod(helperPath, 0o755);
 
   const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
@@ -220,7 +220,7 @@ test("falls back to FFmpeg stream copy when the MP4v2 helper fails", async t => 
     `writeFileSync(${JSON.stringify(markerPath)}, "attempted");`,
     "process.exit(17);",
     ""
-  ].join("\\n"));
+  ].join("\n"));
   await chmod(helperPath, 0o755);
 
   const prepared = await prepareWhatsAppVideo(fixture.inputPath, {
