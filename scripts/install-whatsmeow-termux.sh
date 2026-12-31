@@ -142,7 +142,8 @@ case "$ARCH" in
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
     MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-arm64"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
-    INSTALL_CUSTOM_RUBY=0
+    INSTALL_CUSTOM_RUBY=1
+    RUBY_PACKAGE_NAME="ruby-termux-arm64.deb"
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
@@ -151,6 +152,7 @@ case "$ARCH" in
     MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-armv7"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
+    RUBY_PACKAGE_NAME="ruby-termux-armv7.deb"
     ;;
   *)
     fail "Arquitetura Termux não suportada: $ARCH. Esperado: aarch64 ou arm."
@@ -449,20 +451,20 @@ if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
     fail "A API pública do GitHub respondeu HTTP $RUBY_RELEASE_STATUS ao consultar o pacote Ruby."
   fi
 
-  RUBY_PACKAGE_URL="$(jq -er '.assets[] | select(.name == "ruby-termux-armv7.deb") | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
+  RUBY_PACKAGE_URL="$(jq -er --arg name "$RUBY_PACKAGE_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
     fail "A release Ruby não contém ruby-termux-armv7.deb."
   RUBY_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
     fail "A release Ruby não contém SHA256SUMS."
 
-  curl -fLsS "$RUBY_PACKAGE_URL" -o "$TMP_DIR/ruby-termux-armv7.deb" ||
+  curl -fLsS "$RUBY_PACKAGE_URL" -o "$TMP_DIR/$RUBY_PACKAGE_NAME" ||
     fail "Não foi possível baixar o pacote Ruby ARMv7."
   curl -fLsS "$RUBY_CHECKSUM_URL" -o "$TMP_DIR/ruby-SHA256SUMS" ||
     fail "Não foi possível baixar o checksum Ruby."
 
-  EXPECTED_RUBY_SHA256="$(awk '$2 == "ruby-termux-armv7.deb" { print $1; exit }' "$TMP_DIR/ruby-SHA256SUMS")"
+  EXPECTED_RUBY_SHA256="$(awk -v name="$RUBY_PACKAGE_NAME" '$2 == name { print $1; exit }' "$TMP_DIR/ruby-SHA256SUMS")"
   [[ "$EXPECTED_RUBY_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
     fail "O checksum do pacote Ruby está ausente ou inválido."
-  ACTUAL_RUBY_SHA256="$(sha256sum "$TMP_DIR/ruby-termux-armv7.deb" | cut -d ' ' -f 1)"
+  ACTUAL_RUBY_SHA256="$(sha256sum "$TMP_DIR/$RUBY_PACKAGE_NAME" | cut -d ' ' -f 1)"
   [ "$ACTUAL_RUBY_SHA256" = "$EXPECTED_RUBY_SHA256" ] ||
     fail "O checksum do pacote Ruby não confere. O pacote foi rejeitado."
 fi
@@ -568,7 +570,7 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
 fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
   printf 'Instalando o pacote Ruby Termux ARMv7 verificado...\n'
-  dpkg -i "$TMP_DIR/ruby-termux-armv7.deb" ||
+  dpkg -i "$TMP_DIR/$RUBY_PACKAGE_NAME" ||
     apt-get install -f -y ||
     fail "Não foi possível concluir a instalação do pacote Ruby ARMv7."
 else
@@ -577,6 +579,8 @@ else
 fi
 command -v ruby >/dev/null 2>&1 || fail "Ruby não ficou disponível após a instalação."
 command -v gem >/dev/null 2>&1 || fail "RubyGems não ficou disponível após a instalação."
+ruby -e 'abort "Ruby não executou corretamente" unless RUBY_VERSION && RUBY_VERSION.match?(/\\A\\d+\\./)' ||
+  fail "O interpretador Ruby instalado não passou no teste básico."
 
 ENV_FILE="$TARGET/.env"
 [ -f "$ENV_FILE" ] || cp "$TARGET/.env.example" "$ENV_FILE"
