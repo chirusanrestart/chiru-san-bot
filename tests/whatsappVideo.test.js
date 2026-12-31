@@ -68,7 +68,8 @@ test("remuxes a compatible H.264/AAC MP4 without re-encoding", async t => {
     assert.equal(audio.profile, "LC");
     assert.equal(prepared.metadata.width, 320);
     assert.equal(prepared.metadata.height, 240);
-    assert.equal(prepared.metadata.seconds, 1);
+    const outputDuration = Number(output.format.duration || video.duration || 0);
+    assert.equal(prepared.metadata.seconds, Math.max(1, Math.ceil(outputDuration)));
   } finally {
     await prepared.cleanup();
   }
@@ -111,9 +112,20 @@ test("rejects an MP4 when remux fails instead of transcoding", async t => {
   ].join("\n"));
   await chmod(wrapperPath, 0o755);
 
+  const mp4RemuxFailurePath = path.join(fixture.directory, "mp4v2-remux-fails.mjs");
+  await writeFile(mp4RemuxFailurePath, [
+    "#!/usr/bin/env node",
+    "process.exit(23);",
+    ""
+  ].join("\n"));
+  await chmod(mp4RemuxFailurePath, 0o755);
+
   await assert.rejects(
-    prepareWhatsAppVideo(fixture.inputPath, { ffmpegPath: wrapperPath }),
-    /encerrou com código 17/i
+    prepareWhatsAppVideo(fixture.inputPath, {
+      ffmpegPath: wrapperPath,
+      mp4RemuxPath: mp4RemuxFailurePath
+    }),
+    /MP4v2 falhou:.*fallback FFmpeg -c copy também falhou:.*encerrou com código 17/i
   );
 });
 
