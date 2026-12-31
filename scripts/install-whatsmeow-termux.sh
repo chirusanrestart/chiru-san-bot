@@ -140,6 +140,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
+    MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-arm64"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=0
     ;;
@@ -147,6 +148,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
+    MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-armv7"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     ;;
@@ -317,6 +319,38 @@ ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d
 [ "$ACTUAL_VULKAN_SHA256" = "$EXPECTED_VULKAN_SHA256" ] ||
   fail "O checksum do helper Vulkan não confere. O arquivo foi rejeitado."
 
+MP4_REMUX_BINARY_URL="$(jq -er --arg name "$MP4_REMUX_BINARY_NAME" '
+  .assets[] | select(.name == $name) | .browser_download_url
+' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
+  fail "A release do Media Engine ainda não contém $MP4_REMUX_BINARY_NAME."
+
+printf 'Baixando o helper MP4v2 %s...\\n' "$MP4_REMUX_BINARY_NAME"
+curl -fLsS "$MP4_REMUX_BINARY_URL" -o "$TMP_DIR/$MP4_REMUX_BINARY_NAME" ||
+  fail "Não foi possível baixar o helper MP4v2."
+
+EXPECTED_MP4_REMUX_SHA256="$(
+  awk -v name="$MP4_REMUX_BINARY_NAME" '
+    NF >= 2 {
+      filename = $NF
+      sub(/\\r$/, "", filename)
+      sub(/^\\*/, "", filename)
+      while ((slash = index(filename, "/")) > 0) {
+        filename = substr(filename, slash + 1)
+      }
+      if (filename == name) {
+        print $1
+        exit
+      }
+    }
+  ' "$TMP_DIR/media-engine-SHA256SUMS"
+)"
+[[ "$EXPECTED_MP4_REMUX_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
+  fail "O checksum do helper MP4v2 está ausente ou inválido."
+
+ACTUAL_MP4_REMUX_SHA256="$(sha256sum "$TMP_DIR/$MP4_REMUX_BINARY_NAME" | cut -d ' ' -f 1)"
+[ "$ACTUAL_MP4_REMUX_SHA256" = "$EXPECTED_MP4_REMUX_SHA256" ] ||
+  fail "O checksum do helper MP4v2 não confere. O arquivo foi rejeitado."
+
 
 
 INSTALL_UTLS_BRIDGE=0
@@ -482,6 +516,7 @@ mkdir -p "$TARGET/whatsmeow/dist" "$TARGET/media-engine/dist" "$TARGET/data"
 install -m 700 "$TMP_DIR/$BINARY_NAME" "$TARGET/whatsmeow/dist/whatsmeow"
 install -m 700 "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-engine"
 install -m 700 "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "$TARGET/media-engine/dist/chiru-media-vulkan"
+install -m 700 "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "$TARGET/media-engine/dist/chiru-mp4-remux"
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
   mkdir -p "$TARGET/experiments/wreq-ytdlp-bridge/dist"
   install -m 700 "$TMP_DIR/$UTLS_BINARY_NAME" "$TARGET/experiments/wreq-ytdlp-bridge/dist/chiru-utls-bridge"
