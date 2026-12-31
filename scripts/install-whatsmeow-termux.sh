@@ -52,7 +52,7 @@ Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
 bancos SQLite e outros arquivos locais não rastreados pelo Git.
 Por padrão, usa feat/chiru-media-engine-go (Mega PR #53). Para testar outra branch, defina CHIRU_WHATSMEOW_BRANCH; para instalar uma PR, use CHIRU_WHATSMEOW_PR=60. O clone registra refs de todas as PRs em origin/pr/* e deixa a referência escolhida com upstream para git pull.
-Alterações locais em outros arquivos rastreados fazem a atualização parar. package.json é alinhado à versão remota; package-lock.json e .env locais são preservados.
+Alterações locais em outros arquivos rastreados fazem a atualização parar. package.json, package-lock.json e .env são ignorados pela verificação e preservados.
 EOF
 }
 
@@ -116,18 +116,18 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  if ! git -C "$TARGET" diff --quiet -- . \
-       ':(exclude)scripts/install-whatsmeow-termux.sh' \
-       ':(exclude)package.json' \
-       ':(exclude)package-lock.json' \
-       ':(exclude).env' ||
-     ! git -C "$TARGET" diff --cached --quiet -- . \
-       ':(exclude)scripts/install-whatsmeow-termux.sh' \
-       ':(exclude)package.json' \
-       ':(exclude)package-lock.json' \
-       ':(exclude).env'; then
-    fail "Há alterações locais em outros arquivos rastreados pelo Git. package.json, package-lock.json e .env são tratados separadamente; nada foi sobrescrito."
-  fi
+  LOCAL_TRACKED_CHANGES="$(git -C "$TARGET" status --porcelain --untracked-files=no)"
+  while IFS= read -r change; do
+    [ -n "$change" ] || continue
+    changed_path="${change:3}"
+    case "$changed_path" in
+      package.json|package-lock.json|.env|scripts/install-whatsmeow-termux.sh)
+        ;;
+      *)
+        fail "Há alteração local em outro arquivo rastreado: $changed_path. package.json, package-lock.json e .env são ignorados nesta verificação."
+        ;;
+    esac
+  done <<< "$LOCAL_TRACKED_CHANGES"
   EXISTING_TARGET=1
   printf 'Instalação existente reconhecida. .env e arquivos de dados locais serão preservados.\n'
 elif [ "$UPDATE_MODE" -eq 1 ]; then
@@ -437,12 +437,21 @@ fi
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
   ENV_BACKUP=""
+  PACKAGE_JSON_BACKUP=""
   PACKAGE_LOCK_BACKUP=""
+  HAD_PACKAGE_JSON=0
+  HAD_PACKAGE_LOCK=0
   if [ -f "$TARGET/.env" ]; then
     ENV_BACKUP="$TMP_DIR/user.env"
     cp -p "$TARGET/.env" "$ENV_BACKUP"
   fi
+  if [ -f "$TARGET/package.json" ]; then
+    HAD_PACKAGE_JSON=1
+    PACKAGE_JSON_BACKUP="$TMP_DIR/user.package.json"
+    cp -p "$TARGET/package.json" "$PACKAGE_JSON_BACKUP"
+  fi
   if [ -f "$TARGET/package-lock.json" ]; then
+    HAD_PACKAGE_LOCK=1
     PACKAGE_LOCK_BACKUP="$TMP_DIR/user.package-lock.json"
     cp -p "$TARGET/package-lock.json" "$PACKAGE_LOCK_BACKUP"
   fi
@@ -458,19 +467,16 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   [ "$FETCHED_COMMIT" = "$COMMIT" ] ||
     fail "A branch avançou durante a atualização (esperado $COMMIT, recebido $FETCHED_COMMIT). Execute o instalador novamente."
 
-  # package-lock.json é deliberadamente ignorado: pode não existir nesta branch
-  # e não é necessário para instalar as dependências com npm install.
-  if git -C "$TARGET" cat-file -e "$COMMIT:package.json" 2>/dev/null; then
-    git -C "$TARGET" restore --source="$COMMIT" --staged --worktree -- package.json ||
-      fail "Não foi possível alinhar package.json ao commit remoto."
-  fi
+  # Os arquivos package são dados locais: não alinhar ao remoto.
+  # O checkout forçado abaixo só é permitido após a verificação dos demais
+  # arquivos rastreados; os conteúdos originais serão restaurados em seguida.
 
   CURRENT_HEAD="$(git -C "$TARGET" rev-parse HEAD)"
   if git -C "$TARGET" merge-base --is-ancestor "$COMMIT" "$CURRENT_HEAD"; then
     printf 'O commit remoto já está integrado. Preservando o histórico e o código atual.\n'
   elif git -C "$TARGET" merge-base --is-ancestor "$CURRENT_HEAD" "$COMMIT"; then
     printf 'Atualizando somente os arquivos rastreados pelo Git...\n'
-    git -C "$TARGET" checkout -B "$LOCAL_BRANCH" "$COMMIT" ||
+    git -C "$TARGET" checkout -f -B "$LOCAL_BRANCH" "$COMMIT" ||
       fail "O Git não conseguiu trocar para o commit novo. Arquivos não rastreados não foram limpos."
   else
     COMMON_BASE="$(git -C "$TARGET" merge-base "$CURRENT_HEAD" "$COMMIT")"
@@ -484,8 +490,15 @@ if [ "$EXISTING_TARGET" -eq 1 ]; then
   if [ -n "$ENV_BACKUP" ]; then
     cp -p "$ENV_BACKUP" "$TARGET/.env"
   fi
-  if [ -n "$PACKAGE_LOCK_BACKUP" ]; then
+  if [ "$HAD_PACKAGE_JSON" -eq 1 ]; then
+    cp -p "$PACKAGE_JSON_BACKUP" "$TARGET/package.json"
+  else
+    rm -f "$TARGET/package.json"
+  fi
+  if [ "$HAD_PACKAGE_LOCK" -eq 1 ]; then
     cp -p "$PACKAGE_LOCK_BACKUP" "$TARGET/package-lock.json"
+  else
+    rm -f "$TARGET/package-lock.json"
   fi
 else
   printf 'Baixando a base do código-fonte...\\n'
@@ -579,7 +592,7 @@ fi
 
 cd "$TARGET"
 printf '\nInstalando dependências Node.js...\n'
-npm install --no-audit --no-fund
+npm install --no-audit --no-fund --package-lock=false
 
 printf '\nExecutando verificações de sintaxe...\n'
 npm run check:syntax
