@@ -94,7 +94,7 @@ jobs:
             echo "target=Termux Android $ASSET_SUFFIX"
           } > release-assets/build-info-$ASSET_SUFFIX.txt
           cd release-assets
-          sha256sum "$asset" "build-info-$ASSET_SUFFIX.txt" > SHA256SUMS
+          sha256sum "$asset" "build-info-$ASSET_SUFFIX.txt" > "SHA256SUMS-$ASSET_SUFFIX"
 
       - name: Upload verified Ruby package
         uses: actions/upload-artifact@v7
@@ -124,8 +124,15 @@ jobs:
           set -euo pipefail
           test -s release-assets/ruby-termux-armv7.deb
           test -s release-assets/ruby-termux-arm64.deb
-          test -s release-assets/SHA256SUMS
-          (cd release-assets && sha256sum -c SHA256SUMS)
+          test -s release-assets/SHA256SUMS-armv7
+          test -s release-assets/SHA256SUMS-arm64
+          (
+            cd release-assets
+            sha256sum -c SHA256SUMS-armv7
+            sha256sum -c SHA256SUMS-arm64
+            cat SHA256SUMS-armv7 SHA256SUMS-arm64 > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
 
       - name: Publish verified Termux Ruby packages
         uses: softprops/action-gh-release@v3
