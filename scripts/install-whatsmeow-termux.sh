@@ -192,9 +192,16 @@ COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "O GitHub não retornou um commit válido para a $SOURCE_LABEL."
 
-printf 'Commit do código e do binário: %s\n' "$COMMIT"
+# Os executáveis podem ser reutilizados quando o commit novo altera somente
+# o instalador. A origem dos binários fica explícita e validada separadamente.
+ARTIFACT_COMMIT="${CHIRU_WHATSMEOW_ARTIFACT_COMMIT:-$COMMIT}"
+[[ "$ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "CHIRU_WHATSMEOW_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
 
-RELEASE_TAG="whatsmeow-test-$COMMIT"
+printf 'Commit do código: %s\n' "$COMMIT"
+printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
+
+RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
 RELEASE_JSON="$TMP_DIR/release.json"
 printf 'Consultando a publicação pública da compilação...\n'
 RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RELEASE_TAG")" ||
@@ -253,7 +260,7 @@ ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
 [ "$ACTUAL_SHA256" = "$EXPECTED_SHA256" ] ||
   fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
 
-MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$COMMIT"
+MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$ARTIFACT_COMMIT"
 MEDIA_ENGINE_RELEASE_JSON="$TMP_DIR/media-engine-release.json"
 printf 'Consultando o motor multimídia compilado para o mesmo commit...\n'
 MEDIA_ENGINE_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$MEDIA_ENGINE_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$MEDIA_ENGINE_RELEASE_TAG")" ||
@@ -383,7 +390,7 @@ if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
 fi
 
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
-  UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"
+  UTLS_RELEASE_TAG="chiru-utls-bridge-$ARTIFACT_COMMIT"
   UTLS_RELEASE_JSON="$TMP_DIR/utls-release.json"
   printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\\n'
   UTLS_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$UTLS_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$UTLS_RELEASE_TAG")" ||
@@ -424,7 +431,7 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
     fail "O checksum da ponte Go uTLS não confere. O arquivo foi rejeitado."
 fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  RUBY_RELEASE_TAG="chiru-ruby-termux-$COMMIT"
+  RUBY_RELEASE_TAG="chiru-ruby-termux-$ARTIFACT_COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
   printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\n'
   RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
@@ -622,7 +629,7 @@ npm run test:state
 
 printf '\nInstalação/atualização preparada com sucesso!\n'
 printf 'Código e executável estão juntos em: %s\n' "$TARGET"
-printf 'Commit dos binários: %s\n' "$COMMIT"
+printf 'Commit dos binários: %s\n' "$ARTIFACT_COMMIT"
 printf 'Commit do código instalado: %s\n' "$(git -C "$TARGET" rev-parse HEAD)"
 printf 'Executável: %s/whatsmeow/dist/whatsmeow\n' "$TARGET"
 printf 'Motor Go: %s/media-engine/dist/chiru-media-engine\n' "$TARGET"
