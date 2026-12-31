@@ -197,9 +197,13 @@ COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
 ARTIFACT_COMMIT="${CHIRU_WHATSMEOW_ARTIFACT_COMMIT:-$COMMIT}"
 [[ "$ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "CHIRU_WHATSMEOW_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
+UTLS_ARTIFACT_COMMIT="${CHIRU_UTLS_ARTIFACT_COMMIT:-$COMMIT}"
+[[ "$UTLS_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "CHIRU_UTLS_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
 
 printf 'Commit do código: %s\n' "$COMMIT"
 printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
+printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
 
 RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
 RELEASE_JSON="$TMP_DIR/release.json"
@@ -390,7 +394,7 @@ if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
 fi
 
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
-  UTLS_RELEASE_TAG="chiru-utls-bridge-$ARTIFACT_COMMIT"
+  UTLS_RELEASE_TAG="chiru-utls-bridge-$UTLS_ARTIFACT_COMMIT"
   UTLS_RELEASE_JSON="$TMP_DIR/utls-release.json"
   printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\\n'
   UTLS_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$UTLS_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$UTLS_RELEASE_TAG")" ||
