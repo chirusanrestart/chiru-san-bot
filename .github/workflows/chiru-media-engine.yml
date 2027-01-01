@@ -144,8 +144,8 @@ jobs:
             goarch: arm64
             goarm: ""
             tags: ""
-            cgo_enabled: "0"
-            ndk_target: ""
+            cgo_enabled: "1"
+            ndk_target: aarch64-linux-android24
             artifact: android-arm64
           - name: Linux ARMv7
             goos: linux

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/deepteams/webp/animation"
-	"github.com/go-avkit/avkit/container"
 	"github.com/go-avkit/decode"
 )
 
@@ -263,6 +262,7 @@ type videoEncodeStats struct {
 	frames    int
 	gpuFrames int
 	cpuFrames int
+	decoder   string
 }
 
 func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) {
@@ -374,19 +374,21 @@ func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFra
 	return nil
 }
 
-func streamVideoFrames(
-	reader *container.Reader,
-	trackID uint32,
-	timescale uint32,
-	trackDuration uint64,
-	cache *videoFrameCache,
-) (videoEncodeStats, error) {
+func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (videoEncodeStats, error) {
 	stats := videoEncodeStats{}
-	sampler, err := newVideoFrameSampler(timescale, trackDuration)
+	if decoder == nil || cache == nil {
+		return stats, errors.New("video frame decoder or cache is nil")
+	}
+	timescale := decoder.Timescale()
+	if timescale == 0 {
+		return stats, errors.New("video decoder track timescale is zero")
+	}
+	stats.decoder = decoder.Name()
+
+	sampler, err := newVideoFrameSampler(timescale, decoder.Duration())
 	if err != nil {
 		return stats, err
 	}
-
 	batch := make([]videoAnimationFrame, 0, maxGPUFrameBatchFrames)
 	var batchBytes int64
 	var pendingPixels *image.NRGBA
@@ -405,9 +407,16 @@ func streamVideoFrames(
 		return nil
 	}
 
-	for decoded, decodeErr := range decode.Frames(reader, trackID, decode.Config{}) {
+	for {
+		decoded, decodeErr := decoder.Next()
+		if errors.Is(decodeErr, io.EOF) {
+			break
+		}
 		if decodeErr != nil {
-			return stats, fmt.Errorf("decode video frame: %w", decodeErr)
+			return stats, fmt.Errorf("decode video frame with %s: %w", decoder.Name(), decodeErr)
+		}
+		if decoded == nil {
+			return stats, fmt.Errorf("%s decoder returned a nil frame", decoder.Name())
 		}
 		selected, stop, selectErr := sampler.selectFrame(decoded.PTS)
 		if selectErr != nil {
@@ -419,7 +428,6 @@ func streamVideoFrames(
 		if !selected {
 			continue
 		}
-
 		if pendingPixels != nil {
 			pendingBytes := int64(len(pendingPixels.Pix))
 			if videoFrameBatchWouldExceedLimit(batchBytes, pendingBytes) {
@@ -436,10 +444,7 @@ func streamVideoFrames(
 				return stats, errors.New("video decoder produced a zero-length frame interval")
 			}
 			lastObservedIntervalTicks = deltaTicks
-			batch = append(batch, videoAnimationFrame{
-				pixels: pendingPixels,
-				duration: duration,
-			})
+			batch = append(batch, videoAnimationFrame{pixels: pendingPixels, duration: duration})
 			batchBytes += pendingBytes
 			if len(batch) >= maxGPUFrameBatchFrames || batchBytes >= maxGPUFrameBatchInputBytes {
 				if err := flush(); err != nil {
@@ -447,7 +452,6 @@ func streamVideoFrames(
 				}
 			}
 		}
-
 		pixels, frameErr := videoFrameToNRGBA(decoded)
 		if frameErr != nil {
 			return stats, frameErr
@@ -458,7 +462,7 @@ func streamVideoFrames(
 
 	if pendingPixels != nil {
 		relativePTS := pendingPTS - sampler.firstPTS
-			remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks)
+		remainingTicks, remainingErr := sampler.finalFrameDurationTicks(relativePTS, lastObservedIntervalTicks)
 		if remainingErr != nil {
 			return stats, remainingErr
 		}
@@ -469,10 +473,7 @@ func streamVideoFrames(
 		if duration <= 0 {
 			return stats, errors.New("video final frame duration is too short")
 		}
-		batch = append(batch, videoAnimationFrame{
-			pixels: pendingPixels,
-			duration: duration,
-		})
+		batch = append(batch, videoAnimationFrame{pixels: pendingPixels, duration: duration})
 	}
 	if err := flush(); err != nil {
 		return stats, err
@@ -485,45 +486,19 @@ func streamVideoFrames(
 
 func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEncodeStats, error) {
 	stats := videoEncodeStats{}
-	if cache == nil {
-		return stats, errors.New("video frame cache is nil")
-	}
-	info, err := os.Stat(inputPath)
+	decoder, err := openVideoFrameDecoder(inputPath, os.Getenv("CHIRU_VIDEO_STICKER_DECODER"))
 	if err != nil {
-		return stats, fmt.Errorf("stat video input: %w", err)
+		return stats, err
 	}
-	if !info.Mode().IsRegular() {
-		return stats, errors.New("video input must be a regular file")
+	streamStats, streamErr := streamVideoFrames(decoder, cache)
+	closeErr := decoder.Close()
+	if streamErr != nil {
+		return streamStats, streamErr
 	}
-	if info.Size() <= 0 || info.Size() > maxInputBytes {
-		return stats, fmt.Errorf("video input size must be between 1 and %d bytes", maxInputBytes)
+	if closeErr != nil {
+		return streamStats, fmt.Errorf("close %s video decoder: %w", decoder.Name(), closeErr)
 	}
-
-	reader, closeReader, err := container.OpenFile(inputPath)
-	if err != nil {
-		return stats, fmt.Errorf("open video container: %w", err)
-	}
-	defer func() { _ = closeReader() }()
-
-	trackID, err := decode.FirstVideoTrack(reader)
-	if err != nil {
-		return stats, fmt.Errorf("find video track: %w", err)
-	}
-	var videoTrack *container.Track
-	for _, track := range reader.File().VideoTracks() {
-		if track.ID == trackID {
-			copy := track
-			videoTrack = &copy
-			break
-		}
-	}
-	if videoTrack == nil {
-		return stats, errors.New("video track metadata was not found")
-	}
-	if videoTrack.Timescale == 0 {
-		return stats, errors.New("video track timescale is zero")
-	}
-	return streamVideoFrames(reader, trackID, videoTrack.Timescale, videoTrack.Duration, cache)
+	return streamStats, nil
 }
 
 func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, quality, maxOutputBytes int, stats videoEncodeStats) (string, error) {
@@ -587,8 +562,8 @@ func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, q
 		backend = "hybrid"
 	}
 	return fmt.Sprintf(
-		"backend=%s; decoder=go-avkit; encoder=Go-WebP; frames=%d; gpu_frames=%d; cpu_frames=%d; quality=%d",
-		backend, stats.frames, stats.gpuFrames, stats.cpuFrames, quality,
+		"backend=%s; decoder=%s; encoder=Go-WebP; frames=%d; gpu_frames=%d; cpu_frames=%d; quality=%d",
+		backend, stats.decoder, stats.frames, stats.gpuFrames, stats.cpuFrames, quality,
 	), nil
 }
 
