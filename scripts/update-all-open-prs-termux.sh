@@ -176,14 +176,23 @@ download_asset_group() {
     }
   done
 
-  mkdir -p "$destination"
+  mkdir -p "$destination" || {
+    printf '  AVISO: não foi possível criar o cache %s.\n' "$destination"
+    return 1
+  }
   for asset in "$@"; do
     if [ -f "$group_tmp/$asset" ]; then
-      mv "$group_tmp/$asset" "$destination/$asset"
+      mv "$group_tmp/$asset" "$destination/$asset" || {
+        printf '  AVISO: não foi possível guardar %s no cache.\n' "$asset"
+        return 1
+      }
     fi
   done
   if [ ! -f "$destination/SHA256SUMS" ]; then
-    cp "$sums_file" "$destination/SHA256SUMS"
+    cp "$sums_file" "$destination/SHA256SUMS" || {
+      printf '  AVISO: não foi possível guardar SHA256SUMS no cache.\n'
+      return 1
+    }
   fi
   return 0
 }
