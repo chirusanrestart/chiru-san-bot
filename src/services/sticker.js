@@ -86,13 +86,20 @@ export async function createSticker(input, output, metadata, type = "image", med
         if (type === "video") {
             await encodeVideoSticker(input, output, undefined, mediaEngine, encodeAnimatedSticker);
         } else {
-            const converted = await mediaEngine(
-                "gpu-sticker-webp",
-                [input, output, "80"]
-            );
+            let converted = false;
+            try {
+                converted = await mediaEngine(
+                    "gpu-sticker-webp",
+                    [input, output, "80"]
+                );
+            } catch (error) {
+                // O decoder Go pode não reconhecer formatos de imagem menos comuns.
+                // Preserve o caminho Go como primeira opção e use o conversor existente
+                // apenas quando a conversão Go falhar para esta entrada.
+                console.warn("[Media Engine] Conversão Go de imagem falhou; usando fallback:", error?.message || error);
+            }
 
             if (!converted) {
-                // FFmpeg permanece como fallback quando o binário Go não está instalado.
                 temporaryInput = await prepareImageForSticker(input, output);
                 await runFFmpegSticker(temporaryInput, output, "image");
             }
