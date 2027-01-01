@@ -202,10 +202,14 @@ ARTIFACT_COMMIT="${CHIRU_WHATSMEOW_ARTIFACT_COMMIT:-$COMMIT}"
 UTLS_ARTIFACT_COMMIT="${CHIRU_UTLS_ARTIFACT_COMMIT:-$COMMIT}"
 [[ "$UTLS_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "CHIRU_UTLS_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
+RUBY_ARTIFACT_COMMIT="${CHIRU_RUBY_ARTIFACT_COMMIT:-$COMMIT}"
+[[ "$RUBY_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "CHIRU_RUBY_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
 
 printf 'Commit do código: %s\n' "$COMMIT"
 printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
 printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
+printf 'Commit de origem do Ruby: %s\n' "$RUBY_ARTIFACT_COMMIT"
 
 RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
 RELEASE_JSON="$TMP_DIR/release.json"
@@ -437,9 +441,9 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
     fail "O checksum da ponte Go uTLS não confere. O arquivo foi rejeitado."
 fi
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  RUBY_RELEASE_TAG="chiru-ruby-termux-$ARTIFACT_COMMIT"
+  RUBY_RELEASE_TAG="chiru-ruby-termux-$RUBY_ARTIFACT_COMMIT"
   RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
-  printf 'Consultando o pacote Ruby Termux ARMv7 pré-compilado...\n'
+  printf 'Consultando o pacote Ruby Termux pré-compilado...\n'
   RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
     fail "Falha de rede ao consultar a release Ruby Termux."
 
