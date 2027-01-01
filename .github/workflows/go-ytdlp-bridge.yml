@@ -262,7 +262,7 @@ jobs:
 
   publish-test-release:
     name: Publish checksum-verified Go bridge binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first')
     needs:
       - go-tests
       - node-tests
