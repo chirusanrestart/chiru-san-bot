@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Validate requested build run and artifacts
         id: validate
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           RUN_ID: ${{ inputs.run_id }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
@@ -47,7 +47,7 @@ jobs:
               core.setFailed("The selected run does not belong to this repository.");
               return;
             }
-            if (data.path !== ".github/workflows/chiru-media-engine.yml") {
+            if ((data.path || "").split("@")[0] !== ".github/workflows/chiru-media-engine.yml") {
               core.setFailed("The selected run was not produced by chiru-media-engine.yml.");
               return;
             }
@@ -92,13 +92,13 @@ jobs:
             core.setOutput("run_id", runId);
 
       - name: Check out the exact tested commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.validate.outputs.sha }}
           persist-credentials: false
 
       - name: Download artifacts from the validated run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: chiru-*
           run-id: ${{ steps.validate.outputs.run_id }}
@@ -130,7 +130,7 @@ jobs:
           sha256sum -c SHA256SUMS
 
       - name: Publish prerelease for the exact tested commit
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: chiru-media-engine-${{ steps.validate.outputs.sha }}
           name: Chiru Media Engine test ${{ steps.validate.outputs.sha }}
