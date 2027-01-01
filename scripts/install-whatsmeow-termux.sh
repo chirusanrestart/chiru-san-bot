@@ -591,7 +591,7 @@ else
 fi
 command -v ruby >/dev/null 2>&1 || fail "Ruby não ficou disponível após a instalação."
 command -v gem >/dev/null 2>&1 || fail "RubyGems não ficou disponível após a instalação."
-ruby -e 'abort "Ruby não executou corretamente" unless RUBY_VERSION && RUBY_VERSION.match?(/\\A\\d+\\./)' ||
+ruby -e 'abort "Ruby não executou corretamente" unless !RUBY_VERSION.to_s.empty? && RUBY_VERSION.split(".").length >= 2 && RUBY_VERSION.split(".").first.to_i > 0' ||
   fail "O interpretador Ruby instalado não passou no teste básico."
 
 ENV_FILE="$TARGET/.env"
