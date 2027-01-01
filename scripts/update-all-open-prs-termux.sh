@@ -40,6 +40,8 @@ case "$ORIGIN" in
 esac
 CACHE_ROOT="$SOURCE_REPO/.chiru-pr-cache"
 mkdir -p "$CACHE_ROOT"
+[ -d "$SOURCE_REPO/.git" ] || fail "O clone precisa ter .git como diretório."
+cp "$0" "$SOURCE_REPO/.git/chiru-pr-manager.sh"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 curl -fLsS "${API_HEADERS[@]}" "$API/pulls?state=open&per_page=100" -o "$TMP_DIR/pulls.json" || fail "Falha ao consultar PRs."
@@ -53,10 +55,22 @@ if [ "$MODE" = "--select-pr" ]; then
   git -C "$SOURCE_REPO" fetch --quiet --filter=blob:none origin '+refs/pull/*/head:refs/remotes/origin/pr/*' || fail "Falha ao buscar refs."
   FETCHED="$(git -C "$SOURCE_REPO" rev-parse "refs/remotes/origin/pr/$PR_NUMBER^{commit}" 2>/dev/null || true)"
   [ "$FETCHED" = "$HEAD_SHA" ] || fail "SHA da PR diverge da API. Nada foi trocado."
-  CHANGES="$(git -C "$SOURCE_REPO" status --porcelain --untracked-files=no)"
+  CHANGES="$(git -C "$SOURCE_REPO" status --porcelain --untracked-files=no -- . \\
+    ':(exclude)package.json' ':(exclude)package-lock.json' ':(exclude)**/package.json' ':(exclude)**/package-lock.json' ':(exclude).env' ':(exclude)**/.env')"
   [ -z "$CHANGES" ] || { printf '%s\n' "$CHANGES"; fail "Há alterações em arquivos rastreados. Salve ou descarte antes de selecionar uma PR."; }
   LOCAL_BRANCH="pr-$PR_NUMBER"
+  for local_file in .env package.json package-lock.json; do
+    if [ -f "$SOURCE_REPO/$local_file" ]; then
+      mkdir -p "$TMP_DIR/preserve"
+      cp -p "$SOURCE_REPO/$local_file" "$TMP_DIR/preserve/$local_file"
+    fi
+  done
   git -C "$SOURCE_REPO" checkout -B "$LOCAL_BRANCH" "$FETCHED" || fail "Falha ao selecionar PR."
+  for local_file in .env package.json package-lock.json; do
+    if [ -f "$TMP_DIR/preserve/$local_file" ]; then
+      cp -p "$TMP_DIR/preserve/$local_file" "$SOURCE_REPO/$local_file"
+    fi
+  done
   printf 'PR #%s selecionada no clone único.\nBranch: %s\nCommit: %s\n' "$PR_NUMBER" "$LOCAL_BRANCH" "$HEAD_SHA"
   printf 'Nenhum merge foi feito. .env e arquivos não rastreados foram preservados.\n'
   exit 0
@@ -106,7 +120,7 @@ download_group() {
       [ "$actual" = "$expected" ] || { printf 'Hash inválido: %s\n' "$asset" >&2; return 1; }
     fi
   done
-  for asset in "$@"; do [ -f "$group/$asset" ] && mv "$group/$asset" "$dest/$asset"; done
+  for asset in "$@"; do if [ -f "$group/$asset" ]; then mv "$group/$asset" "$dest/$asset" || return 1; fi; done
   [ -f "$dest/SHA256SUMS" ] || cp "$group/SHA256SUMS" "$dest/SHA256SUMS"
   return 0
 }
