@@ -36,7 +36,7 @@ jobs:
           script: |
             const runId = process.env.RUN_ID;
             const expectedSha = process.env.EXPECTED_SHA;
-            if (!/^\\d+$/.test(runId)) core.setFailed("run_id must be numeric.");
+            if (!/^\d+$/.test(runId)) core.setFailed("run_id must be numeric.");
             if (!/^[0-9a-f]{40}$/.test(expectedSha)) core.setFailed("expected_sha must be a full lowercase 40-character SHA.");
             if (core.isFailed) return;
 
@@ -144,7 +144,7 @@ jobs:
               exit 1
             fi
           done
-          printf 'Assets ready for checksum generation:\\n'
+          printf 'Assets ready for checksum generation:\n'
           ls -lh "${required[@]}" MP4V2-LICENSE
           sha256sum -- "${required[@]}" MP4V2-LICENSE > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
