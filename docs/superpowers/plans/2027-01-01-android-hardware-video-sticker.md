@@ -47,13 +47,13 @@
 - `(*videoFrameCache).Close() error`
 - `videoAdaptiveWebPQualities(requested int) []int`
 
-- [ ] Write tests for frame/duration round-trip, fixed 512x512 packed-frame validation, frame-count limit, truncated-cache rejection, and idempotent cleanup.
-- [ ] Run the focused Go tests and confirm the new cache tests fail for the expected missing implementation.
-- [ ] Implement the temporary-file cache with a hard maximum of `maxVideoStickerFrames * stickerSize * stickerSize * 4` bytes and no whole-video frame allocation in RAM.
-- [ ] Write tests proving the video quality ladder uses at most four attempts and leaves the existing GIF quality ladder unchanged.
-- [ ] Run the adaptive-quality tests and confirm RED before implementation.
-- [ ] Change video conversion to decode and resize once into the cache, then replay cached frames for each WebP quality attempt. Keep GIF conversion unchanged.
-- [ ] Run `go test ./...` from `media-engine`; expected: all Go tests pass and the opt-in video integration tests still produce a valid animated WebP below the byte cap.
+- [x] Write tests for frame/duration round-trip
+- [x] Run the focused Go tests
+- [x] Implement the temporary-file cache
+- [x] Write tests proving the video quality ladder
+- [x] Run the adaptive-quality tests
+- [x] Change video conversion to decode
+- [x] Run `go test ./...` from `media-engine`
 
 ### Task 2: Android NDK MediaCodec decoder
 
@@ -72,7 +72,7 @@
 - `openVideoFrameDecoder(inputPath string, selection string) (videoFrameDecoder, error)`
 - Decoder selection values are `auto`, `mediacodec`, and `go`.
 
-- [ ] Write host-side tests for decoder selection: default auto selects the portable Go decoder, forced Go never probes MediaCodec, and forced MediaCodec reports unsupported on non-Android.
+- [x] Write host-side tests for decoder selection:
 - [ ] Run the focused tests and confirm RED before implementation.
 - [ ] Implement the Go decoder adapter around the existing go-avkit container reader and decoder iterator.
 - [ ] Implement the Android cgo adapter using NDK MediaExtractor, MediaCodec, and AImageReader YUV_420_888 planes. Copy each frame into Go-owned memory before releasing the AImage; validate plane lengths, row strides, pixel strides, dimensions, EOS, and timestamps.
