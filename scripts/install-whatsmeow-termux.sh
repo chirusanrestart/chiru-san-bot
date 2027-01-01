@@ -116,7 +116,15 @@ if [ -e "$TARGET" ]; then
       fail "A pasta existente aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
       ;;
   esac
-  LOCAL_TRACKED_CHANGES="$(git -C "$TARGET" status --porcelain --untracked-files=no)"
+  # Exclui manifests de dependências diretamente no Git pathspec: eles nem entram
+  # na listagem usada pela proteção contra alterações locais.
+  LOCAL_TRACKED_CHANGES="$(git -C "$TARGET" status --porcelain --untracked-files=no -- . \
+    ':(exclude)package.json' \
+    ':(exclude)package-lock.json' \
+    ':(exclude)**/package.json' \
+    ':(exclude)**/package-lock.json' \
+    ':(exclude).env' \
+    ':(exclude)**/.env')"
   while IFS= read -r change; do
     [ -n "$change" ] || continue
     changed_path="${change:3}"
