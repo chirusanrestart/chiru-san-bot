@@ -132,8 +132,8 @@ jobs:
             chiru-media-engine-linux-armv7
             chiru-media-engine-linux-arm64
             chiru-media-engine-linux-amd64
-            chiru-media-engine-vulkan-android-armv7
-            chiru-media-engine-vulkan-android-arm64
+            chiru-media-vulkan-android-armv7
+            chiru-media-vulkan-android-arm64
             chiru-mp4-remux-android-armv7
             chiru-mp4-remux-android-arm64
           )
