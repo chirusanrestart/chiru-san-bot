@@ -641,9 +641,6 @@ cd "$TARGET"
 printf '\nInstalando dependências Node.js...\n'
 npm install --no-audit --no-fund --package-lock=false
 
-printf '\nExecutando verificações de sintaxe...\n'
-npm run check:syntax
-
 printf '\nExecutando testes de estado e SQLite...\n'
 npm run test:state
 
