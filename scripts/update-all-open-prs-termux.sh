@@ -56,7 +56,8 @@ if [ "$MODE" = "--select-pr" ]; then
   FETCHED="$(git -C "$SOURCE_REPO" rev-parse "refs/remotes/origin/pr/$PR_NUMBER^{commit}" 2>/dev/null || true)"
   [ "$FETCHED" = "$HEAD_SHA" ] || fail "SHA da PR diverge da API. Nada foi trocado."
   CHANGES="$(git -C "$SOURCE_REPO" status --porcelain --untracked-files=no -- . \\
-    ':(exclude)package.json' ':(exclude)package-lock.json' ':(exclude)**/package.json' ':(exclude)**/package-lock.json' ':(exclude).env' ':(exclude)**/.env')"
+    ':(exclude)package.json' ':(exclude)package-lock.json' ':(exclude)**/package.json' ':(exclude)**/package-lock.json' ':(exclude).env' ':(exclude)**/.env' \\
+    ':(exclude)scripts/install-whatsmeow-termux.sh' ':(exclude)scripts/update-all-open-prs-termux.sh')"
   [ -z "$CHANGES" ] || { printf '%s\n' "$CHANGES"; fail "Há alterações em arquivos rastreados. Salve ou descarte antes de selecionar uma PR."; }
   LOCAL_BRANCH="pr-$PR_NUMBER"
   for local_file in .env package.json package-lock.json; do
