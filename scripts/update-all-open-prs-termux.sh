@@ -41,7 +41,7 @@ esac
 CACHE_ROOT="$SOURCE_REPO/.chiru-pr-cache"
 mkdir -p "$CACHE_ROOT"
 [ -d "$SOURCE_REPO/.git" ] || fail "O clone precisa ter .git como diretório."
-cp "$0" "$SOURCE_REPO/.git/chiru-pr-manager.sh"
+case "$0" in "$SOURCE_REPO/.git/chiru-pr-manager.sh") ;; *) cp "$0" "$SOURCE_REPO/.git/chiru-pr-manager.sh" ;; esac
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 curl -fLsS "${API_HEADERS[@]}" "$API/pulls?state=open&per_page=100" -o "$TMP_DIR/pulls.json" || fail "Falha ao consultar PRs."
@@ -65,7 +65,7 @@ if [ "$MODE" = "--select-pr" ]; then
       cp -p "$SOURCE_REPO/$local_file" "$TMP_DIR/preserve/$local_file"
     fi
   done
-  git -C "$SOURCE_REPO" checkout -B "$LOCAL_BRANCH" "$FETCHED" || fail "Falha ao selecionar PR."
+  git -C "$SOURCE_REPO" checkout -f -B "$LOCAL_BRANCH" "$FETCHED" || fail "Falha ao selecionar PR."
   for local_file in .env package.json package-lock.json; do
     if [ -f "$TMP_DIR/preserve/$local_file" ]; then
       cp -p "$TMP_DIR/preserve/$local_file" "$SOURCE_REPO/$local_file"
