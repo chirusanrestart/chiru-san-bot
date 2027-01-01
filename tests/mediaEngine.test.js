@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import test from "node:test";
-import { runMediaEngine, tryMediaEngine } from "../src/services/mediaEngine.js";
+import { resolveMediaEngineTimeout, runMediaEngine, tryMediaEngine } from "../src/services/mediaEngine.js";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -45,6 +45,13 @@ function makeRgbaPng() {
         pngChunk("IEND", Buffer.alloc(0))
     ]);
 }
+
+test("video sticker conversion gets a longer timeout without changing other Go commands", () => {
+    assert.equal(resolveMediaEngineTimeout("video-sticker-webp"), 600_000);
+    assert.equal(resolveMediaEngineTimeout("gif-sticker-webp"), 120_000);
+    assert.equal(resolveMediaEngineTimeout("gpu-sticker-webp"), 120_000);
+    assert.equal(resolveMediaEngineTimeout("sticker-webp"), 120_000);
+});
 
 test("converts an image to WebP and back using argument-safe file paths", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "chiru media engine ; "));
@@ -109,7 +116,6 @@ test("rejects unsupported media engine commands", async () => {
         /Unsupported media engine command/
     );
 });
-
 
 test("GPU sticker CLI falls back to CPU when the Vulkan helper is missing", async () => {
     const previousVulkanBinary = process.env.CHIRU_MEDIA_VULKAN_BIN;
