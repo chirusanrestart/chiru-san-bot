@@ -11,6 +11,15 @@ const SUPPORTED_COMMANDS = new Set([
     "video-sticker-webp"
 ]);
 
+const DEFAULT_TIMEOUT_MS = 120_000;
+const VIDEO_STICKER_TIMEOUT_MS = 10 * 60_000;
+
+export function resolveMediaEngineTimeout(command) {
+    return command === "video-sticker-webp"
+        ? VIDEO_STICKER_TIMEOUT_MS
+        : DEFAULT_TIMEOUT_MS;
+}
+
 function resolveBinaryPath() {
     const configured = process.env.CHIRU_MEDIA_ENGINE_BIN?.trim();
     if (configured) {
@@ -37,7 +46,7 @@ export async function runMediaEngine(command, args = []) {
         resolveBinaryPath(),
         [command, ...args],
         {
-            timeout: 120_000,
+            timeout: resolveMediaEngineTimeout(command),
             maxBuffer: 4 * 1024 * 1024,
             windowsHide: true
         }
