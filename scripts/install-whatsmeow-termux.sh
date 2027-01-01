@@ -47,6 +47,7 @@ usage() {
 Uso:
   bash install-whatsmeow-termux.sh
   bash install-whatsmeow-termux.sh --update
+  bash install-whatsmeow-termux.sh --update-all
 
 Sem argumentos, prepara a cópia isolada quando ela ainda não existe.
 Com --update, atualiza uma cópia criada por este instalador, preservando .env,
@@ -59,6 +60,14 @@ EOF
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   usage
   exit 0
+fi
+if [ "${1:-}" = "--update-all" ]; then
+  shift
+  [ "$#" -eq 0 ] || fail "--update-all não aceita argumentos adicionais."
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  BATCH_SCRIPT="$SCRIPT_DIR/update-all-open-prs-termux.sh"
+  [ -f "$BATCH_SCRIPT" ] || fail "Script de atualização em lote não encontrado: $BATCH_SCRIPT"
+  exec bash "$BATCH_SCRIPT"
 fi
 if [ "${1:-}" = "--update" ]; then
   UPDATE_MODE=1
