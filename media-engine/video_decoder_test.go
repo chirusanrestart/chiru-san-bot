@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -24,8 +25,8 @@ func TestOpenVideoFrameDecoderForcedGoDoesNotProbeMediaCodec(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stat video input") {
 		t.Fatalf("forced Go decoder error = %v, want input stat error", err)
 	}
-	if strings.Contains(err.Error(), "MediaCodec") {
-		t.Fatalf("forced Go decoder unexpectedly probed MediaCodec: %v", err)
+	if !strings.HasPrefix(err.Error(), "stat video input:") {
+		t.Fatalf("forced Go decoder did not follow the stat-only path: %v", err)
 	}
 }
 
@@ -51,5 +52,30 @@ func TestOpenVideoFrameDecoderForcedMediaCodecDoesNotFallbackOnHost(t *testing.T
 	_, err := openVideoFrameDecoder(filepath.Join(t.TempDir(), "missing.mp4"), "mediacodec")
 	if err == nil || !strings.Contains(err.Error(), "only available on Android") {
 		t.Fatalf("forced MediaCodec error = %v, want unsupported-platform error", err)
+	}
+}
+
+
+func TestAutomaticMediaCodecFallbackStopsAfterFirstDecodedFrame(t *testing.T) {
+	decodeErr := errors.New("fake decoder failure")
+	tests := []struct {
+		name string
+		selection string
+		stats videoEncodeStats
+		err error
+		want bool
+	}{
+		{name: "before first frame", selection: "auto", stats: videoEncodeStats{decoder: "Android-MediaCodec"}, err: decodeErr, want: true},
+		{name: "after decoded frame", selection: "auto", stats: videoEncodeStats{decoder: "Android-MediaCodec", decodedFrames: 1}, err: decodeErr, want: false},
+		{name: "forced MediaCodec", selection: "mediacodec", stats: videoEncodeStats{decoder: "Android-MediaCodec"}, err: decodeErr, want: false},
+		{name: "Go decoder", selection: "auto", stats: videoEncodeStats{decoder: "go-avkit"}, err: decodeErr, want: false},
+		{name: "no error", selection: "auto", stats: videoEncodeStats{decoder: "Android-MediaCodec"}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := shouldFallbackToGo(test.selection, test.stats, test.err); got != test.want {
+				t.Fatalf("shouldFallbackToGo() = %v, want %v", got, test.want)
+			}
+		})
 	}
 }

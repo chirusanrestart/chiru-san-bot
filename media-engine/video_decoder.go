@@ -145,3 +145,16 @@ func openVideoFrameDecoder(inputPath, selection string) (videoFrameDecoder, erro
 		return nil, fmt.Errorf("unsupported video decoder selection %q: use auto, mediacodec, or go", selection)
 	}
 }
+
+// shouldFallbackToGo allows automatic fallback only when MediaCodec failed
+// before returning even one frame. A later failure is a real decode failure.
+func shouldFallbackToGo(selection string, stats videoEncodeStats, streamErr error) bool {
+	selection = strings.ToLower(strings.TrimSpace(selection))
+	if selection == "" {
+		selection = "auto"
+	}
+	return streamErr != nil &&
+		selection == "auto" &&
+		stats.decoder == "Android-MediaCodec" &&
+		stats.decodedFrames == 0
+}

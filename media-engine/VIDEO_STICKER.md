@@ -12,7 +12,7 @@ Without the variable, the current FFmpeg animated-sticker path remains the defau
 
 ## Pipeline
 
-1. Decoder selection uses CHIRU_VIDEO_STICKER_DECODER=auto|mediacodec|go. On Android, auto tries the NDK MediaCodec surface decoder first and falls back to go-avkit only if hardware initialization fails before any frame is emitted.
+1. Decoder selection uses CHIRU_VIDEO_STICKER_DECODER=auto|mediacodec|go. On Android, auto tries the NDK MediaCodec surface decoder first and falls back to go-avkit only if MediaCodec fails before it emits any frame; failures after the first emitted frame are returned.
 2. The selected decoder returns 8-bit YUV 4:2:0 frames, sampled at up to 15 FPS with presentation-timestamp durations. MediaCodec output planes are copied using their row and pixel strides.
 3. Up to 32 frames and at most 32 MiB of RGBA buffers are accumulated per batch.
 4. The existing Vulkan helper resizes the batch when available. Go's existing fitToSquare is the CPU fallback.
@@ -26,7 +26,7 @@ Without the variable, the current FFmpeg animated-sticker path remains the defau
 - Unsupported codecs/profiles, corrupt frames, and unsupported pixel formats return an error.
 - Android MediaCodec may use a hardware video-decoding block when a device codec supports YUV_420_888 ImageReader output. Linux and unsupported Android devices use the portable Go decoder.
 - Vulkan accelerates frame resizing, not H.264/HEVC decoding or WebP encoding. The Go animated-WebP encoder remains CPU work.
-- A MediaCodec error after the first frame is surfaced; the decoder never switches midway through a video.
+- A MediaCodec error after the first emitted frame is surfaced; the decoder never switches midway through a video. If initialization or the first frame fails before any frame is emitted, auto may restart the input with go-avkit.
 
 The backend is experimental. CI checks do not prove acceptable runtime or compatibility with every real-world file on the Samsung A10s. Test representative MP4 and WebM files, playback, memory use and latency before considering wider enablement.
 

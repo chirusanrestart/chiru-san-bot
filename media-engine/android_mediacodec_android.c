@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 struct ChiruMediaCodec {
@@ -290,6 +291,7 @@ int chiru_mediacodec_next(
     memset(frame, 0, sizeof(*frame));
 
     const int max_polls = 1000;
+    int eos_empty_polls = 0;
     for (int poll = 0; poll < max_polls; poll++) {
         AImage *image = NULL;
         media_status_t image_status = AImageReader_acquireNextImage(decoder->image_reader, &image);
@@ -301,6 +303,11 @@ int chiru_mediacodec_next(
         if (image_status != AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE && image_status != AMEDIA_OK) {
             set_status_error(error_message, error_capacity, "acquire MediaCodec output image", image_status);
             return -1;
+        }
+        if (decoder->output_eos && decoder->input_eos) {
+            if (++eos_empty_polls >= 25) return 0;
+        } else {
+            eos_empty_polls = 0;
         }
 
         if (!decoder->input_eos) {
@@ -315,6 +322,7 @@ int chiru_mediacodec_next(
 
                 ssize_t sample_size = -1;
                 int64_t sample_time_us = 0;
+                int have_video_sample = 0;
                 while (1) {
                     ssize_t current_track = AMediaExtractor_getSampleTrackIndex(decoder->extractor);
                     if (current_track < 0) break;
@@ -322,12 +330,13 @@ int chiru_mediacodec_next(
                         if (!AMediaExtractor_advance(decoder->extractor)) break;
                         continue;
                     }
+                    have_video_sample = 1;
                     sample_time_us = AMediaExtractor_getSampleTime(decoder->extractor);
                     sample_size = AMediaExtractor_readSampleData(decoder->extractor, input_buffer, input_capacity);
                     break;
                 }
 
-                if (sample_size < 0) {
+                if (!have_video_sample) {
                     media_status_t queue_status = AMediaCodec_queueInputBuffer(
                         decoder->codec, (size_t)input_index, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM
                     );
@@ -337,8 +346,12 @@ int chiru_mediacodec_next(
                     }
                     decoder->input_eos = 1;
                 } else {
-                    if (sample_time_us < 0 || (size_t)sample_size > input_capacity) {
-                        set_error(error_message, error_capacity, "MediaExtractor returned invalid sample metadata");
+                    if (sample_size < 0) {
+                        set_error(error_message, error_capacity, "MediaExtractor could not read a selected video sample into the codec input buffer");
+                        return -1;
+                    }
+                    if (sample_time_us < 0) {
+                        set_error(error_message, error_capacity, "MediaExtractor returned a negative video timestamp");
                         return -1;
                     }
                     media_status_t queue_status = AMediaCodec_queueInputBuffer(
@@ -371,7 +384,6 @@ int chiru_mediacodec_next(
         if (output_index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
             output_index == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED ||
             output_index == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
-            if (decoder->output_eos && decoder->input_eos) return 0;
             continue;
         }
         set_error(error_message, error_capacity, "MediaCodec reported an unexpected output-buffer status");

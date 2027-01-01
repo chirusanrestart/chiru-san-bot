@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/deepteams/webp/animation"
@@ -259,10 +260,11 @@ type videoAnimationFrame struct {
 }
 
 type videoEncodeStats struct {
-	frames    int
-	gpuFrames int
-	cpuFrames int
-	decoder   string
+	frames        int
+	decodedFrames int
+	gpuFrames     int
+	cpuFrames     int
+	decoder       string
 }
 
 func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) {
@@ -418,6 +420,7 @@ func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (video
 		if decoded == nil {
 			return stats, fmt.Errorf("%s decoder returned a nil frame", decoder.Name())
 		}
+		stats.decodedFrames++
 		selected, stop, selectErr := sampler.selectFrame(decoded.PTS)
 		if selectErr != nil {
 			return stats, selectErr
@@ -485,13 +488,40 @@ func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (video
 }
 
 func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEncodeStats, error) {
-	stats := videoEncodeStats{}
-	decoder, err := openVideoFrameDecoder(inputPath, os.Getenv("CHIRU_VIDEO_STICKER_DECODER"))
+	selection := strings.ToLower(strings.TrimSpace(os.Getenv("CHIRU_VIDEO_STICKER_DECODER")))
+	if selection == "" {
+		selection = "auto"
+	}
+
+	decoder, err := openVideoFrameDecoder(inputPath, selection)
 	if err != nil {
-		return stats, err
+		return videoEncodeStats{}, err
 	}
 	streamStats, streamErr := streamVideoFrames(decoder, cache)
 	closeErr := decoder.Close()
+
+	if shouldFallbackToGo(selection, streamStats, streamErr) {
+		software, fallbackOpenErr := openGoVideoFrameDecoder(inputPath)
+		if fallbackOpenErr != nil {
+			return streamStats, fmt.Errorf(
+				"MediaCodec failed before emitting a frame (%v); Go fallback failed: %w",
+				streamErr, fallbackOpenErr,
+			)
+		}
+		fallbackStats, fallbackStreamErr := streamVideoFrames(software, cache)
+		fallbackCloseErr := software.Close()
+		if fallbackStreamErr != nil {
+			return fallbackStats, fmt.Errorf(
+				"MediaCodec failed before emitting a frame (%v); Go fallback failed: %w",
+				streamErr, fallbackStreamErr,
+			)
+		}
+		if fallbackCloseErr != nil {
+			return fallbackStats, fmt.Errorf("close Go video decoder after MediaCodec fallback: %w", fallbackCloseErr)
+		}
+		return fallbackStats, nil
+	}
+
 	if streamErr != nil {
 		return streamStats, streamErr
 	}
