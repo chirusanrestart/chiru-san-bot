@@ -550,7 +550,7 @@ func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, 
 	}
 	if outputInfo.Size() <= 0 || outputInfo.Size() > int64(maxOutputBytes) {
 		_ = os.Remove(outputPath)
-		return "", fmt.Errorf("animated WebP output is %d bytes; limit is %d", outputInfo.Size(), maxOutputBytes)
+		return "", fmt.Errorf("%w: output is %d bytes; limit is %d", errVideoWebPOutputLimit, outputInfo.Size(), maxOutputBytes)
 	}
 
 	backend := "CPU"
