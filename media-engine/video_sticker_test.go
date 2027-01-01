@@ -366,6 +366,9 @@ func TestConvertVideoToAnimatedWebPRealContainers(t *testing.T) {
 			}
 			if _, err := convertVideoToAnimatedWebP(input, output, 76, 1); err == nil {
 				t.Fatal("expected a one-byte output budget to be rejected")
+			} else if !strings.Contains(err.Error(), "decode_passes=1") ||
+				!strings.Contains(err.Error(), "encode_attempts=4") {
+				t.Fatalf("size retries should reuse one decode pass and make at most four encodes: %v", err)
 			}
 			preservedOutput, err := os.ReadFile(output)
 			if err != nil {
