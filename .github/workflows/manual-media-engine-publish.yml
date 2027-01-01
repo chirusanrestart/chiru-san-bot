@@ -91,12 +91,6 @@ jobs:
             core.setOutput("sha", expectedSha);
             core.setOutput("run_id", runId);
 
-      - name: Check out the exact tested commit
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.validate.outputs.sha }}
-          persist-credentials: false
-
       - name: Download artifacts from the validated run
         uses: actions/download-artifact@v7
         with:
@@ -105,6 +99,28 @@ jobs:
           github-token: ${{ github.token }}
           path: release-assets
           merge-multiple: true
+
+      - name: Fetch MP4V2 license from the exact tested commit
+        uses: actions/github-script@v8
+        env:
+          SOURCE_SHA: ${{ steps.validate.outputs.sha }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = "experiments/mp4v2-remux/MP4V2-LICENSE";
+            const response = await github.rest.repos.getContent({
+              ...context.repo,
+              path,
+              ref: process.env.SOURCE_SHA
+            });
+            if (Array.isArray(response.data) || response.data.type !== "file" || !response.data.content) {
+              throw new Error(`Expected a file at ${path} in the validated source commit.`);
+            }
+            const license = Buffer.from(response.data.content, "base64");
+            if (license.length === 0) throw new Error("MP4V2 license file is empty.");
+            fs.mkdirSync("release-assets", { recursive: true });
+            fs.writeFileSync("release-assets/MP4V2-LICENSE", license);
+            core.info(`Fetched MP4V2-LICENSE from ${process.env.SOURCE_SHA} (${license.length} bytes).`);
 
       - name: Verify complete bundle and generate SHA-256 manifest
         shell: bash
@@ -116,18 +132,23 @@ jobs:
             chiru-media-engine-linux-armv7
             chiru-media-engine-linux-arm64
             chiru-media-engine-linux-amd64
-            chiru-media-engine-vulkan-android-armv7
-            chiru-media-engine-vulkan-android-arm64
+            chiru-media-vulkan-android-armv7
+            chiru-media-vulkan-android-arm64
             chiru-mp4-remux-android-armv7
             chiru-mp4-remux-android-arm64
           )
-          for file in "${required[@]}"; do
-            test -s "release-assets/$file"
-          done
-          install -m 644 experiments/mp4v2-remux/MP4V2-LICENSE release-assets/MP4V2-LICENSE
           cd release-assets
-          sha256sum "${required[@]}" MP4V2-LICENSE > SHA256SUMS
-          sha256sum -c SHA256SUMS
+          for file in "${required[@]}" MP4V2-LICENSE; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Missing or empty release asset: $file"
+              exit 1
+            fi
+          done
+          printf 'Assets ready for checksum generation:\n'
+          ls -lh "${required[@]}" MP4V2-LICENSE
+          sha256sum -- "${required[@]}" MP4V2-LICENSE > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          echo "All release asset checksums verified."
 
       - name: Publish prerelease for the exact tested commit
         uses: softprops/action-gh-release@v3
