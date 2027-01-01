@@ -20,3 +20,18 @@ func adaptiveWebPQualities(requested int) []int {
 	}
 	return qualities
 }
+
+
+// adaptiveGIFWebPQualities keeps the original, unbounded GIF quality ladder.
+func adaptiveGIFWebPQualities(requested int) []int {
+	return adaptiveWebPQualities(requested)
+}
+
+// videoAdaptiveWebPQualities bounds expensive video re-encodes to four attempts.
+func videoAdaptiveWebPQualities(requested int) []int {
+	qualities := adaptiveWebPQualities(requested)
+	if len(qualities) > 4 {
+		qualities = qualities[:4]
+	}
+	return qualities
+}

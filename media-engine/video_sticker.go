@@ -335,12 +335,51 @@ func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimation
 	return nil
 }
 
+func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFrame, stats *videoEncodeStats) error {
+	if cache == nil || stats == nil {
+		return errors.New("video frame cache or encode stats is nil")
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	pixels := make([]*image.NRGBA, len(batch))
+	for index, frame := range batch {
+		if frame.pixels == nil {
+			return fmt.Errorf("video frame %d has no pixels", index+1)
+		}
+		if frame.duration <= 0 {
+			return fmt.Errorf("video frame %d has an invalid duration", index+1)
+		}
+		pixels[index] = frame.pixels
+	}
+
+	resized, usedGPU, err := resizeVideoFrameBatch(pixels)
+	if err != nil {
+		return err
+	}
+	if len(resized) != len(batch) {
+		return errors.New("video frame resize returned an unexpected frame count")
+	}
+	for index, frame := range resized {
+		if err := cache.Append(frame, batch[index].duration); err != nil {
+			return fmt.Errorf("cache resized video frame %d: %w", index+1, err)
+		}
+		stats.frames++
+		if usedGPU {
+			stats.gpuFrames++
+		} else {
+			stats.cpuFrames++
+		}
+	}
+	return nil
+}
+
 func streamVideoFrames(
 	reader *container.Reader,
 	trackID uint32,
 	timescale uint32,
 	trackDuration uint64,
-	encoder *animation.AnimEncoder,
+	cache *videoFrameCache,
 ) (videoEncodeStats, error) {
 	stats := videoEncodeStats{}
 	sampler, err := newVideoFrameSampler(timescale, trackDuration)
@@ -355,7 +394,7 @@ func streamVideoFrames(
 	var lastObservedIntervalTicks int64
 
 	flush := func() error {
-		if err := flushVideoFrameBatch(encoder, batch, &stats); err != nil {
+		if err := flushVideoFrameCacheBatch(cache, batch, &stats); err != nil {
 			return err
 		}
 		for index := range batch {
@@ -444,60 +483,31 @@ func streamVideoFrames(
 	return stats, nil
 }
 
-func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
-	if quality < 1 || quality > 100 {
-		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEncodeStats, error) {
+	stats := videoEncodeStats{}
+	if cache == nil {
+		return stats, errors.New("video frame cache is nil")
 	}
-	var lastErr error
-	for _, attemptQuality := range adaptiveWebPQualities(quality) {
-		report, err := convertVideoToAnimatedWebPAtQuality(inputPath, outputPath, attemptQuality, maxOutputBytes)
-		if err == nil {
-			if attemptQuality != quality {
-				report += fmt.Sprintf("; adaptive_quality=%d", attemptQuality)
-			}
-			return report, nil
-		}
-		lastErr = err
-		if !errors.Is(err, errVideoWebPOutputLimit) {
-			return "", err
-		}
-	}
-	return "", fmt.Errorf("video still exceeds %d bytes after adaptive quality attempts: %w", maxOutputBytes, lastErr)
-}
-
-func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
-	if quality < 1 || quality > 100 {
-		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
-	}
-	if maxOutputBytes < 1 || maxOutputBytes > maxAnimatedStickerOutput {
-		return "", fmt.Errorf("output byte limit must be from 1 to %d, got %d", maxAnimatedStickerOutput, maxOutputBytes)
-	}
-	if outputPath == "" {
-		return "", errors.New("output path is empty")
-	}
-
 	info, err := os.Stat(inputPath)
 	if err != nil {
-		return "", fmt.Errorf("stat video input: %w", err)
+		return stats, fmt.Errorf("stat video input: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("video input must be a regular file")
+		return stats, errors.New("video input must be a regular file")
 	}
 	if info.Size() <= 0 || info.Size() > maxInputBytes {
-		return "", fmt.Errorf("video input size must be between 1 and %d bytes", maxInputBytes)
+		return stats, fmt.Errorf("video input size must be between 1 and %d bytes", maxInputBytes)
 	}
 
 	reader, closeReader, err := container.OpenFile(inputPath)
 	if err != nil {
-		return "", fmt.Errorf("open video container: %w", err)
+		return stats, fmt.Errorf("open video container: %w", err)
 	}
-	defer func() {
-		_ = closeReader()
-	}()
+	defer func() { _ = closeReader() }()
 
 	trackID, err := decode.FirstVideoTrack(reader)
 	if err != nil {
-		return "", fmt.Errorf("find video track: %w", err)
+		return stats, fmt.Errorf("find video track: %w", err)
 	}
 	var videoTrack *container.Track
 	for _, track := range reader.File().VideoTracks() {
@@ -508,14 +518,29 @@ func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, 
 		}
 	}
 	if videoTrack == nil {
-		return "", errors.New("video track metadata was not found")
+		return stats, errors.New("video track metadata was not found")
 	}
 	if videoTrack.Timescale == 0 {
-		return "", errors.New("video track timescale is zero")
+		return stats, errors.New("video track timescale is zero")
+	}
+	return streamVideoFrames(reader, trackID, videoTrack.Timescale, videoTrack.Duration, cache)
+}
+
+func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, quality, maxOutputBytes int, stats videoEncodeStats) (string, error) {
+	if cache == nil {
+		return "", errors.New("video frame cache is nil")
+	}
+	if quality < 1 || quality > 100 {
+		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
+	if maxOutputBytes < 1 || maxOutputBytes > maxAnimatedStickerOutput {
+		return "", fmt.Errorf("output byte limit must be from 1 to %d, got %d", maxAnimatedStickerOutput, maxOutputBytes)
+	}
+	if outputPath == "" {
+		return "", errors.New("output path is empty")
 	}
 
-	var stats videoEncodeStats
-	err = writeAtomically(outputPath, func(dst io.Writer) error {
+	err := writeAtomically(outputPath, func(dst io.Writer) error {
 		limitedOutput := &videoWebPByteLimitWriter{
 			dst:      dst,
 			maxBytes: int64(maxOutputBytes),
@@ -527,13 +552,15 @@ func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, 
 		if encoder == nil {
 			return errors.New("create animated WebP encoder: invalid canvas dimensions")
 		}
-		streamStats, streamErr := streamVideoFrames(
-			reader, trackID, videoTrack.Timescale, videoTrack.Duration, encoder,
-		)
+		replayErr := cache.Replay(func(frame *image.NRGBA, duration time.Duration) error {
+			if err := encoder.AddFrame(frame, duration); err != nil {
+				return fmt.Errorf("append animated WebP frame: %w", err)
+			}
+			return nil
+		})
 		closeErr := encoder.Close()
-		stats = streamStats
-		if streamErr != nil {
-			return streamErr
+		if replayErr != nil {
+			return replayErr
 		}
 		if closeErr != nil {
 			return fmt.Errorf("finalize animated WebP: %w", closeErr)
@@ -560,7 +587,55 @@ func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, 
 		backend = "hybrid"
 	}
 	return fmt.Sprintf(
-		"backend=%s; decoder=go-avkit; encoder=Go-WebP; frames=%d; gpu_frames=%d; cpu_frames=%d",
-		backend, stats.frames, stats.gpuFrames, stats.cpuFrames,
+		"backend=%s; decoder=go-avkit; encoder=Go-WebP; frames=%d; gpu_frames=%d; cpu_frames=%d; quality=%d",
+		backend, stats.frames, stats.gpuFrames, stats.cpuFrames, quality,
 	), nil
+}
+
+func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
+	if quality < 1 || quality > 100 {
+		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
+	if maxOutputBytes < 1 || maxOutputBytes > maxAnimatedStickerOutput {
+		return "", fmt.Errorf("output byte limit must be from 1 to %d, got %d", maxAnimatedStickerOutput, maxOutputBytes)
+	}
+	if outputPath == "" {
+		return "", errors.New("output path is empty")
+	}
+
+	cache, err := newVideoFrameCache(os.TempDir(), maxVideoStickerFrames)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = cache.Close() }()
+
+	stats, err := decodeVideoToFrameCache(inputPath, cache)
+	if err != nil {
+		return "", err
+	}
+
+	var lastErr error
+	qualities := videoAdaptiveWebPQualities(quality)
+	encodeAttempts := 0
+	for _, attemptQuality := range qualities {
+		encodeAttempts++
+		report, encodeErr := encodeVideoFrameCacheAtQuality(
+			cache, outputPath, attemptQuality, maxOutputBytes, stats,
+		)
+		if encodeErr == nil {
+			report += fmt.Sprintf("; decode_passes=1; encode_attempts=%d", encodeAttempts)
+			if attemptQuality != quality {
+				report += fmt.Sprintf("; adaptive_quality=%d", attemptQuality)
+			}
+			return report, nil
+		}
+		lastErr = encodeErr
+		if !errors.Is(encodeErr, errVideoWebPOutputLimit) {
+			return "", fmt.Errorf("video WebP encode failed after decode_passes=1 encode_attempts=%d: %w", encodeAttempts, encodeErr)
+		}
+	}
+	return "", fmt.Errorf(
+		"video still exceeds %d bytes after adaptive quality attempts (decode_passes=1 encode_attempts=%d): %w",
+		maxOutputBytes, encodeAttempts, lastErr,
+	)
 }
