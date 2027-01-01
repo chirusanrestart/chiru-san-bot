@@ -6,7 +6,9 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 
 export async function downloadMediaToFile(message, type, filePath) {
-    const stream = await downloadContentFromMessage(message, type);
+    const stream = typeof message?.__whatsmeowDownload === "function"
+        ? Readable.from([await message.__whatsmeowDownload()])
+        : await downloadContentFromMessage(message, type);
     await mkdir(path.dirname(filePath), { recursive: true });
 
     try {
@@ -25,6 +27,11 @@ export async function downloadMediaToFile(message, type, filePath) {
 
 // Mantido por compatibilidade com outros comandos que ainda precisam de Buffer.
 export async function downloadMedia(message, type) {
+    if (typeof message?.__whatsmeowDownload === "function") {
+        const data = await message.__whatsmeowDownload();
+        return Buffer.isBuffer(data) ? data : Buffer.from(data);
+    }
+
     const stream = await downloadContentFromMessage(message, type);
     const chunks = [];
     let totalLength = 0;

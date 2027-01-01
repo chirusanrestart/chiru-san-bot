@@ -1,0 +1,122 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+)
+
+func usage() string {
+	return "Chiru Media Engine\n\n" +
+		"Usage:\n" +
+		"  chiru-media-engine sticker-webp INPUT OUTPUT [QUALITY]\n" +
+		"  chiru-media-engine gif-sticker-webp INPUT.gif OUTPUT.webp [QUALITY]\n" +
+		"  chiru-media-engine webp-to-png INPUT OUTPUT\n  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n  chiru-media-engine gpu-frame-batch OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...]\n" +
+		"\n" +
+		"Commands:\n" +
+		"  sticker-webp  Fit a still image into a transparent 512x512 WebP sticker.\n" +
+		"  gif-sticker-webp  Encode an animated GIF as WebP using the experimental pure-Go path.\n" +
+		"  webp-to-png   Decode the first WebP frame into a PNG image.\n  gpu-sticker-webp  Resize one still image to a 512x512 WebP sticker using Vulkan when available.\n  gpu-frame-batch  Resize 1-32 equal-sized still frames in one Vulkan session, with CPU fallback.\n"
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New(usage())
+	}
+
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		fmt.Print(usage())
+		return nil
+	}
+
+	switch args[0] {
+	case "sticker-webp":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("sticker-webp expects INPUT OUTPUT [QUALITY]\n" + usage())
+		}
+		quality := 80
+		if len(args) == 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		if quality < 1 || quality > 100 {
+			return fmt.Errorf("invalid quality %d: must be from 1 to 100", quality)
+		}
+		return convertStickerToWebP(args[1], args[2], quality)
+
+	case "gpu-sticker-webp":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("gpu-sticker-webp expects INPUT OUTPUT [QUALITY]\n" + usage())
+		}
+		quality := 80
+		if len(args) == 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		if quality < 1 || quality > 100 {
+			return fmt.Errorf("invalid quality %d: must be from 1 to 100", quality)
+		}
+		report, err := convertGPUStickerToWebP(args[1], args[2], quality)
+		if err != nil {
+			return err
+		}
+		fmt.Println(report)
+		return nil
+
+	case "gpu-frame-batch":
+		if len(args) < 4 || len(args) > maxGPUFrameBatchFrames+3 {
+			return errors.New("gpu-frame-batch expects OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...] (1-32 frames)\n" + usage())
+		}
+		quality, err := strconv.Atoi(args[2])
+		if err != nil || quality < 1 || quality > 100 {
+			return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[2])
+		}
+		report, err := convertGPUFrameBatchToWebP(args[3:], args[1], quality)
+		if err != nil {
+			return err
+		}
+		fmt.Println(report)
+		return nil
+
+	case "gif-sticker-webp":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("gif-sticker-webp expects INPUT.gif OUTPUT.webp [QUALITY]\n" + usage())
+		}
+		quality := 76
+		if len(args) == 4 {
+			parsedQuality, err := strconv.Atoi(args[3])
+			if err != nil {
+				return fmt.Errorf("invalid quality %q: must be an integer from 1 to 100", args[3])
+			}
+			quality = parsedQuality
+		}
+		return convertGIFToAnimatedWebP(args[1], args[2], quality)
+
+	case "webp-to-png":
+		if len(args) != 3 {
+			return errors.New("webp-to-png expects INPUT OUTPUT\n" + usage())
+		}
+		return convertWebPToPNG(args[1], args[2])
+
+	default:
+		return fmt.Errorf("unknown command %q\n%s", args[0], usage())
+	}
+}
+
+func main() {
+	// Restore Go 1.25+ container-aware parallelism, including automatic updates.
+	runtime.SetDefaultGOMAXPROCS()
+	fmt.Fprintf(os.Stderr, "chiru-media-engine: Go parallelism: GOMAXPROCS=%d, detected CPUs=%d\n", runtime.GOMAXPROCS(0), runtime.NumCPU())
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "chiru-media-engine:", err)
+		os.Exit(2)
+	}
+}

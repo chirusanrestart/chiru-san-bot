@@ -52,3 +52,20 @@ src/data/character-long-term-memory.json.*.tmp
 
 src/data/ai-model-preferences.json
 src/data/ai-model-preferences.json.*.tmp
+
+
+# Dedicated Node.js SQLite databases
+data/auth.sqlite
+data/auth.sqlite-shm
+data/auth.sqlite-journal
+data/auth.sqlite-wal
+data/media-cache.sqlite
+data/media-cache.sqlite-shm
+data/media-cache.sqlite-journal
+data/media-cache.sqlite-wal
+
+# Locally installed/built Go media engine binaries
+/media-engine/dist/
+
+# Locally installed Rust HTTP probe binary
+/experiments/wreq-armv7/dist/

@@ -133,11 +133,19 @@ Os personagens são definidos em `src/ai/characters.js`. O comando `.list-ia` co
 
 ## 🗃️ Armazenamento SQLite
 
-O estado persistente do bot usa um único banco local em `data/gacha.sqlite`. Além dos perfis e batalhas do Gacha/Multiverso, ele armazena preferências por grupo, limites de comandos e do Rank, rankings agregados, relacionamentos, histórico e checkpoint do Megapack, configurações de auto-sticker, nome do menu, preferências de modelos Groq e memórias da IA/personagens.
+O armazenamento usa três bancos separados, todos administrados pelo módulo integrado `node:sqlite`:
 
-Na primeira inicialização, os arquivos JSON legados são importados uma única vez. Os arquivos antigos não são apagados nem regravados durante a migração, permanecendo como cópias de segurança. O banco utiliza WAL e transações SQLite para gravar alterações relacionadas de forma atômica.
+- `data/gacha.sqlite`: perfis e batalhas do Gacha/Multiverso, preferências por grupo, limites de comandos e do Rank, rankings agregados, relacionamentos, histórico do Megapack, configurações e memórias da IA/personagens.
+- `data/auth.sqlite`: credenciais e chaves de autenticação Baileys, guardadas como BLOBs serializados.
+- `data/media-cache.sqlite`: metadados de uploads do Whatsmeow, incluindo MediaKey, URL, DirectPath, hashes, tamanho, StreamingSidecar e expiração.
 
-**Requisitos:** Node.js 22.13 ou superior (Node.js 24 recomendado). Use uma única instância do bot por arquivo de banco. Não compartilhe o mesmo arquivo SQLite entre múltiplas instâncias independentes.
+O cache de mídia e a autenticação não são mais gravados em `gacha.sqlite`. O processo Go do Whatsmeow não abre SQLite diretamente: ele conversa com o processo Node por uma ponte JSON, e o Node grava no banco dedicado de cache.
+
+Na primeira inicialização após a atualização, os registros de autenticação e cache existentes no antigo `gacha.sqlite` são copiados para os bancos dedicados em transações. A origem só é limpa depois que a gravação no destino termina com sucesso. Se a cópia falhar, os registros antigos permanecem no banco original para uma nova tentativa. Os arquivos JSON legados de gameplay e a pasta `auth/` também são mantidos como backups.
+
+Os caminhos padrão podem ser alterados pelas variáveis `GACHA_DB_FILE`, `AUTH_DB_FILE` e `MEDIA_CACHE_DB_FILE`. Os três bancos usam WAL e permissões restritas nos arquivos que contêm chaves. Use uma única instância do bot por conjunto de bancos; não compartilhe os mesmos arquivos entre múltiplas instâncias independentes.
+
+**Requisitos:** Node.js 22.13 ou superior (Node.js 24 recomendado).
 
 ## 🧪 Testes
 

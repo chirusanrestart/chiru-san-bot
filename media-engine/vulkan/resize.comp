@@ -1,0 +1,63 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer SourcePixels {
+    uint values[];
+} sourcePixels;
+layout(set = 0, binding = 1, std430) writeonly buffer TargetPixels {
+    uint values[];
+} targetPixels;
+
+layout(push_constant) uniform ResizeParameters {
+    uint sourceWidth;
+    uint sourceHeight;
+    uint contentWidth;
+    uint contentHeight;
+    uint offsetX;
+    uint offsetY;
+} parameters;
+
+vec4 sampleSource(ivec2 position) {
+    uint index = uint(position.y) * parameters.sourceWidth + uint(position.x);
+    vec4 color = unpackUnorm4x8(sourcePixels.values[index]);
+    return vec4(color.rgb * color.a, color.a);
+}
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= 512u || y >= 512u) return;
+
+    uint outputIndex = y * 512u + x;
+    if (x < parameters.offsetX || y < parameters.offsetY ||
+        x >= parameters.offsetX + parameters.contentWidth ||
+        y >= parameters.offsetY + parameters.contentHeight) {
+        targetPixels.values[outputIndex] = 0u;
+        return;
+    }
+
+    float sourceX = ((float(x - parameters.offsetX) + 0.5) *
+        float(parameters.sourceWidth) / float(parameters.contentWidth)) - 0.5;
+    float sourceY = ((float(y - parameters.offsetY) + 0.5) *
+        float(parameters.sourceHeight) / float(parameters.contentHeight)) - 0.5;
+    sourceX = clamp(sourceX, 0.0, float(parameters.sourceWidth - 1u));
+    sourceY = clamp(sourceY, 0.0, float(parameters.sourceHeight - 1u));
+
+    ivec2 topLeft = ivec2(floor(sourceX), floor(sourceY));
+    ivec2 bottomRight = min(topLeft + ivec2(1),
+        ivec2(int(parameters.sourceWidth) - 1, int(parameters.sourceHeight) - 1));
+    float fractionX = fract(sourceX);
+    float fractionY = fract(sourceY);
+
+    vec4 top = mix(sampleSource(topLeft),
+        sampleSource(ivec2(bottomRight.x, topLeft.y)), fractionX);
+    vec4 bottom = mix(sampleSource(ivec2(topLeft.x, bottomRight.y)),
+        sampleSource(bottomRight), fractionX);
+    vec4 color = mix(top, bottom, fractionY);
+    if (color.a > 0.0) {
+        color.rgb /= color.a;
+    } else {
+        color.rgb = vec3(0.0);
+    }
+    targetPixels.values[outputIndex] = packUnorm4x8(color);
+}

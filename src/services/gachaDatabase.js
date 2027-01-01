@@ -1,5 +1,4 @@
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
-import { deserialize, serialize } from "node:v8";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -38,11 +37,7 @@ function createSchema(target) {
         "namespace TEXT NOT NULL, record_key TEXT NOT NULL, data_json TEXT NOT NULL, " +
         "PRIMARY KEY (namespace, record_key)) WITHOUT ROWID;" +
         "CREATE TABLE IF NOT EXISTS gacha_metadata (" +
-        "meta_key TEXT PRIMARY KEY, meta_value TEXT NOT NULL) WITHOUT ROWID;" +
-        "CREATE TABLE IF NOT EXISTS baileys_auth_records (" +
-        "session_id TEXT NOT NULL, key_type TEXT NOT NULL, key_id TEXT NOT NULL, " +
-        "value_blob BLOB NOT NULL, updated_at INTEGER NOT NULL, " +
-        "PRIMARY KEY (session_id, key_type, key_id)) WITHOUT ROWID;"
+        "meta_key TEXT PRIMARY KEY, meta_value TEXT NOT NULL) WITHOUT ROWID;"
     );
     schemaReady = true;
 }
@@ -275,117 +270,50 @@ export function persistGachaRecordChanges(changes) {
     }
 }
 
-// Baileys Signal state is stored as binary V8 records, not per-key JSON files.
-// This keeps Buffer/Uint8Array values intact and batches each keys.set() in one commit.
-export function readBaileysAuthRecords(sessionId, keyType, ids) {
-    if (!Array.isArray(ids) || ids.length === 0) return {};
-    const uniqueIds = [...new Set(ids.filter(id => typeof id === "string"))];
-    if (uniqueIds.length === 0) return {};
-
-    const placeholders = uniqueIds.map(() => "?").join(", ");
-    const rows = openDatabase().prepare(
-        "SELECT key_id, value_blob FROM baileys_auth_records " +
-        "WHERE session_id = ? AND key_type = ? AND key_id IN (" + placeholders + ")"
-    ).all(sessionId, keyType, ...uniqueIds);
-
-    const records = {};
-    for (const row of rows) {
-        records[row.key_id] = deserialize(Buffer.from(row.value_blob));
-    }
-    return records;
+// These functions exist only to migrate records from older combined databases.
+// New Baileys authentication writes go through authDatabase.js.
+export function getGachaDatabasePath() {
+    return databasePath;
 }
 
-export function readBaileysAuthRecord(sessionId, keyType, keyId) {
-    return readBaileysAuthRecords(sessionId, keyType, [keyId])[keyId];
+export function readLegacyBaileysAuthRecords() {
+    const target = openDatabase();
+    const exists = target.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'baileys_auth_records'"
+    ).get();
+    if (!exists) return [];
+
+    return target.prepare(
+        "SELECT session_id, key_type, key_id, value_blob, updated_at FROM baileys_auth_records"
+    ).all().map(row => ({
+        sessionId: row.session_id,
+        type: row.key_type,
+        id: row.key_id,
+        valueBlob: Buffer.from(row.value_blob),
+        updatedAt: Number(row.updated_at)
+    }));
 }
 
-export function writeBaileysAuthRecords(sessionId, changes) {
-    if (!Array.isArray(changes)) throw new TypeError("As alterações de autenticação precisam ser uma lista.");
-    if (changes.length === 0) return true;
-
+export function deleteLegacyBaileysAuthRecords() {
     const target = openDatabase();
     if (!databasePersistent || !databaseWritable) {
-        throw new Error("O banco SQLite persistente não está gravável; estado de autenticação não foi salvo.");
+        throw new Error("O banco antigo do gacha não está gravável; os registros de origem foram preservados.");
     }
-
-    const upsert = target.prepare(
-        "INSERT INTO baileys_auth_records (session_id, key_type, key_id, value_blob, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT(session_id, key_type, key_id) DO UPDATE SET " +
-        "value_blob = excluded.value_blob, updated_at = excluded.updated_at"
-    );
-    const remove = target.prepare(
-        "DELETE FROM baileys_auth_records WHERE session_id = ? AND key_type = ? AND key_id = ?"
-    );
+    const exists = target.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'baileys_auth_records'"
+    ).get();
+    if (!exists) return 0;
 
     target.exec("BEGIN IMMEDIATE;");
     try {
-        const now = Date.now();
-        for (const change of changes) {
-            if (!change || typeof change.type !== "string" || typeof change.id !== "string") {
-                throw new TypeError("Registro de autenticação Baileys inválido.");
-            }
-            if (change.value === null || change.value === undefined) {
-                remove.run(sessionId, change.type, change.id);
-            } else {
-                upsert.run(sessionId, change.type, change.id, serialize(change.value), now);
-            }
-        }
-        target.exec("COMMIT;");
-        return true;
-    } catch (error) {
-        try { target.exec("ROLLBACK;"); } catch {}
-        if (isStorageUnavailable(error)) {
-            databaseWritable = false;
-            warnPersistence("⚠️ SQLite não conseguiu persistir as chaves do WhatsApp.", error);
-        }
-        throw error;
-    }
-}
-
-export function clearBaileysAuthKeys(sessionId) {
-    const target = openDatabase();
-    if (!databasePersistent || !databaseWritable) {
-        throw new Error("O banco SQLite persistente não está gravável; chaves do WhatsApp não foram apagadas.");
-    }
-    target.exec("BEGIN IMMEDIATE;");
-    try {
-        target.prepare(
-            "DELETE FROM baileys_auth_records WHERE session_id = ? AND key_type <> 'creds'"
-        ).run(sessionId);
-        target.exec("COMMIT;");
-        return true;
-    } catch (error) {
-        try { target.exec("ROLLBACK;"); } catch {}
-        if (isStorageUnavailable(error)) {
-            databaseWritable = false;
-            warnPersistence("⚠️ SQLite não conseguiu limpar as chaves do WhatsApp.", error);
-        }
-        throw error;
-    }
-}
-
-// Explicit full logout reset. Unlike Baileys' keys.clear(), this also removes creds.
-export function clearBaileysAuthSession(sessionId) {
-    if (typeof sessionId !== "string" || !sessionId.trim()) {
-        throw new TypeError("Identificador da sessão Baileys inválido.");
-    }
-    const target = openDatabase();
-    if (!databasePersistent || !databaseWritable) {
-        throw new Error("O banco SQLite persistente não está gravável; sessão do WhatsApp não foi apagada.");
-    }
-    target.exec("BEGIN IMMEDIATE;");
-    try {
-        const result = target.prepare(
-            "DELETE FROM baileys_auth_records WHERE session_id = ?"
-        ).run(sessionId);
+        const result = target.prepare("DELETE FROM baileys_auth_records").run();
         target.exec("COMMIT;");
         return Number(result.changes || 0);
     } catch (error) {
         try { target.exec("ROLLBACK;"); } catch {}
         if (isStorageUnavailable(error)) {
             databaseWritable = false;
-            warnPersistence("⚠️ SQLite não conseguiu apagar a sessão do WhatsApp.", error);
+            warnPersistence("⚠️ Não foi possível limpar os registros de autenticação já migrados do gacha.", error);
         }
         throw error;
     }

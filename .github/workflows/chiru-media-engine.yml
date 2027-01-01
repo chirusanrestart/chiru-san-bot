@@ -1,0 +1,245 @@
+name: Chiru Media Engine
+
+on:
+  push:
+    branches:
+      - feat/chiru-media-engine-go
+      - integrate/go-gomaxprocs-media-cache-v2
+  pull_request:
+    branches:
+      - integrate/go-gomaxprocs-media-cache-v2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chiru-media-engine-${{ github.workflow }}-${{ github.ref }}
+  queue: max
+
+jobs:
+  test:
+    name: Go and Node tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: media-engine/go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Resolve pinned Go dependencies
+        working-directory: media-engine
+        run: go mod tidy
+
+      - name: Test media engine CLI contract
+        run: node --test tests/mediaEngineCli.test.js
+
+      - name: Test Go packages
+        working-directory: media-engine
+        run: go test ./...
+
+      - name: Test pure-Go fallback build
+        working-directory: media-engine
+        run: go test -tags noasm ./...
+
+      - name: Vet Go packages
+        working-directory: media-engine
+        run: go vet ./...
+
+      - name: Build host media engine for Node integration
+        working-directory: media-engine
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/chiru-media-engine .
+
+      - name: Test Node media engine integration
+        env:
+          CHIRU_MEDIA_ENGINE_BIN: ${{ github.workspace }}/media-engine/dist/chiru-media-engine
+        run: node --test tests/mediaEngine.test.js tests/gpuCommand.test.js tests/localMediaIntegration.test.js
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android ARMv7
+            goos: android
+            goarch: arm
+            goarm: "7"
+            tags: noasm
+            cgo_enabled: "1"
+            ndk_target: armv7a-linux-androideabi24
+            artifact: android-armv7
+          - name: Android ARM64
+            goos: android
+            goarch: arm64
+            goarm: ""
+            tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
+            artifact: android-arm64
+          - name: Linux ARMv7
+            goos: linux
+            goarch: arm
+            goarm: "7"
+            tags: noasm
+            cgo_enabled: "0"
+            ndk_target: ""
+            artifact: linux-armv7
+          - name: Linux ARM64
+            goos: linux
+            goarch: arm64
+            goarm: ""
+            tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
+            artifact: linux-arm64
+          - name: Linux AMD64
+            goos: linux
+            goarch: amd64
+            goarm: ""
+            tags: ""
+            cgo_enabled: "0"
+            ndk_target: ""
+            artifact: linux-amd64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: media-engine/go.mod
+
+      - name: Resolve pinned Go dependencies
+        working-directory: media-engine
+        run: go mod tidy
+
+      - name: Set up Android SDK
+        if: matrix.goos == 'android'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK and CMake
+        if: matrix.goos == 'android'
+        run: sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Install Vulkan shader compiler
+        if: matrix.goos == 'android'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+
+      - name: Build standalone media engine
+        working-directory: media-engine
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: ${{ matrix.cgo_enabled }}
+        run: |
+          if [ -n "${{ matrix.ndk_target }}" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+            export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+            export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          fi
+          mkdir -p dist
+          go build -tags "${{ matrix.tags }}" -trimpath -ldflags="-s -w" \
+            -o "dist/chiru-media-engine-${{ matrix.artifact }}" .
+
+      - name: Upload media engine binary
+        uses: actions/upload-artifact@v6
+        with:
+          name: chiru-media-engine-${{ matrix.artifact }}
+          path: media-engine/dist/chiru-media-engine-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build Android Vulkan resize helper
+        if: matrix.goos == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          glslangValidator -V --target-env vulkan1.0 \
+            media-engine/vulkan/resize.comp \
+            -o media-engine/vulkan/resize.spv
+          python3 media-engine/vulkan/embed_spirv.py \
+            media-engine/vulkan/resize.spv \
+            media-engine/vulkan/resize_spv.h
+          if [ "${{ matrix.artifact }}" = "android-armv7" ]; then
+            ABI="armeabi-v7a"
+          else
+            ABI="arm64-v8a"
+          fi
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          cmake -S media-engine/vulkan -B "build/vulkan/$ABI" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ABI" \
+            -DANDROID_PLATFORM=24 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "build/vulkan/$ABI" --target chiru-media-vulkan --parallel
+          install -m 755 "build/vulkan/$ABI/chiru-media-vulkan" \
+            "media-engine/dist/chiru-media-vulkan-${{ matrix.artifact }}"
+
+      - name: Upload Vulkan helper
+        if: matrix.goos == 'android'
+        uses: actions/upload-artifact@v6
+        with:
+          name: chiru-media-engine-vulkan-${{ matrix.artifact }}
+          path: media-engine/dist/chiru-media-vulkan-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-test-release:
+    name: Publish checksum-verified test binaries
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2')
+    needs:
+      - build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download target binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: chiru-media-engine-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: sha256sum release-assets/chiru-media-engine-* release-assets/chiru-media-vulkan-* > release-assets/SHA256SUMS
+
+      - name: Publish public test release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: chiru-media-engine-${{ github.sha }}
+          name: Chiru Media Engine test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          overwrite_files: true

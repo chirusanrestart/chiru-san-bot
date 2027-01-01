@@ -1,0 +1,31 @@
+name: Pinterest Mahoraga tests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinterest-mahoraga-${{ github.ref }}
+  queue: max
+
+jobs:
+  pinterest-mahoraga:
+    name: Pinterest queue and adaptive pacing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Run Pinterest and Mahoraga tests
+        run: npm run test:pinterest
+
+      - name: Check JavaScript syntax
+        run: node scripts/check-syntax.mjs

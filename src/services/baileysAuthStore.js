@@ -7,11 +7,11 @@ import {
 } from "@whiskeysockets/baileys";
 import {
     clearBaileysAuthKeys,
-    getGachaDatabaseStatus,
+    getAuthDatabaseStatus,
     readBaileysAuthRecord,
     readBaileysAuthRecords,
     writeBaileysAuthRecords
-} from "./gachaDatabase.js";
+} from "./authDatabase.js";
 
 const LEGACY_KEY_TYPES = [
     "app-state-sync-version",
@@ -77,7 +77,7 @@ export async function useSQLiteAuthState(options = {}) {
     ).trim();
     if (!sessionId) throw new TypeError("O identificador da sessão Baileys não pode ficar vazio.");
 
-    const databaseStatus = getGachaDatabaseStatus();
+    const databaseStatus = getAuthDatabaseStatus();
     if (!databaseStatus.persistent || !databaseStatus.writable) {
         throw new Error(
             "A autenticação do WhatsApp exige o SQLite em disco gravável; não vou iniciar com chaves apenas em RAM."

@@ -1,0 +1,204 @@
+name: Build Whatsmeow Android
+
+on:
+  pull_request:
+    branches:
+      - migration/whatsmeow
+    paths:
+      - "whatsmeow/**"
+      - ".github/workflows/go-android.yml"
+      - "docs/termux-whatsmeow.md"
+      - "scripts/install-whatsmeow-termux.sh"
+      - "scripts/patch-whatsmeow-sticker-pack.mjs"
+  workflow_dispatch:
+  # Publish a release for every branch commit so the installer can always
+  # retrieve a binary tagged with the exact source commit, even when only
+  # Node.js files or documentation changed.
+  push:
+    branches:
+      - migration/whatsmeow
+      - migration/video-media-cache
+      - test/go-auto-gomaxprocs
+      - integrate/go-gomaxprocs-media-cache-v2
+      - feat/chiru-media-engine-go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whatsmeow-android-${{ github.ref }}
+  queue: max
+
+jobs:
+  build:
+    name: Android ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ARMv7
+            goarch: arm
+            goarm: "7"
+            ndk_target: armv7a-linux-androideabi24
+            artifact: android-armv7
+          - name: ARM64
+            goarch: arm64
+            goarm: ""
+            ndk_target: aarch64-linux-android24
+            artifact: android-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate Termux installer syntax
+        run: bash -n scripts/install-whatsmeow-termux.sh
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: whatsmeow/go.mod
+
+      - name: Resolve Go dependencies
+        working-directory: whatsmeow
+        run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        working-directory: whatsmeow
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
+
+      - name: Compile Android Go packages
+        working-directory: whatsmeow
+        env:
+          GOOS: android
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: "1"
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+          export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          go build -tags android ./...
+
+      - name: Check Go bridge entrypoint
+        id: source
+        shell: bash
+        run: |
+          if [ ! -f whatsmeow/main.go ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Go bridge entrypoint not created yet; Android build is intentionally skipped."
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android binary
+        if: steps.source.outputs.present == 'true'
+        working-directory: whatsmeow
+        env:
+          GOOS: android
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: "1"
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC="$TOOLCHAIN/${{ matrix.ndk_target }}-clang"
+          export CXX="$TOOLCHAIN/${{ matrix.ndk_target }}-clang++"
+          mkdir -p dist
+          go build -tags android -trimpath -ldflags="-s -w" -o "dist/whatsmeow-${{ matrix.artifact }}" .
+
+      - name: Upload Android binary
+        if: steps.source.outputs.present == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: whatsmeow-${{ matrix.artifact }}
+          path: whatsmeow/dist/whatsmeow-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    name: Linux AMD64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: whatsmeow/go.mod
+
+      - name: Resolve Go dependencies
+        working-directory: whatsmeow
+        run: go mod tidy
+
+      - name: Patch pinned Whatsmeow sticker-pack protocol
+        working-directory: whatsmeow
+        run: node ../scripts/patch-whatsmeow-sticker-pack.mjs
+
+      - name: Test Go packages
+        working-directory: whatsmeow
+        run: go test ./...
+
+      - name: Build Linux executable
+        working-directory: whatsmeow
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/whatsmeow-linux-amd64 .
+
+      - name: Upload Linux executable
+        uses: actions/upload-artifact@v6
+        with:
+          name: whatsmeow-linux-amd64
+          path: whatsmeow/dist/whatsmeow-linux-amd64
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish-test-release:
+    name: Publish public Termux test binaries
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/migration/video-media-cache' || github.ref == 'refs/heads/test/go-auto-gomaxprocs' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/feat/chiru-media-engine-go')
+    needs:
+      - build
+      - build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android binaries
+        uses: actions/download-artifact@v7
+        with:
+          pattern: whatsmeow-android-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate binary checksums
+        run: sha256sum release-assets/whatsmeow-android-* > release-assets/SHA256SUMS
+
+      - name: Publish unauthenticated download release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: whatsmeow-test-${{ github.sha }}
+          name: Whatsmeow Termux test ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          overwrite_files: true
