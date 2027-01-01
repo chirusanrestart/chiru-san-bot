@@ -448,6 +448,27 @@ func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutput
 	if quality < 1 || quality > 100 {
 		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
 	}
+	var lastErr error
+	for _, attemptQuality := range adaptiveWebPQualities(quality) {
+		report, err := convertVideoToAnimatedWebPAtQuality(inputPath, outputPath, attemptQuality, maxOutputBytes)
+		if err == nil {
+			if attemptQuality != quality {
+				report += fmt.Sprintf("; adaptive_quality=%d", attemptQuality)
+			}
+			return report, nil
+		}
+		lastErr = err
+		if !errors.Is(err, errVideoWebPOutputLimit) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("video still exceeds %d bytes after adaptive quality attempts: %w", maxOutputBytes, lastErr)
+}
+
+func convertVideoToAnimatedWebPAtQuality(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
+	if quality < 1 || quality > 100 {
+		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
 	if maxOutputBytes < 1 || maxOutputBytes > maxAnimatedStickerOutput {
 		return "", fmt.Errorf("output byte limit must be from 1 to %d, got %d", maxAnimatedStickerOutput, maxOutputBytes)
 	}
