@@ -87,7 +87,7 @@ download_group() {
   jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)' "$TMP_DIR/releases.json" > "$rel"
   [ -s "$rel" ] || return 2
   url="$(jq -er '.assets[] | select(.name=="SHA256SUMS") | .browser_download_url' "$rel")" || return 1
-  group="$TMP_DIR/group"; mkdir -p "$group"
+  group="$TMP_DIR/group-$tag"; mkdir -p "$group"
   curl -fLsS "$url" -o "$group/SHA256SUMS" || return 1
   mkdir -p "$dest"
   if [ -f "$dest/SHA256SUMS" ] && ! cmp -s "$dest/SHA256SUMS" "$group/SHA256SUMS"; then
