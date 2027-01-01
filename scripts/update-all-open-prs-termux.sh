@@ -2,10 +2,10 @@
 set -Eeuo pipefail
 
 REPO="chirusanrestart/chiru-san-bot"
-API="https://api.github.com/repos/\${REPO}"
-CLONE_URL="https://github.com/\${REPO}.git"
-SOURCE_REPO="\${CHIRU_WHATSMEOW_REPO_DIR:-\${HOME}/chiru-whatsmeow-test}"
-PR_ROOT="\${CHIRU_WHATSMEOW_PR_ROOT:-\${HOME}/chiru-whatsmeow-prs}"
+API="https://api.github.com/repos/${REPO}"
+CLONE_URL="https://github.com/${REPO}.git"
+SOURCE_REPO="${CHIRU_WHATSMEOW_REPO_DIR:-${HOME}/chiru-whatsmeow-test}"
+PR_ROOT="${CHIRU_WHATSMEOW_PR_ROOT:-${HOME}/chiru-whatsmeow-prs}"
 API_HEADERS=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 
 fail() {
@@ -26,7 +26,7 @@ ORIGIN="$(git -C "$SOURCE_REPO" remote get-url origin 2>/dev/null)" ||
   fail "Não foi possível identificar o remoto do clone principal."
 
 case "$ORIGIN" in
-  "$CLONE_URL"|"https://github.com/\${REPO}"|"git@github.com:\${REPO}.git")
+  "$CLONE_URL"|"https://github.com/${REPO}"|"git@github.com:${REPO}.git")
     ;;
   *)
     fail "O clone principal aponta para outro remoto ($ORIGIN). Nenhum arquivo foi alterado."
@@ -66,7 +66,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 printf 'Consultando todas as PRs abertas...\n'
-curl -fLsS "\${API_HEADERS[@]}" "$API/pulls?state=open&per_page=100" \
+curl -fLsS "${API_HEADERS[@]}" "$API/pulls?state=open&per_page=100" \
   -o "$TMP_DIR/pulls.json" ||
   fail "Não foi possível consultar as PRs abertas no GitHub."
 jq -e 'type == "array"' "$TMP_DIR/pulls.json" >/dev/null ||
@@ -79,7 +79,7 @@ PR_COUNT="$(jq 'length' "$TMP_DIR/pulls.json")"
 }
 
 RELEASES_AVAILABLE=1
-if ! curl -fLsS "\${API_HEADERS[@]}" "$API/releases?per_page=100" \
+if ! curl -fLsS "${API_HEADERS[@]}" "$API/releases?per_page=100" \
   -o "$TMP_DIR/releases.json"; then
   RELEASES_AVAILABLE=0
   printf 'AVISO: não foi possível consultar Releases. Os fontes serão baixados; os binários serão ignorados.\n'
@@ -102,7 +102,7 @@ download_asset_group() {
   local tag="$1"
   local destination="$2"
   shift 2
-  local release_json="$TMP_DIR/release-\${tag}.json"
+  local release_json="$TMP_DIR/release-${tag}.json"
   local sums_url sums_file group_tmp asset_url expected actual asset
 
   [ "$RELEASES_AVAILABLE" -eq 1 ] || return 2
@@ -119,7 +119,7 @@ download_asset_group() {
       return 1
     }
 
-  group_tmp="$TMP_DIR/assets-\${tag}"
+  group_tmp="$TMP_DIR/assets-${tag}"
   mkdir -p "$group_tmp"
   sums_file="$group_tmp/SHA256SUMS"
   curl -fLsS "$sums_url" -o "$sums_file" || {
