@@ -353,7 +353,7 @@ jobs:
           retention-days: 14
   publish-test-release:
     name: Publish checksum-verified test binaries
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first')
     needs:
       - build
       - build-mp4v2-remux
