@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"log"
 	"math"
 	"os"
 	"strings"
@@ -271,18 +272,28 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) 
 	if len(frames) == 0 {
 		return nil, false, errors.New("video frame batch is empty")
 	}
-	if width, height, err := validateRGBAFrameBatch(frames); err == nil {
+
+	fallbackReason := ""
+	width, height, validationErr := validateRGBAFrameBatch(frames)
+	if validationErr != nil {
+		fallbackReason = fmt.Sprintf("invalid Vulkan frame batch: %v", validationErr)
+	} else {
 		contentWidth, contentHeight, offsetX, offsetY, geometryErr := gpuFitGeometry(width, height, stickerSize)
-		if geometryErr == nil {
-			resized, _, gpuErr := resizeRGBAFramesWithVulkan(
+		if geometryErr != nil {
+			fallbackReason = fmt.Sprintf("Vulkan geometry unavailable: %v", geometryErr)
+		} else {
+			resized, device, gpuErr := resizeRGBAFramesWithVulkan(
 				frames, contentWidth, contentHeight, offsetX, offsetY,
 			)
 			if gpuErr == nil {
+				log.Printf("chiru-media-engine: video resize backend=Vulkan-GPU device=%q frames=%d", device, len(frames))
 				return resized, true, nil
 			}
+			fallbackReason = fmt.Sprintf("Vulkan helper failed: %v", gpuErr)
 		}
 	}
 
+	log.Printf("chiru-media-engine: video resize backend=CPU fallback=true frames=%d reason=%s", len(frames), fallbackReason)
 	resized := make([]*image.NRGBA, len(frames))
 	for index, frame := range frames {
 		fitted, err := fitToSquare(frame, stickerSize)
@@ -293,7 +304,6 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) 
 	}
 	return resized, false, nil
 }
-
 func videoFrameBatchWouldExceedLimit(currentBytes, nextFrameBytes int64) bool {
 	if currentBytes < 0 || nextFrameBytes < 0 || currentBytes > maxGPUFrameBatchInputBytes {
 		return true
@@ -497,10 +507,12 @@ func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEnc
 	if err != nil {
 		return videoEncodeStats{}, err
 	}
+	log.Printf("chiru-media-engine: video decoder selected=%s requested=%s", decoder.Name(), selection)
 	streamStats, streamErr := streamVideoFrames(decoder, cache)
 	closeErr := decoder.Close()
 
 	if shouldFallbackToGo(selection, streamStats, streamErr) {
+		log.Printf("chiru-media-engine: Android MediaCodec failed before producing a frame: %v; retrying decode with Go", streamErr)
 		software, fallbackOpenErr := openGoVideoFrameDecoder(inputPath)
 		if fallbackOpenErr != nil {
 			return streamStats, fmt.Errorf(
@@ -618,16 +630,22 @@ func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutput
 	if err != nil {
 		return "", err
 	}
+	qualities := videoAdaptiveWebPQualities(quality)
+	log.Printf(
+		"chiru-media-engine: video pipeline decoder=%s decoded_frames=%d output_frames=%d resize_vulkan_frames=%d resize_cpu_frames=%d encoder=Go-WebP quality_ladder=%v output_limit=%d",
+		stats.decoder, stats.decodedFrames, stats.frames, stats.gpuFrames, stats.cpuFrames, qualities, maxOutputBytes,
+	)
 
 	var lastErr error
-	qualities := videoAdaptiveWebPQualities(quality)
 	encodeAttempts := 0
 	for _, attemptQuality := range qualities {
 		encodeAttempts++
+		log.Printf("chiru-media-engine: Go-WebP encode attempt=%d/%d quality=%d output_limit=%d", encodeAttempts, len(qualities), attemptQuality, maxOutputBytes)
 		report, encodeErr := encodeVideoFrameCacheAtQuality(
 			cache, outputPath, attemptQuality, maxOutputBytes, stats,
 		)
 		if encodeErr == nil {
+			log.Printf("chiru-media-engine: Go-WebP encode succeeded: %s", report)
 			report += fmt.Sprintf("; decode_passes=1; encode_attempts=%d", encodeAttempts)
 			if attemptQuality != quality {
 				report += fmt.Sprintf("; adaptive_quality=%d", attemptQuality)
@@ -635,10 +653,12 @@ func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutput
 			return report, nil
 		}
 		lastErr = encodeErr
+		log.Printf("chiru-media-engine: Go-WebP encode attempt failed: quality=%d error=%v", attemptQuality, encodeErr)
 		if !errors.Is(encodeErr, errVideoWebPOutputLimit) {
 			return "", fmt.Errorf("video WebP encode failed after decode_passes=1 encode_attempts=%d: %w", encodeAttempts, encodeErr)
 		}
 	}
+	log.Printf("chiru-media-engine: video sticker failed: output exceeds %d-byte budget after %d Go-WebP attempts; last_error=%v", maxOutputBytes, encodeAttempts, lastErr)
 	return "", fmt.Errorf(
 		"video still exceeds %d bytes after adaptive quality attempts (decode_passes=1 encode_attempts=%d): %w",
 		maxOutputBytes, encodeAttempts, lastErr,
