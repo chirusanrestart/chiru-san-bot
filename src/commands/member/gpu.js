@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { MAX_ANIMATED_STICKER_ENCODED_BYTES } from "../../services/stickerLimits.js";
 
 const defaultDependencies = {
     async downloadMediaToFile(...args) {
@@ -21,7 +22,7 @@ export function createGpuCommand(dependencies = defaultDependencies) {
 
     return {
         name: "gpu",
-        description: "Testa o redimensionamento de uma imagem para figurinha 512x512 usando Vulkan quando disponível",
+        description: "Testa imagens e vídeos com redimensionamento Vulkan quando disponível",
 
         async execute(sock, msg) {
             const jid = msg.key?.remoteJid;
@@ -32,39 +33,46 @@ export function createGpuCommand(dependencies = defaultDependencies) {
             const sticker = quoted?.stickerMessage || msg.message?.stickerMessage;
             const video = quoted?.videoMessage || msg.message?.videoMessage;
 
-            if (sticker?.isAnimated || video) {
+            if (sticker?.isAnimated) {
                 await sock.sendMessage(jid, {
-                    text: "❌ O teste .gpu aceita somente imagens estáticas ou figurinhas WebP estáticas."
+                    text: "❌ O teste .gpu aceita imagens estáticas, figurinhas WebP estáticas e vídeos."
                 }, { quoted: msg });
                 return;
             }
 
-            const source = image || sticker;
+            const source = video || image || sticker;
             if (!source) {
                 await sock.sendMessage(jid, {
-                    text: "❌ Envie uma imagem ou responda a uma imagem/figurinha estática com .gpu."
+                    text: "❌ Envie uma imagem/vídeo ou responda a uma imagem, figurinha estática ou vídeo com .gpu."
                 }, { quoted: msg });
                 return;
             }
 
+            const isVideo = Boolean(video);
             const id = randomUUID();
-            const input = `./temp/${id}.source`;
+            const input = `./temp/${id}.${isVideo ? "mp4" : "source"}`;
             const output = `./temp/${id}.webp`;
             const requester = String(msg.pushName || msg.verifiedBizName || "Usuário").trim();
             const stickerName = `Chiru GPU • ${requester}`;
 
             try {
                 await sock.sendMessage(jid, {
-                    text: "🧪 Testando redimensionamento 512×512..."
+                    text: isVideo
+                        ? "🧪 Testando vídeo: decodificação + redimensionamento Vulkan + WebP animado..."
+                        : "🧪 Testando redimensionamento 512×512..."
                 }, { quoted: msg });
 
                 await fs.mkdir("./temp", { recursive: true });
-                await downloadMediaToFile(source, sticker ? "sticker" : "image", input);
+                await downloadMediaToFile(source, isVideo ? "video" : sticker ? "sticker" : "image", input);
 
-                const report = await runMediaEngine(
-                    "gpu-sticker-webp",
-                    [input, output, "80"]
-                );
+                const report = isVideo
+                    ? await runMediaEngine("video-sticker-webp", [
+                        input,
+                        output,
+                        "76",
+                        String(MAX_ANIMATED_STICKER_ENCODED_BYTES)
+                    ])
+                    : await runMediaEngine("gpu-sticker-webp", [input, output, "80"]);
 
                 const encoded = await fs.readFile(output);
                 const stickerWithMetadata = await addStickerMetadataBuffer(
@@ -75,16 +83,16 @@ export function createGpuCommand(dependencies = defaultDependencies) {
 
                 await sock.sendMessage(jid, {
                     sticker: stickerWithMetadata,
-                    isAnimated: false
+                    isAnimated: isVideo
                 }, { quoted: msg });
 
                 await sock.sendMessage(jid, {
-                    text: `✅ Teste concluído. ${report.trim()}`
+                    text: `✅ Teste concluído. ${String(report || "").trim()}`
                 }, { quoted: msg });
             } catch (error) {
-                console.error("[.gpu] Falha no teste de redimensionamento:", error);
+                console.error("[.gpu] Falha no teste Vulkan:", error);
                 await sock.sendMessage(jid, {
-                    text: "❌ Não foi possível criar a figurinha de teste. Confira o log do Media Engine."
+                    text: "❌ Não foi possível concluir o teste GPU. Confira o log do Media Engine."
                 }, { quoted: msg });
             } finally {
                 await fs.unlink(input).catch(() => {});
