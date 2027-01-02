@@ -48,7 +48,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("media=%s\\n%s\\n", args[1], report)
+		fmt.Printf("media=%s\n%s\n", args[1], report)
 		if args[1] == "image" {
 			fmt.Println("gpu_image_decode=not_implemented; no CPU decoder was invoked")
 		} else {
