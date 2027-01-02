@@ -212,6 +212,9 @@ COMMIT="$(git ls-remote "$CLONE_URL" "$SOURCE_REF" | cut -f1)" ||
 ARTIFACT_COMMIT="${CHIRU_WHATSMEOW_ARTIFACT_COMMIT:-$COMMIT}"
 [[ "$ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "CHIRU_WHATSMEOW_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
+MEDIA_ARTIFACT_COMMIT="${CHIRU_MEDIA_ARTIFACT_COMMIT:-$ARTIFACT_COMMIT}"
+[[ "$MEDIA_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "CHIRU_MEDIA_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
 UTLS_ARTIFACT_COMMIT="${CHIRU_UTLS_ARTIFACT_COMMIT:-$COMMIT}"
 [[ "$UTLS_ARTIFACT_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
   fail "CHIRU_UTLS_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
@@ -220,7 +223,8 @@ RUBY_ARTIFACT_COMMIT="${CHIRU_RUBY_ARTIFACT_COMMIT:-$COMMIT}"
   fail "CHIRU_RUBY_ARTIFACT_COMMIT deve conter um SHA Git completo de 40 caracteres."
 
 printf 'Commit do código: %s\n' "$COMMIT"
-printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
+printf 'Commit de origem do Whatsmeow: %s\n' "$ARTIFACT_COMMIT"
+printf 'Commit de origem do motor de mídia: %s\n' "$MEDIA_ARTIFACT_COMMIT"
 printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
 printf 'Commit de origem do Ruby: %s\n' "$RUBY_ARTIFACT_COMMIT"
 
@@ -245,9 +249,9 @@ download_release_asset() {
 }
 
 download_release_asset "$ARTIFACT_COMMIT" "whatsmeow-test" "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "SHA256SUMS"
-download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "SHA256SUMS"
-download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$VULKAN_HELPER_BINARY_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "SHA256SUMS"
-download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "SHA256SUMS"
+download_release_asset "$MEDIA_ARTIFACT_COMMIT" "chiru-media-engine" "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "SHA256SUMS"
+download_release_asset "$MEDIA_ARTIFACT_COMMIT" "chiru-media-engine" "$VULKAN_HELPER_BINARY_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "SHA256SUMS"
+download_release_asset "$MEDIA_ARTIFACT_COMMIT" "chiru-media-engine" "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "SHA256SUMS"
 
 for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
 
