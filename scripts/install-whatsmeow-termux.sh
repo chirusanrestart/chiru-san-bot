@@ -154,6 +154,7 @@ case "$ARCH" in
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=1
     RUBY_PACKAGE_NAME="ruby-termux-arm64.deb"
+    RUBY_CHECKSUM_FILE="SHA256SUMS-arm64"
     ;;
   arm|armv7|armv7l)
     BINARY_NAME="whatsmeow-android-armv7"
@@ -164,6 +165,7 @@ case "$ARCH" in
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
     RUBY_PACKAGE_NAME="ruby-termux-armv7.deb"
+    RUBY_CHECKSUM_FILE="SHA256SUMS-armv7"
     ;;
   *)
     fail "Arquitetura Termux não suportada: $ARCH. Esperado: aarch64 ou arm."
@@ -222,39 +224,32 @@ printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
 printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
 printf 'Commit de origem do Ruby: %s\n' "$RUBY_ARTIFACT_COMMIT"
 
-download_actions_artifact() {
-  local commit="$1" workflow_id="$2" artifact_name="$3" output_path="$4" label="$5" entry_name="${6:-$3}"
-  local runs_json="$TMP_DIR/${label}-runs.json" artifacts_json="$TMP_DIR/${label}-artifacts.json"
-  local run_id artifact_id artifact_digest zip_path entry actual_digest
-  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Commit inválido para $artifact_name."
-  printf "Localizando build Actions de %s no commit %s...\\n" "$label" "$commit"
-  api_get "$API/actions/workflows/$workflow_id/runs?head_sha=$commit&status=success&per_page=100" "$runs_json"
-  run_id="$(jq -er --arg sha "$commit" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success")) | sort_by(.run_number) | last | .id' "$runs_json")" ||
-    fail "Não existe workflow concluído com sucesso para $label no commit $commit."
-  api_get "$API/actions/runs/$run_id/artifacts?per_page=100" "$artifacts_json"
-  artifact_id="$(jq -er --arg name "$artifact_name" '.artifacts[] | select(.name == $name and .expired == false) | .id' "$artifacts_json")" ||
-    fail "O build $label não contém $artifact_name ou o artefato expirou."
-  artifact_digest="$(jq -r --arg name "$artifact_name" '.artifacts[] | select(.name == $name and .expired == false) | .digest // empty' "$artifacts_json")"
-  zip_path="$TMP_DIR/${label}-${artifact_id}.zip"
-  printf "Baixando artefato Actions %s...\\n" "$artifact_name"
-  curl -fLsS "${API_HEADERS[@]}" "$API/actions/artifacts/$artifact_id/zip" -o "$zip_path" || fail "Falha ao baixar $artifact_name pela API do GitHub Actions."
-  if [[ "$artifact_digest" =~ ^sha256:[[:xdigit:]]{64}$ ]]; then
-    actual_digest="sha256:$(sha256sum "$zip_path" | cut -d " " -f 1)"
-    [ "$actual_digest" = "$artifact_digest" ] || fail "Checksum inválido no ZIP de $artifact_name."
-  fi
-  entry="$(unzip -Z1 "$zip_path" | awk -v name="$entry_name" '$0 == name || $0 ~ ("/" name "$") { print; exit }')"
-  [ -n "$entry" ] || fail "O ZIP de $artifact_name não contém o arquivo esperado ($entry_name)."
-  unzip -p "$zip_path" "$entry" > "$output_path" || fail "Falha ao extrair $artifact_name."
-  [ -s "$output_path" ] || fail "O arquivo extraído de $artifact_name está vazio."
+download_release_asset() {
+  local commit="$1" tag_prefix="$2" asset_name="$3" output_path="$4" checksum_name="$5"
+  local tag checksum_path expected_digest
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Commit inválido para $asset_name."
+  tag="${tag_prefix}-${commit}"
+  checksum_path="$TMP_DIR/checksum-${tag_prefix}.txt"
+  printf 'Baixando %s da release pública %s...\\n' "$asset_name" "$tag"
+  curl -fLsS "https://github.com/$REPO/releases/download/$tag/$asset_name" -o "$output_path" ||
+    fail "Não foi possível baixar $asset_name da release $tag."
+  curl -fLsS "https://github.com/$REPO/releases/download/$tag/$checksum_name" -o "$checksum_path" ||
+    fail "Não foi possível baixar o checksum $checksum_name da release $tag."
+  expected_digest="$(awk -v name="$asset_name" '$2 == name { print $1; found=1; exit } END { if (!found) exit 1 }' "$checksum_path")" ||
+    fail "O checksum de $asset_name não está presente em $checksum_name."
+  [[ "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]] ||
+    fail "O checksum publicado para $asset_name tem formato inválido."
+  printf '%s  %s\\n' "$expected_digest" "$output_path" | sha256sum -c - >/dev/null ||
+    fail "Checksum SHA-256 inválido para $asset_name."
+  [ -s "$output_path" ] || fail "O arquivo baixado de $asset_name está vazio."
 }
 
-download_actions_artifact "$ARTIFACT_COMMIT" 464720147 "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "whatsmeow"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "media-engine"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$VULKAN_ARTIFACT_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "mp4-remux"
+download_release_asset "$ARTIFACT_COMMIT" "whatsmeow-test" "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "SHA256SUMS"
+download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "SHA256SUMS"
+download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$VULKAN_HELPER_BINARY_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "SHA256SUMS"
+download_release_asset "$ARTIFACT_COMMIT" "chiru-media-engine" "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "SHA256SUMS"
 
 for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
-
 
 INSTALL_UTLS_BRIDGE=0
 if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
@@ -263,12 +258,12 @@ if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
 fi
 
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
-  download_actions_artifact "$UTLS_ARTIFACT_COMMIT" 469719229 "$UTLS_BINARY_NAME" "$TMP_DIR/$UTLS_BINARY_NAME" "utls"
+  download_release_asset "$UTLS_ARTIFACT_COMMIT" "chiru-utls-bridge" "$UTLS_BINARY_NAME" "$TMP_DIR/$UTLS_BINARY_NAME" "SHA256SUMS"
   chmod 700 "$TMP_DIR/$UTLS_BINARY_NAME"
 fi
 
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  download_actions_artifact "$RUBY_ARTIFACT_COMMIT" 467396140 "${RUBY_PACKAGE_NAME%.deb}" "$TMP_DIR/$RUBY_PACKAGE_NAME" "ruby" "$RUBY_PACKAGE_NAME"
+  download_release_asset "$RUBY_ARTIFACT_COMMIT" "chiru-ruby-termux" "$RUBY_PACKAGE_NAME" "$TMP_DIR/$RUBY_PACKAGE_NAME" "$RUBY_CHECKSUM_FILE"
 fi
 
 
