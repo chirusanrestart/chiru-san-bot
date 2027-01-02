@@ -14,7 +14,9 @@ export async function encodeVideoSticker(
     mediaEngine,
     fallbackEncoder
 ) {
-    if (resolveVideoStickerBackend() === "go") {
+    const selectedBackend = resolveVideoStickerBackend();
+    if (selectedBackend === "go") {
+        console.info("[Sticker] Video sticker backend selected: Go (CHIRU_VIDEO_STICKER_BACKEND=go).");
         if (typeof mediaEngine !== "function") {
             throw new TypeError("The Go video sticker backend requires a media engine function.");
         }
@@ -27,6 +29,7 @@ export async function encodeVideoSticker(
         return output;
     }
 
+    console.info("[Sticker] Video sticker backend selected: FFmpeg.");
     if (typeof fallbackEncoder !== "function") {
         throw new TypeError("The FFmpeg video sticker backend requires an encoder function.");
     }
