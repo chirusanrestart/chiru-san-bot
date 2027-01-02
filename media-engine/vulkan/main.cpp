@@ -411,8 +411,129 @@ bool runResize(
     return true;
 }
 
+
+bool hasDeviceExtension(
+    const std::vector<VkExtensionProperties>& extensions,
+    const char* requested
+) {
+    for (const VkExtensionProperties& extension : extensions) {
+        if (std::strcmp(extension.extensionName, requested) == 0) return true;
+    }
+    return false;
+}
+
+int probeVulkanCapabilities() {
+    VkApplicationInfo applicationInfo{};
+    applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    applicationInfo.pApplicationName = "Melissa GPU Bridge capability probe";
+    applicationInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
+    applicationInfo.pEngineName = "Chiru Media Engine";
+    applicationInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+    applicationInfo.apiVersion = VK_API_VERSION_1_0;
+
+    VkInstanceCreateInfo instanceInfo{};
+    instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instanceInfo.pApplicationInfo = &applicationInfo;
+
+    VkInstance instance = VK_NULL_HANDLE;
+    VkResult result = vkCreateInstance(&instanceInfo, nullptr, &instance);
+    if (result != VK_SUCCESS) {
+        std::cerr << "VULKAN_PROBE_ERROR|vkCreateInstance:" << resultName(result) << '\n';
+        return 1;
+    }
+
+    std::uint32_t physicalCount = 0;
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, nullptr);
+    if (result != VK_SUCCESS || physicalCount == 0) {
+        std::cerr << "VULKAN_PROBE_ERROR|no Vulkan physical devices:"
+                  << resultName(result) << '\n';
+        vkDestroyInstance(instance, nullptr);
+        return 1;
+    }
+
+    std::vector<VkPhysicalDevice> physicalDevices(physicalCount);
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, physicalDevices.data());
+    if (result != VK_SUCCESS) {
+        std::cerr << "VULKAN_PROBE_ERROR|vkEnumeratePhysicalDevices:"
+                  << resultName(result) << '\n';
+        vkDestroyInstance(instance, nullptr);
+        return 1;
+    }
+
+    std::uint32_t reportedDevices = 0;
+    for (VkPhysicalDevice physical : physicalDevices) {
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical, &properties);
+        if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
+
+        std::uint32_t extensionCount = 0;
+        result = vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, nullptr);
+        if (result != VK_SUCCESS) {
+            std::cerr << "VULKAN_PROBE_ERROR|vkEnumerateDeviceExtensionProperties:"
+                      << resultName(result) << '\n';
+            vkDestroyInstance(instance, nullptr);
+            return 1;
+        }
+
+        std::vector<VkExtensionProperties> extensions(extensionCount);
+        if (extensionCount > 0) {
+            result = vkEnumerateDeviceExtensionProperties(
+                physical, nullptr, &extensionCount, extensions.data()
+            );
+            if (result != VK_SUCCESS) {
+                std::cerr << "VULKAN_PROBE_ERROR|read device extensions:"
+                          << resultName(result) << '\n';
+                vkDestroyInstance(instance, nullptr);
+                return 1;
+            }
+        }
+
+        std::uint32_t familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, nullptr);
+        std::vector<VkQueueFamilyProperties> families(familyCount);
+        if (familyCount > 0) {
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, families.data());
+        }
+
+        bool computeQueue = false;
+        for (const VkQueueFamilyProperties& family : families) {
+            if (family.queueCount > 0 && (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0) {
+                computeQueue = true;
+                break;
+            }
+        }
+
+        const bool videoQueueExtension =
+            hasDeviceExtension(extensions, "VK_KHR_video_queue");
+        const bool videoDecodeQueueExtension =
+            hasDeviceExtension(extensions, "VK_KHR_video_decode_queue");
+        const bool h264DecodeExtension =
+            hasDeviceExtension(extensions, "VK_KHR_video_decode_h264");
+
+        std::cout << "VULKAN_GPU|"
+                  << properties.deviceName
+                  << "|api=" << VK_VERSION_MAJOR(properties.apiVersion)
+                  << '.' << VK_VERSION_MINOR(properties.apiVersion)
+                  << '.' << VK_VERSION_PATCH(properties.apiVersion)
+                  << "|compute_queue=" << (computeQueue ? 1 : 0)
+                  << "|video_queue_ext=" << (videoQueueExtension ? 1 : 0)
+                  << "|video_decode_queue_ext=" << (videoDecodeQueueExtension ? 1 : 0)
+                  << "|h264_decode_ext=" << (h264DecodeExtension ? 1 : 0)
+                  << '\n';
+        ++reportedDevices;
+    }
+
+    vkDestroyInstance(instance, nullptr);
+    if (reportedDevices == 0) {
+        std::cerr << "VULKAN_PROBE_ERROR|no non-CPU Vulkan physical device found\n";
+        return 1;
+    }
+    return 0;
+}
+
 void printUsage() {
-    std::cerr << "Usage: chiru-media-vulkan resize-rgba SOURCE_WIDTH SOURCE_HEIGHT "
+    std::cerr << "Usage: chiru-media-vulkan probe\n"
+                 "   or: chiru-media-vulkan resize-rgba SOURCE_WIDTH SOURCE_HEIGHT "
                  "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y\n"
                  "   or: chiru-media-vulkan resize-rgba-batch SOURCE_WIDTH SOURCE_HEIGHT "
                  "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y FRAME_COUNT\n";
@@ -422,6 +543,8 @@ void printUsage() {
 int main(int argc, char** argv) {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+
+    if (argc == 2 && std::string(argv[1]) == "probe") return probeVulkanCapabilities();
 
     const bool singleFrame = argc == 8 && std::string(argv[1]) == "resize-rgba";
     const bool batchFrames = argc == 9 && std::string(argv[1]) == "resize-rgba-batch";

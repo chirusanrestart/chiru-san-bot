@@ -8,7 +8,8 @@ const SUPPORTED_COMMANDS = new Set([
     "webp-to-png",
     "gpu-sticker-webp",
     "gif-sticker-webp",
-    "video-sticker-webp"
+    "video-sticker-webp",
+    "gpu-probe"
 ]);
 
 const DEFAULT_TIMEOUT_MS = 120_000;

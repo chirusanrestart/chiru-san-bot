@@ -17,6 +17,7 @@ func usage() string {
 		"  chiru-media-engine webp-to-png INPUT OUTPUT\n" +
 		"  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"  chiru-media-engine gpu-frame-batch OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...]\n" +
+		"  chiru-media-engine gpu-probe image|video\n" +
 		"\n" +
 		"Commands:\n" +
 		"  sticker-webp        Convert a still image into a 512x512 WebP sticker.\n" +
@@ -24,7 +25,8 @@ func usage() string {
 		"  video-sticker-webp  Decode MP4/WebM in Go and encode an animated WebP without FFmpeg.\n" +
 		"  webp-to-png         Decode the first WebP frame into a PNG image.\n" +
 		"  gpu-sticker-webp    Resize a still image with Vulkan when available.\n" +
-		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session, with CPU fallback.\n"
+		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session, with CPU fallback.\n" +
+		"  gpu-probe           Inspect GPU properties, Vulkan Compute and Vulkan Video H.264 extensions.\n"
 }
 
 func run(args []string) error {
@@ -38,6 +40,21 @@ func run(args []string) error {
 	}
 
 	switch args[0] {
+	case "gpu-probe":
+		if len(args) != 2 || (args[1] != "image" && args[1] != "video") {
+			return errors.New("gpu-probe expects image|video")
+		}
+		report, err := probeVulkanCapabilities()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("media=%s\\n%s\\n", args[1], report)
+		if args[1] == "image" {
+			fmt.Println("gpu_image_decode=not_implemented; no CPU decoder was invoked")
+		} else {
+			fmt.Println("gpu_video_decode=not_implemented; extension flags are capability hints only; no MediaCodec or Go decoder was invoked")
+		}
+		return nil
 	case "sticker-webp":
 		if len(args) < 3 || len(args) > 4 {
 			return errors.New("sticker-webp expects INPUT OUTPUT [QUALITY]\n" + usage())
