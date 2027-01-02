@@ -149,6 +149,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-arm64"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-arm64"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-arm64"
+    VULKAN_ARTIFACT_NAME="chiru-media-engine-vulkan-android-arm64"
     MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-arm64"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"
     INSTALL_CUSTOM_RUBY=1
@@ -158,6 +159,7 @@ case "$ARCH" in
     BINARY_NAME="whatsmeow-android-armv7"
     MEDIA_ENGINE_BINARY_NAME="chiru-media-engine-android-armv7"
     VULKAN_HELPER_BINARY_NAME="chiru-media-vulkan-android-armv7"
+    VULKAN_ARTIFACT_NAME="chiru-media-engine-vulkan-android-armv7"
     MP4_REMUX_BINARY_NAME="chiru-mp4-remux-android-armv7"
     UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"
     INSTALL_CUSTOM_RUBY=1
@@ -248,7 +250,7 @@ download_actions_artifact() {
 
 download_actions_artifact "$ARTIFACT_COMMIT" 464720147 "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "whatsmeow"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "media-engine"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "chiru-media-engine-vulkan-android-$ARCH" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$VULKAN_ARTIFACT_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "mp4-remux"
 
 for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
