@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gen2brain/vpx/webp"
 )
 
 func TestValidateRGBAFrameBatchRejectsEmptyAndTooManyFrames(t *testing.T) {

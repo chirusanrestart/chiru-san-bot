@@ -562,13 +562,6 @@ func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, q
 	if cache == nil {
 		return "", errors.New("video frame cache is nil")
 	}
-	if len(requestedOptions) > 1 {
-		return "", errors.New("at most one video sticker options value may be supplied")
-	}
-	var options videoStickerOptions
-	if len(requestedOptions) == 1 {
-		options = requestedOptions[0]
-	}
 	if quality < 1 || quality > 100 {
 		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
 	}
@@ -632,6 +625,13 @@ func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, q
 }
 
 func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int, requestedOptions ...videoStickerOptions) (string, error) {
+	if len(requestedOptions) > 1 {
+		return "", errors.New("at most one video sticker options value may be supplied")
+	}
+	var options videoStickerOptions
+	if len(requestedOptions) == 1 {
+		options = requestedOptions[0]
+	}
 	if quality < 1 || quality > 100 {
 		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
 	}

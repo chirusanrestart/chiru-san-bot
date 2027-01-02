@@ -25,7 +25,7 @@ func usage() string {
 		"  video-sticker-webp  Decode video, Vulkan-resize frames in gpu mode, and encode animated WebP with Go.\n" +
 		"  webp-to-png         Decode the first WebP frame into a PNG image.\n" +
 		"  gpu-sticker-webp    Decode a still image in Go, require Vulkan resize, and encode WebP with Go.\n" +
-		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session, with CPU fallback.\n" +
+		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session; Vulkan is required.\n" +
 		"  gpu-probe           Inspect GPU properties, Vulkan Compute and Vulkan Video H.264 extensions.\n"
 }
 
@@ -122,7 +122,7 @@ func run(args []string) error {
 			quality = parsedQuality
 		}
 		maxOutputBytes := maxAnimatedStickerOutput
-		if len(args) == 5 {
+		if len(args) >= 5 {
 			parsedLimit, err := strconv.Atoi(args[4])
 			if err != nil || parsedLimit < 1 || parsedLimit > maxAnimatedStickerOutput {
 				return fmt.Errorf("invalid output byte limit %q: must be an integer from 1 to %d", args[4], maxAnimatedStickerOutput)

@@ -521,23 +521,13 @@ func convertGPUStickerToWebP(inputPath, outputPath string, quality int) (string,
 		return "", fmt.Errorf("calculate sticker geometry: %w", err)
 	}
 
-	fitted, device, vulkanErr := resizeWithVulkan(
+	fitted, device, err := resizeWithVulkan(
 		source, contentWidth, contentHeight, offsetX, offsetY,
 	)
-	report := ""
-	if vulkanErr != nil {
-		fitted, err = fitToSquare(decoded, stickerSize)
-		if err != nil {
-			return "", fmt.Errorf("CPU fallback after Vulkan failure: %w", err)
-		}
-		reason := strings.Join(strings.Fields(vulkanErr.Error()), " ")
-		if len(reason) > 180 {
-			reason = reason[:180]
-		}
-		report = "backend=CPU; fallback=" + reason
-	} else {
-		report = "backend=Vulkan-GPU; device=" + device
+	if err != nil {
+		return "", fmt.Errorf("Vulkan GPU resize is required: %w", err)
 	}
+	report := fmt.Sprintf("backend=Vulkan-GPU; device=%s; encoder=Go-WebP", device)
 
 	err = writeAtomically(outputPath, func(dst io.Writer) error {
 		return webp.Encode(dst, fitted, webp.EncodeOptions{
