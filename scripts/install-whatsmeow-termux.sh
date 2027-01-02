@@ -268,7 +268,7 @@ if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
 fi
 
 if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  download_actions_artifact "$RUBY_ARTIFACT_COMMIT" 467396140 "$RUBY_PACKAGE_NAME" "$TMP_DIR/$RUBY_PACKAGE_NAME" "ruby"
+  download_actions_artifact "$RUBY_ARTIFACT_COMMIT" 467396140 "${RUBY_PACKAGE_NAME%.deb}" "$TMP_DIR/$RUBY_PACKAGE_NAME" "ruby" "$RUBY_PACKAGE_NAME"
 fi
 
 
