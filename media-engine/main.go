@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 )
 
 func usage() string {
@@ -52,7 +53,13 @@ func run(args []string) error {
 		if args[1] == "image" {
 			fmt.Println("gpu_image_decode=not_implemented; no CPU decoder was invoked")
 		} else {
-			fmt.Println("gpu_video_decode=not_implemented; extension flags are capability hints only; no MediaCodec or Go decoder was invoked")
+			if strings.Contains(report, "h264_decode_ready=1") {
+				fmt.Println("gpu_video_decode_capability=available; H.264 4:2:0 8-bit profile and sampled decode output were reported by the driver")
+				fmt.Println("gpu_video_decode_backend=not_integrated; no MediaCodec or Go decoder was invoked")
+			} else {
+				fmt.Println("gpu_video_decode_capability=unavailable; required Vulkan Video H.264 queue/profile/output format was not confirmed")
+				fmt.Println("gpu_video_decode_backend=disabled; no MediaCodec or Go decoder was invoked")
+			}
 		}
 		return nil
 	case "sticker-webp":
