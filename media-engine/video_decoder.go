@@ -7,7 +7,6 @@ import (
 	"iter"
 	"log"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/go-avkit/avkit/container"
