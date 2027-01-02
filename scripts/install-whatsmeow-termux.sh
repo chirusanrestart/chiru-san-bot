@@ -235,7 +235,7 @@ download_release_asset() {
     fail "Não foi possível baixar $asset_name da release $tag."
   curl -fLsS "https://github.com/$REPO/releases/download/$tag/$checksum_name" -o "$checksum_path" ||
     fail "Não foi possível baixar o checksum $checksum_name da release $tag."
-  expected_digest="$(awk -v name="$asset_name" '$2 == name { print $1; found=1; exit } END { if (!found) exit 1 }' "$checksum_path")" ||
+  expected_digest="$(awk -v name="$asset_name" '{ candidate=$2; sub(/^.*\\//, "", candidate); if (candidate == name) { print $1; found=1; exit } } END { if (!found) exit 1 }' "$checksum_path")" ||
     fail "O checksum de $asset_name não está presente em $checksum_name."
   [[ "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]] ||
     fail "O checksum publicado para $asset_name tem formato inválido."
