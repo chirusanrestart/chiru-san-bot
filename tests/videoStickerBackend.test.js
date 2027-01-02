@@ -21,6 +21,9 @@ test("Go video backend forwards the output byte budget without calling FFmpeg", 
     const previous = process.env.CHIRU_VIDEO_STICKER_BACKEND;
     process.env.CHIRU_VIDEO_STICKER_BACKEND = "go";
     const calls = [];
+    const previousInfo = console.info;
+    const logMessages = [];
+    console.info = (...args) => logMessages.push(args.join(" "));
     try {
         const output = await encodeVideoSticker(
             "source.mp4",
@@ -39,7 +42,9 @@ test("Go video backend forwards the output byte budget without calling FFmpeg", 
             command: "video-sticker-webp",
             args: ["source.mp4", "sticker.webp", "76", "927605"]
         }]);
+        assert.ok(logMessages.some(message => message.includes("backend selected: Go")));
     } finally {
+        console.info = previousInfo;
         if (previous === undefined) delete process.env.CHIRU_VIDEO_STICKER_BACKEND;
         else process.env.CHIRU_VIDEO_STICKER_BACKEND = previous;
     }
