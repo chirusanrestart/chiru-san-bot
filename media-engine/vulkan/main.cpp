@@ -411,8 +411,300 @@ bool runResize(
     return true;
 }
 
+
+bool hasDeviceExtension(
+    const std::vector<VkExtensionProperties>& extensions,
+    const char* requested
+) {
+    for (const VkExtensionProperties& extension : extensions) {
+        if (std::strcmp(extension.extensionName, requested) == 0) return true;
+    }
+    return false;
+}
+
+struct H264ProfileProbe {
+    bool supported = false;
+    bool sampled420 = false;
+    std::uint32_t maxLevel = 0;
+    std::uint32_t maxWidth = 0;
+    std::uint32_t maxHeight = 0;
+};
+
+#if defined(VK_KHR_video_queue) && defined(VK_KHR_video_decode_queue) && defined(VK_KHR_video_decode_h264)
+H264ProfileProbe probeH264Profile(
+    VkPhysicalDevice physical,
+    PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR getCapabilities,
+    PFN_vkGetPhysicalDeviceVideoFormatPropertiesKHR getFormats,
+    StdVideoH264ProfileIdc profileIdc
+) {
+    H264ProfileProbe output{};
+    if (getCapabilities == nullptr || getFormats == nullptr) return output;
+
+    VkVideoDecodeH264ProfileInfoKHR codecProfile{};
+    codecProfile.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PROFILE_INFO_KHR;
+    codecProfile.stdProfileIdc = profileIdc;
+    codecProfile.pictureLayout = VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR;
+
+    VkVideoProfileInfoKHR profile{};
+    profile.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_INFO_KHR;
+    profile.pNext = &codecProfile;
+    profile.videoCodecOperation = VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR;
+    profile.chromaSubsampling = VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR;
+    profile.lumaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+    profile.chromaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+
+    VkVideoDecodeH264CapabilitiesKHR h264Capabilities{};
+    h264Capabilities.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_CAPABILITIES_KHR;
+
+    VkVideoDecodeCapabilitiesKHR decodeCapabilities{};
+    decodeCapabilities.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_CAPABILITIES_KHR;
+    decodeCapabilities.pNext = &h264Capabilities;
+
+    VkVideoCapabilitiesKHR capabilities{};
+    capabilities.sType = VK_STRUCTURE_TYPE_VIDEO_CAPABILITIES_KHR;
+    capabilities.pNext = &decodeCapabilities;
+
+    const VkResult capabilityResult = getCapabilities(physical, &profile, &capabilities);
+    if (capabilityResult != VK_SUCCESS) return output;
+
+    output.supported = true;
+    output.maxLevel = static_cast<std::uint32_t>(h264Capabilities.maxLevelIdc);
+    output.maxWidth = capabilities.maxCodedExtent.width;
+    output.maxHeight = capabilities.maxCodedExtent.height;
+
+    VkVideoProfileListInfoKHR profileList{};
+    profileList.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR;
+    profileList.profileCount = 1;
+    profileList.pProfiles = &profile;
+
+    VkPhysicalDeviceVideoFormatInfoKHR formatInfo{};
+    formatInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_FORMAT_INFO_KHR;
+    formatInfo.pNext = &profileList;
+    formatInfo.imageUsage = VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+    std::uint32_t formatCount = 0;
+    VkResult formatResult = getFormats(physical, &formatInfo, &formatCount, nullptr);
+    if (formatResult != VK_SUCCESS || formatCount == 0) return output;
+
+    std::vector<VkVideoFormatPropertiesKHR> formats(formatCount);
+    for (VkVideoFormatPropertiesKHR& format : formats) {
+        format.sType = VK_STRUCTURE_TYPE_VIDEO_FORMAT_PROPERTIES_KHR;
+    }
+    formatResult = getFormats(physical, &formatInfo, &formatCount, formats.data());
+    if (formatResult != VK_SUCCESS) return output;
+
+    const VkImageUsageFlags requiredUsage =
+        VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_SAMPLED_BIT;
+    for (const VkVideoFormatPropertiesKHR& format : formats) {
+        const bool yuv420 =
+            format.format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM ||
+            format.format == VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM;
+        if (yuv420 && (format.imageUsageFlags & requiredUsage) == requiredUsage) {
+            output.sampled420 = true;
+            break;
+        }
+    }
+    return output;
+}
+#endif
+
+int probeVulkanCapabilities() {
+    std::uint32_t loaderVersion = VK_API_VERSION_1_0;
+    const auto enumerateInstanceVersion =
+        reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion")
+        );
+    if (enumerateInstanceVersion != nullptr) {
+        enumerateInstanceVersion(&loaderVersion);
+    }
+    const bool instance11 =
+        VK_VERSION_MAJOR(loaderVersion) > 1 ||
+        (VK_VERSION_MAJOR(loaderVersion) == 1 && VK_VERSION_MINOR(loaderVersion) >= 1);
+
+    VkApplicationInfo applicationInfo{};
+    applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    applicationInfo.pApplicationName = "Chiru GPU capability probe";
+    applicationInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
+    applicationInfo.pEngineName = "Chiru Media Engine";
+    applicationInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+    applicationInfo.apiVersion = instance11 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0;
+
+    VkInstanceCreateInfo instanceInfo{};
+    instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instanceInfo.pApplicationInfo = &applicationInfo;
+
+    VkInstance instance = VK_NULL_HANDLE;
+    VkResult result = vkCreateInstance(&instanceInfo, nullptr, &instance);
+    if (result != VK_SUCCESS) {
+        std::cerr << "VULKAN_PROBE_ERROR|vkCreateInstance:" << resultName(result) << '\n';
+        return 1;
+    }
+
+    std::uint32_t physicalCount = 0;
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, nullptr);
+    if (result != VK_SUCCESS || physicalCount == 0) {
+        std::cerr << "VULKAN_PROBE_ERROR|no Vulkan physical devices:"
+                  << resultName(result) << '\n';
+        vkDestroyInstance(instance, nullptr);
+        return 1;
+    }
+
+    std::vector<VkPhysicalDevice> physicalDevices(physicalCount);
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, physicalDevices.data());
+    if (result != VK_SUCCESS) {
+        std::cerr << "VULKAN_PROBE_ERROR|vkEnumeratePhysicalDevices:"
+                  << resultName(result) << '\n';
+        vkDestroyInstance(instance, nullptr);
+        return 1;
+    }
+
+    std::uint32_t reportedDevices = 0;
+    for (VkPhysicalDevice physical : physicalDevices) {
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical, &properties);
+        if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
+
+        std::uint32_t extensionCount = 0;
+        result = vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, nullptr);
+        if (result != VK_SUCCESS) {
+            std::cerr << "VULKAN_PROBE_ERROR|vkEnumerateDeviceExtensionProperties:"
+                      << resultName(result) << '\n';
+            vkDestroyInstance(instance, nullptr);
+            return 1;
+        }
+
+        std::vector<VkExtensionProperties> extensions(extensionCount);
+        if (extensionCount > 0) {
+            result = vkEnumerateDeviceExtensionProperties(
+                physical, nullptr, &extensionCount, extensions.data()
+            );
+            if (result != VK_SUCCESS) {
+                std::cerr << "VULKAN_PROBE_ERROR|read device extensions:"
+                          << resultName(result) << '\n';
+                vkDestroyInstance(instance, nullptr);
+                return 1;
+            }
+        }
+
+        bool computeQueue = false;
+        std::uint32_t familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, nullptr);
+        std::vector<VkQueueFamilyProperties> families(familyCount);
+        if (familyCount > 0) {
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, families.data());
+            for (const VkQueueFamilyProperties& family : families) {
+                if (family.queueCount > 0 && (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0) {
+                    computeQueue = true;
+                    break;
+                }
+            }
+        }
+
+        const bool videoQueueExtension = hasDeviceExtension(extensions, "VK_KHR_video_queue");
+        const bool videoDecodeQueueExtension =
+            hasDeviceExtension(extensions, "VK_KHR_video_decode_queue");
+        const bool h264DecodeExtension =
+            hasDeviceExtension(extensions, "VK_KHR_video_decode_h264");
+        bool h264DecodeQueue = false;
+        H264ProfileProbe baseline{};
+        H264ProfileProbe mainProfile{};
+        H264ProfileProbe high{};
+#if defined(VK_KHR_video_queue) && defined(VK_KHR_video_decode_queue) && defined(VK_KHR_video_decode_h264)
+        if (instance11 && properties.apiVersion >= VK_API_VERSION_1_1 &&
+            videoQueueExtension && videoDecodeQueueExtension && h264DecodeExtension) {
+            const auto getQueueFamilyProperties2 =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties2>(
+                    vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceQueueFamilyProperties2")
+                );
+            const auto getVideoCapabilities =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR>(
+                    vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceVideoCapabilitiesKHR")
+                );
+            const auto getVideoFormats =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceVideoFormatPropertiesKHR>(
+                    vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceVideoFormatPropertiesKHR")
+                );
+
+            if (getQueueFamilyProperties2 != nullptr &&
+                getVideoCapabilities != nullptr && getVideoFormats != nullptr) {
+                std::vector<VkQueueFamilyProperties2> familyProperties2(familyCount);
+                std::vector<VkQueueFamilyVideoPropertiesKHR> videoProperties(familyCount);
+                for (std::uint32_t index = 0; index < familyCount; ++index) {
+                    familyProperties2[index].sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2;
+                    videoProperties[index].sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_VIDEO_PROPERTIES_KHR;
+                    familyProperties2[index].pNext = &videoProperties[index];
+                }
+                if (familyCount > 0) {
+                    getQueueFamilyProperties2(physical, &familyCount, familyProperties2.data());
+                    for (std::uint32_t index = 0; index < familyCount; ++index) {
+                        const VkQueueFamilyProperties& queue = familyProperties2[index].queueFamilyProperties;
+                        if (queue.queueCount > 0 &&
+                            (queue.queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) != 0 &&
+                            (videoProperties[index].videoCodecOperations &
+                             VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR) != 0) {
+                            h264DecodeQueue = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (h264DecodeQueue) {
+                    baseline = probeH264Profile(
+                        physical, getVideoCapabilities, getVideoFormats,
+                        STD_VIDEO_H264_PROFILE_IDC_BASELINE
+                    );
+                    mainProfile = probeH264Profile(
+                        physical, getVideoCapabilities, getVideoFormats,
+                        STD_VIDEO_H264_PROFILE_IDC_MAIN
+                    );
+                    high = probeH264Profile(
+                        physical, getVideoCapabilities, getVideoFormats,
+                        STD_VIDEO_H264_PROFILE_IDC_HIGH
+                    );
+                }
+            }
+        }
+#endif
+        const bool h264DecodeReady =
+            computeQueue && h264DecodeQueue &&
+            ((baseline.supported && baseline.sampled420) ||
+             (mainProfile.supported && mainProfile.sampled420) ||
+             (high.supported && high.sampled420));
+
+        std::cout << "VULKAN_GPU|"
+                  << properties.deviceName
+                  << "|api=" << VK_VERSION_MAJOR(properties.apiVersion)
+                  << '.' << VK_VERSION_MINOR(properties.apiVersion)
+                  << '.' << VK_VERSION_PATCH(properties.apiVersion)
+                  << "|compute_queue=" << (computeQueue ? 1 : 0)
+                  << "|video_queue_ext=" << (videoQueueExtension ? 1 : 0)
+                  << "|video_decode_queue_ext=" << (videoDecodeQueueExtension ? 1 : 0)
+                  << "|h264_decode_ext=" << (h264DecodeExtension ? 1 : 0)
+                  << "|h264_decode_queue=" << (h264DecodeQueue ? 1 : 0)
+                  << "|h264_baseline_420_8bit=" << ((baseline.supported && baseline.sampled420) ? 1 : 0)
+                  << "|h264_main_420_8bit=" << ((mainProfile.supported && mainProfile.sampled420) ? 1 : 0)
+                  << "|h264_high_420_8bit=" << ((high.supported && high.sampled420) ? 1 : 0)
+                  << "|h264_decode_ready=" << (h264DecodeReady ? 1 : 0)
+                  << "|h264_high_max_level=" << high.maxLevel
+                  << "|h264_high_max_extent=" << high.maxWidth << 'x' << high.maxHeight
+                  << '\n';
+        if (h264DecodeReady) {
+            std::cout << "VULKAN_VIDEO_H264_READY|" << properties.deviceName << '\n';
+        }
+        ++reportedDevices;
+    }
+
+    vkDestroyInstance(instance, nullptr);
+    if (reportedDevices == 0) {
+        std::cerr << "VULKAN_PROBE_ERROR|no non-CPU Vulkan physical device found\n";
+        return 1;
+    }
+    return 0;
+}
+
 void printUsage() {
-    std::cerr << "Usage: chiru-media-vulkan resize-rgba SOURCE_WIDTH SOURCE_HEIGHT "
+    std::cerr << "Usage: chiru-media-vulkan probe\n"
+                 "   or: chiru-media-vulkan resize-rgba SOURCE_WIDTH SOURCE_HEIGHT "
                  "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y\n"
                  "   or: chiru-media-vulkan resize-rgba-batch SOURCE_WIDTH SOURCE_HEIGHT "
                  "CONTENT_WIDTH CONTENT_HEIGHT OFFSET_X OFFSET_Y FRAME_COUNT\n";
@@ -422,6 +714,8 @@ void printUsage() {
 int main(int argc, char** argv) {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+
+    if (argc == 2 && std::string(argv[1]) == "probe") return probeVulkanCapabilities();
 
     const bool singleFrame = argc == 8 && std::string(argv[1]) == "resize-rgba";
     const bool batchFrames = argc == 9 && std::string(argv[1]) == "resize-rgba-batch";

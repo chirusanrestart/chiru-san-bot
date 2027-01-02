@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gen2brain/vpx/webp"
@@ -209,5 +210,34 @@ func TestDecodeImageReadsWebPInput(t *testing.T) {
 	}
 	if decoded.Bounds().Dx() != 5 || decoded.Bounds().Dy() != 3 {
 		t.Fatalf("expected 5x3 source bounds, got %v", decoded.Bounds())
+	}
+}
+
+
+func TestConvertGPUStickerRequiresVulkanInsteadOfUsingCPUResize(t *testing.T) {
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "source.png")
+	outputPath := filepath.Join(dir, "sticker.webp")
+	source := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	source.SetNRGBA(1, 0, color.NRGBA{R: 240, G: 30, B: 20, A: 255})
+
+	file, err := os.Create(inputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CHIRU_MEDIA_VULKAN_BIN", filepath.Join(dir, "missing-vulkan-helper"))
+	if _, err := convertGPUStickerToWebP(inputPath, outputPath, 80); err == nil ||
+		!strings.Contains(err.Error(), "Vulkan GPU resize is required") {
+		t.Fatalf("expected hard Vulkan failure instead of CPU fallback, got %v", err)
+	}
+	if _, err := os.Stat(outputPath); !os.IsNotExist(err) {
+		t.Fatalf("output must not exist after Vulkan failure, stat error=%v", err)
 	}
 }

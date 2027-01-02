@@ -1,24 +1,41 @@
-name: Build Ruby for Termux Android ARMv7
+name: Build Ruby for Termux Android ARM
 
 on:
   push:
     branches:
       - feat/chiru-media-engine-go
       - test/instagram-video-remux-first
+      - test/go-webp-h264-integration
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ruby-termux-armv7-${{ github.ref }}
-  queue: max
+  group: ruby-termux-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build and verify Ruby ARMv7 package
+    name: Build and verify Ruby Termux ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - termux_arch: arm
+            deb_arch: arm
+            elf_class: ELF32
+            elf_machine: ARM
+            asset_suffix: armv7
+            label: Android ARMv7
+          - termux_arch: aarch64
+            deb_arch: aarch64
+            elf_class: ELF64
+            elf_machine: AArch64
+            asset_suffix: arm64
+            label: Android ARM64
     steps:
       - name: Checkout official Termux package recipes
         uses: actions/checkout@v7
@@ -27,15 +44,20 @@ jobs:
           ref: master
           path: termux-packages
 
-      - name: Build Ruby for Android ARMv7
+      - name: Build Ruby for Android
         working-directory: termux-packages
         env:
           CI: "true"
-          CONTAINER_NAME: termux-ruby-armv7
-        run: ./scripts/run-docker.sh ./build-package.sh -a arm -I ruby
+          CONTAINER_NAME: termux-ruby-${{ matrix.asset_suffix }}
+        run: ./scripts/run-docker.sh ./build-package.sh -a "${{ matrix.termux_arch }}" -I ruby
 
       - name: Verify and package the Ruby build
         shell: bash
+        env:
+          EXPECTED_DEB_ARCH: ${{ matrix.deb_arch }}
+          EXPECTED_ELF_CLASS: ${{ matrix.elf_class }}
+          EXPECTED_ELF_MACHINE: ${{ matrix.elf_machine }}
+          ASSET_SUFFIX: ${{ matrix.asset_suffix }}
         run: |
           set -euo pipefail
           mapfile -t packages < <(find termux-packages -type f -name 'ruby_*.deb' -print)
@@ -48,57 +70,75 @@ jobs:
           package="${packages[0]}"
           architecture="$(dpkg-deb -f "$package" Architecture)"
           version="$(dpkg-deb -f "$package" Version)"
-          test "$architecture" = "arm"
+          test "$architecture" = "$EXPECTED_DEB_ARCH"
 
-          extracted="$RUNNER_TEMP/ruby-armv7-root"
+          extracted="$RUNNER_TEMP/ruby-root"
           mkdir -p "$extracted" release-assets
           dpkg-deb -x "$package" "$extracted"
           ruby_bin="$(find "$extracted" -type f -name ruby -print -quit)"
           test -n "$ruby_bin"
           header="$(readelf -h "$ruby_bin")"
           printf '%s\\n' "$header"
-          grep -q 'Class:.*ELF32' <<< "$header"
-          grep -q 'Machine:.*ARM' <<< "$header"
+          grep -q "Class:.*$EXPECTED_ELF_CLASS" <<< "$header"
+          grep -q "Machine:.*$EXPECTED_ELF_MACHINE" <<< "$header"
 
-          cp "$package" release-assets/ruby-termux-armv7.deb
+          asset="ruby-termux-$ASSET_SUFFIX.deb"
+          cp "$package" "release-assets/$asset"
           {
             echo "package=ruby"
             echo "version=$version"
             echo "debian_architecture=$architecture"
-            echo "elf_class=ELF32"
-            echo "elf_machine=ARM"
+            echo "elf_class=$EXPECTED_ELF_CLASS"
+            echo "elf_machine=$EXPECTED_ELF_MACHINE"
             echo "termux_packages_commit=$(git -C termux-packages rev-parse HEAD)"
-            echo "target=Termux Android 32-bit ARM (arm)"
-          } > release-assets/build-info.txt
+            echo "target=Termux Android $ASSET_SUFFIX"
+          } > release-assets/build-info-$ASSET_SUFFIX.txt
           cd release-assets
-          sha256sum ruby-termux-armv7.deb build-info.txt > SHA256SUMS
+          sha256sum "$asset" "build-info-$ASSET_SUFFIX.txt" > "SHA256SUMS-$ASSET_SUFFIX"
 
       - name: Upload verified Ruby package
         uses: actions/upload-artifact@v7
         with:
-          name: ruby-termux-armv7
+          name: ruby-termux-${{ matrix.asset_suffix }}
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
 
   publish-test-release:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download Ruby package
+      - name: Download both verified Ruby packages
         uses: actions/download-artifact@v7
         with:
-          name: ruby-termux-armv7
+          pattern: ruby-termux-*
           path: release-assets
+          merge-multiple: true
 
-      - name: Publish verified Termux Ruby package
+      - name: Verify complete Ruby release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-assets/ruby-termux-armv7.deb
+          test -s release-assets/ruby-termux-arm64.deb
+          test -s release-assets/SHA256SUMS-armv7
+          test -s release-assets/SHA256SUMS-arm64
+          (
+            cd release-assets
+            sha256sum -c SHA256SUMS-armv7
+            sha256sum -c SHA256SUMS-arm64
+            cat SHA256SUMS-armv7 SHA256SUMS-arm64 > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Publish verified Termux Ruby packages
         uses: softprops/action-gh-release@v3
         with:
           tag_name: chiru-ruby-termux-${{ github.sha }}
-          name: Chiru Termux Ruby ARMv7 test ${{ github.sha }}
+          name: Chiru Termux Ruby ARMv7 + ARM64 test ${{ github.sha }}
           prerelease: true
           make_latest: false
           files: release-assets/*

@@ -6,16 +6,18 @@ on:
       - feat/chiru-media-engine-go
       - integrate/go-gomaxprocs-media-cache-v2
       - test/instagram-video-remux-first
+      - test/go-webp-h264-integration
   pull_request:
     branches:
       - integrate/go-gomaxprocs-media-cache-v2
+      - test/instagram-video-remux-first
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: chiru-media-engine-${{ github.workflow }}-${{ github.ref }}
+  group: chiru-media-engine-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   queue: max
 
 jobs:
@@ -90,10 +92,12 @@ jobs:
         run: go mod tidy
 
       - name: Test media engine CLI contract
-        run: node --test tests/mediaEngineCli.test.js
+        run: node --test tests/mediaEngineCli.test.js tests/videoStickerBackend.test.js
 
       - name: Test Go packages
         working-directory: media-engine
+        env:
+          RUN_GO_VIDEO_STICKER_INTEGRATION: "1"
         run: go test ./...
 
       - name: Test pure-Go fallback build
@@ -140,8 +144,8 @@ jobs:
             goarch: arm64
             goarm: ""
             tags: ""
-            cgo_enabled: "0"
-            ndk_target: ""
+            cgo_enabled: "1"
+            ndk_target: aarch64-linux-android24
             artifact: android-arm64
           - name: Linux ARMv7
             goos: linux
@@ -198,6 +202,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y glslang-tools
+
+      - name: Install Linux Vulkan build dependencies
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev glslang-tools
 
       - name: Build standalone media engine
         working-directory: media-engine
@@ -258,6 +268,32 @@ jobs:
         with:
           name: chiru-media-engine-vulkan-${{ matrix.artifact }}
           path: media-engine/dist/chiru-media-vulkan-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build Linux AMD64 Vulkan resize helper
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          glslangValidator -V --target-env vulkan1.0 \
+            media-engine/vulkan/resize.comp \
+            -o media-engine/vulkan/resize.spv
+          python3 media-engine/vulkan/embed_spirv.py \
+            media-engine/vulkan/resize.spv \
+            media-engine/vulkan/resize_spv.h
+          cmake -S media-engine/vulkan -B build/vulkan/linux-amd64 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/vulkan/linux-amd64 --target chiru-media-vulkan --parallel "$(nproc)"
+          install -m 755 build/vulkan/linux-amd64/chiru-media-vulkan \
+            media-engine/dist/chiru-media-vulkan-linux-amd64
+
+      - name: Upload Linux AMD64 Vulkan helper
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        uses: actions/upload-artifact@v6
+        with:
+          name: chiru-media-engine-vulkan-linux-amd64
+          path: media-engine/dist/chiru-media-vulkan-linux-amd64
           if-no-files-found: error
           retention-days: 14
 
@@ -349,7 +385,7 @@ jobs:
           retention-days: 14
   publish-test-release:
     name: Publish checksum-verified test binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/integrate/go-gomaxprocs-media-cache-v2' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
     needs:
       - build
       - build-mp4v2-remux

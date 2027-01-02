@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -424,13 +425,20 @@ func resolveVulkanHelperPath() string {
 		return filepath.Clean(configured)
 	}
 
+	helperName := "chiru-media-vulkan"
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		helperName = "chiru-media-vulkan-linux-amd64"
+	}
+	if runtime.GOOS == "windows" {
+		helperName = "chiru-media-vulkan.exe"
+	}
 	if executable, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(executable), "chiru-media-vulkan")
+		sibling := filepath.Join(filepath.Dir(executable), helperName)
 		if info, statErr := os.Stat(sibling); statErr == nil && info.Mode().IsRegular() {
 			return sibling
 		}
 	}
-	return filepath.Join("media-engine", "dist", "chiru-media-vulkan")
+	return filepath.Join("media-engine", "dist", helperName)
 }
 
 func resizeWithVulkan(source *image.NRGBA, contentWidth, contentHeight, offsetX, offsetY int) (*image.NRGBA, string, error) {
@@ -513,23 +521,13 @@ func convertGPUStickerToWebP(inputPath, outputPath string, quality int) (string,
 		return "", fmt.Errorf("calculate sticker geometry: %w", err)
 	}
 
-	fitted, device, vulkanErr := resizeWithVulkan(
+	fitted, device, err := resizeWithVulkan(
 		source, contentWidth, contentHeight, offsetX, offsetY,
 	)
-	report := ""
-	if vulkanErr != nil {
-		fitted, err = fitToSquare(decoded, stickerSize)
-		if err != nil {
-			return "", fmt.Errorf("CPU fallback after Vulkan failure: %w", err)
-		}
-		reason := strings.Join(strings.Fields(vulkanErr.Error()), " ")
-		if len(reason) > 180 {
-			reason = reason[:180]
-		}
-		report = "backend=CPU; fallback=" + reason
-	} else {
-		report = "backend=Vulkan-GPU; device=" + device
+	if err != nil {
+		return "", fmt.Errorf("Vulkan GPU resize is required: %w", err)
 	}
+	report := fmt.Sprintf("backend=Vulkan-GPU; device=%s; encoder=Go-WebP", device)
 
 	err = writeAtomically(outputPath, func(dst io.Writer) error {
 		return webp.Encode(dst, fitted, webp.EncodeOptions{

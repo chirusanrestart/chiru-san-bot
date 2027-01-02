@@ -27,6 +27,26 @@ func convertGIFToAnimatedWebP(inputPath, outputPath string, quality int) error {
 	if quality < 1 || quality > 100 {
 		return fmt.Errorf("quality must be from 1 to 100, got %d", quality)
 	}
+	var lastErr error
+	for _, attemptQuality := range adaptiveWebPQualities(quality) {
+		err := convertGIFToAnimatedWebPAtQuality(inputPath, outputPath, attemptQuality)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !errors.Is(err, errAnimatedWebPOutputLimit) {
+			return err
+		}
+	}
+	return fmt.Errorf("GIF still exceeds %d bytes after adaptive quality attempts: %w", maxAnimatedStickerOutput, lastErr)
+}
+
+var errAnimatedWebPOutputLimit = errors.New("animated WebP output exceeds byte limit")
+
+func convertGIFToAnimatedWebPAtQuality(inputPath, outputPath string, quality int) error {
+	if quality < 1 || quality > 100 {
+		return fmt.Errorf("quality must be from 1 to 100, got %d", quality)
+	}
 
 	info, err := os.Stat(inputPath)
 	if err != nil {
@@ -155,7 +175,7 @@ func convertGIFToAnimatedWebP(inputPath, outputPath string, quality int) error {
 	}
 	if outputInfo.Size() <= 0 || outputInfo.Size() > maxAnimatedStickerOutput {
 		_ = os.Remove(outputPath)
-		return fmt.Errorf("animated WebP output is %d bytes; limit is %d", outputInfo.Size(), maxAnimatedStickerOutput)
+		return fmt.Errorf("%w: output is %d bytes; limit is %d", errAnimatedWebPOutputLimit, outputInfo.Size(), maxAnimatedStickerOutput)
 	}
 	return nil
 }

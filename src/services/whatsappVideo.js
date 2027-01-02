@@ -2,6 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SERVICE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_MP4_REMUX_PATH = path.resolve(SERVICE_DIRECTORY, "../../media-engine/dist/chiru-mp4-remux");
 
 function run(command, args, { timeoutMs = 180_000, maxOutputBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -99,7 +103,7 @@ export async function prepareWhatsAppVideo(inputPath, options = {}) {
   const ffprobePath = options.ffprobePath || process.env.FFPROBE_PATH || "ffprobe";
   const mp4RemuxPath = options.mp4RemuxPath ||
     process.env.CHIRU_MP4_REMUX_BIN ||
-    path.resolve("media-engine/dist/chiru-mp4-remux");
+    DEFAULT_MP4_REMUX_PATH;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0
     ? options.timeoutMs
     : 180_000;

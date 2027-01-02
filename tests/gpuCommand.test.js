@@ -2,99 +2,137 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { deflateSync } from "node:zlib";
 import test from "node:test";
 
 import { createGpuCommand } from "../src/commands/member/gpu.js";
-import { runMediaEngine } from "../src/services/mediaEngine.js";
 
-const gpuCommand = createGpuCommand({
-    async downloadMediaToFile(source, type, filePath) {
-        assert.equal(type, "image");
-        await writeFile(filePath, await source.__whatsmeowDownload());
-    },
-    runMediaEngine,
-    async addStickerMetadataBuffer(buffer) {
-        return buffer;
-    }
-});
-
-const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-function crc32(buffer) {
-    let crc = 0xffffffff;
-    for (const byte of buffer) {
-        crc ^= byte;
-        for (let bit = 0; bit < 8; bit++) {
-            crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+function createSocket(sent) {
+    return {
+        async sendMessage(jid, payload, options) {
+            sent.push({ jid, payload, options });
+            return { key: { id: String(sent.length) } };
         }
-    }
-    return (crc ^ 0xffffffff) >>> 0;
+    };
 }
 
-function pngChunk(type, data) {
-    const typeBuffer = Buffer.from(type, "ascii");
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const checksum = Buffer.alloc(4);
-    checksum.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])));
-    return Buffer.concat([length, typeBuffer, data, checksum]);
-}
-
-function makeRgbaPng() {
-    const header = Buffer.alloc(13);
-    header.writeUInt32BE(2, 0);
-    header.writeUInt32BE(1, 4);
-    header[8] = 8;
-    header[9] = 6;
-    const pixels = Buffer.from([0, 240, 30, 20, 255, 20, 40, 220, 128]);
-    return Buffer.concat([
-        PNG_SIGNATURE,
-        pngChunk("IHDR", header),
-        pngChunk("IDAT", deflateSync(pixels)),
-        pngChunk("IEND", Buffer.alloc(0))
-    ]);
-}
-
-test(".gpu converts one attached still image and reports the CPU fallback", async () => {
-    const previousVulkanBinary = process.env.CHIRU_MEDIA_VULKAN_BIN;
-    process.env.CHIRU_MEDIA_VULKAN_BIN = path.join(os.tmpdir(), "chiru-vulkan-helper-intentionally-missing");
-    const originalCwd = process.cwd();
-    const workingDirectory = await mkdtemp(path.join(os.tmpdir(), "chiru gpu command "));
-
+async function withWorkingDirectory(run) {
+    const previousCwd = process.cwd();
+    const workingDirectory = await mkdtemp(path.join(os.tmpdir(), "chiru-gpu-command-"));
     try {
         process.chdir(workingDirectory);
+        await run(workingDirectory);
+    } finally {
+        process.chdir(previousCwd);
+        await rm(workingDirectory, { recursive: true, force: true });
+    }
+}
+
+test(".gpu creates a static WebP sticker using the Vulkan image command", async () => {
+    await withWorkingDirectory(async () => {
+        const calls = [];
         const sent = [];
-        const message = {
+        const command = createGpuCommand({
+            async downloadMediaToFile(source, type, filePath) {
+                assert.equal(type, "image");
+                await writeFile(filePath, Buffer.from("image-source"));
+            },
+            async runMediaEngine(name, args) {
+                calls.push({ name, args });
+                assert.equal(name, "gpu-sticker-webp");
+                await writeFile(args[1], Buffer.from("RIFF0000WEBP"));
+                return "backend=Vulkan-GPU; device=PowerVR Test; encoder=Go-WebP";
+            },
+            async addStickerMetadataBuffer(buffer) {
+                return Buffer.concat([buffer, Buffer.from("metadata")]);
+            }
+        });
+
+        await command.execute(createSocket(sent), {
             key: { remoteJid: "123@s.whatsapp.net" },
-            pushName: "Teste GPU",
+            pushName: "GPU Test",
+            message: { imageMessage: { mimetype: "image/png" } }
+        });
+
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].args.length, 3);
+        assert.equal(calls[0].args[2], "80");
+        const sticker = sent.find(item => Buffer.isBuffer(item.payload.sticker));
+        assert.ok(sticker, "expected a static sticker to be sent");
+        assert.equal(sticker.payload.isAnimated, false);
+        assert.equal(sticker.payload.sticker.toString("ascii", 0, 4), "RIFF");
+        assert.ok(sent.some(item => String(item.payload.text).includes("encoder=Go-WebP")));
+    });
+});
+
+test(".gpu creates an animated WebP sticker and requires GPU video mode", async () => {
+    await withWorkingDirectory(async () => {
+        const calls = [];
+        const sent = [];
+        const command = createGpuCommand({
+            async downloadMediaToFile(source, type, filePath) {
+                assert.equal(type, "video");
+                await writeFile(filePath, Buffer.from("video-source"));
+            },
+            async runMediaEngine(name, args) {
+                calls.push({ name, args });
+                assert.equal(name, "video-sticker-webp");
+                await writeFile(args[1], Buffer.from("RIFF0000WEBP"));
+                return "backend=Vulkan-GPU; decoder=Android-MediaCodec; encoder=Go-WebP; frames=12; gpu_frames=12; cpu_frames=0";
+            },
+            async addStickerMetadataBuffer(buffer) {
+                return buffer;
+            }
+        });
+
+        await command.execute(createSocket(sent), {
+            key: { remoteJid: "123@s.whatsapp.net" },
+            pushName: "GPU Video Test",
             message: {
-                imageMessage: {
-                    mimetype: "image/png",
-                    async __whatsmeowDownload() { return makeRgbaPng(); }
+                extendedTextMessage: {
+                    contextInfo: {
+                        quotedMessage: {
+                            videoMessage: {
+                                mimetype: "video/mp4",
+                                async __whatsmeowDownload() { return Buffer.from("video-source"); }
+                            }
+                        }
+                    }
                 }
             }
-        };
-        const sock = {
-            async sendMessage(jid, payload, options) {
-                sent.push({ jid, payload, options });
-                return { key: { id: String(sent.length) } };
+        });
+
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].args.length, 5);
+        assert.equal(calls[0].args[3], "995904");
+        assert.equal(calls[0].args[4], "gpu");
+        const sticker = sent.find(item => Buffer.isBuffer(item.payload.sticker));
+        assert.ok(sticker, "expected an animated sticker to be sent");
+        assert.equal(sticker.payload.isAnimated, true);
+        assert.ok(sent.some(item => String(item.payload.text).includes("encoder=Go-WebP")));
+    });
+});
+
+test(".gpu does not send a sticker when Vulkan processing fails", async () => {
+    await withWorkingDirectory(async () => {
+        const sent = [];
+        const command = createGpuCommand({
+            async downloadMediaToFile(source, type, filePath) {
+                await writeFile(filePath, Buffer.from("image-source"));
+            },
+            async runMediaEngine() {
+                throw new Error("Vulkan GPU resize is required");
+            },
+            async addStickerMetadataBuffer(buffer) {
+                return buffer;
             }
-        };
+        });
 
-        await gpuCommand.execute(sock, message);
+        await command.execute(createSocket(sent), {
+            key: { remoteJid: "123@s.whatsapp.net" },
+            message: { imageMessage: { mimetype: "image/png" } }
+        });
 
-        const stickerMessage = sent.find(item => Buffer.isBuffer(item.payload.sticker));
-        assert.ok(stickerMessage, "expected a static sticker to be sent");
-        assert.equal(stickerMessage.payload.isAnimated, false);
-        assert.equal(stickerMessage.payload.sticker.toString("ascii", 0, 4), "RIFF");
-        assert.equal(stickerMessage.payload.sticker.toString("ascii", 8, 12), "WEBP");
-        assert.ok(sent.some(item => typeof item.payload.text === "string" &&
-            item.payload.text.includes("backend=CPU")));
-    } finally {
-        process.chdir(originalCwd);
-        await rm(workingDirectory, { recursive: true, force: true });
-        if (previousVulkanBinary === undefined) delete process.env.CHIRU_MEDIA_VULKAN_BIN;
-        else process.env.CHIRU_MEDIA_VULKAN_BIN = previousVulkanBinary;
-    }
+        assert.ok(!sent.some(item => Buffer.isBuffer(item.payload.sticker)));
+        assert.ok(sent.some(item => String(item.payload.text).includes("sem fallback")));
+    });
 });

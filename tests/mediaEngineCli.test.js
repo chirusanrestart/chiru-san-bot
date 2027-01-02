@@ -23,5 +23,6 @@ test("media engine CLI documents the static-image commands", () => {
     assert.match(result.stdout, /webp-to-png/);
     assert.match(result.stdout, /gpu-sticker-webp/);
     assert.match(result.stdout, /gif-sticker-webp/);
+    assert.match(result.stdout, /video-sticker-webp/);
     assert.match(result.stdout, /gpu-frame-batch/);
 });

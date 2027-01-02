@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import test from "node:test";
-import { runMediaEngine, tryMediaEngine } from "../src/services/mediaEngine.js";
+import { resolveMediaEngineTimeout, runMediaEngine, tryMediaEngine } from "../src/services/mediaEngine.js";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -45,6 +45,13 @@ function makeRgbaPng() {
         pngChunk("IEND", Buffer.alloc(0))
     ]);
 }
+
+test("video sticker conversion gets a longer timeout without changing other Go commands", () => {
+    assert.equal(resolveMediaEngineTimeout("video-sticker-webp"), 600_000);
+    assert.equal(resolveMediaEngineTimeout("gif-sticker-webp"), 120_000);
+    assert.equal(resolveMediaEngineTimeout("gpu-sticker-webp"), 120_000);
+    assert.equal(resolveMediaEngineTimeout("sticker-webp"), 120_000);
+});
 
 test("converts an image to WebP and back using argument-safe file paths", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "chiru media engine ; "));
@@ -89,6 +96,20 @@ test("reports a missing helper so callers can use the FFmpeg fallback", async ()
     }
 });
 
+test("Go video sticker command is accepted and reports a missing binary cleanly", async () => {
+    const previous = process.env.CHIRU_MEDIA_ENGINE_BIN;
+    process.env.CHIRU_MEDIA_ENGINE_BIN = path.join(os.tmpdir(), "chiru-media-engine-video-test-missing");
+    try {
+        assert.equal(
+            await tryMediaEngine("video-sticker-webp", ["source.mp4", "output.webp", "76"]),
+            false
+        );
+    } finally {
+        if (previous === undefined) delete process.env.CHIRU_MEDIA_ENGINE_BIN;
+        else process.env.CHIRU_MEDIA_ENGINE_BIN = previous;
+    }
+});
+
 test("rejects unsupported media engine commands", async () => {
     await assert.rejects(
         runMediaEngine("run-shell", []),
@@ -96,8 +117,7 @@ test("rejects unsupported media engine commands", async () => {
     );
 });
 
-
-test("GPU sticker CLI falls back to CPU when the Vulkan helper is missing", async () => {
+test("GPU sticker CLI rejects CPU resize when the Vulkan helper is missing", async () => {
     const previousVulkanBinary = process.env.CHIRU_MEDIA_VULKAN_BIN;
     process.env.CHIRU_MEDIA_VULKAN_BIN = path.join(os.tmpdir(), "chiru-vulkan-helper-intentionally-missing");
     const directory = await mkdtemp(path.join(os.tmpdir(), "chiru gpu media test "));
@@ -105,11 +125,11 @@ test("GPU sticker CLI falls back to CPU when the Vulkan helper is missing", asyn
     const output = path.join(directory, "gpu sticker.webp");
     try {
         await writeFile(input, makeRgbaPng());
-        const report = await runMediaEngine("gpu-sticker-webp", [input, output, "80"]);
-        assert.match(report, /backend=CPU/);
-        const webp = await readFile(output);
-        assert.equal(webp.toString("ascii", 0, 4), "RIFF");
-        assert.equal(webp.toString("ascii", 8, 12), "WEBP");
+        await assert.rejects(
+            runMediaEngine("gpu-sticker-webp", [input, output, "80"]),
+            /Vulkan GPU resize is required/
+        );
+        await assert.rejects(readFile(output), { code: "ENOENT" });
     } finally {
         await rm(directory, { recursive: true, force: true });
         if (previousVulkanBinary === undefined) delete process.env.CHIRU_MEDIA_VULKAN_BIN;

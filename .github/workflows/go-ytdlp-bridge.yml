@@ -6,6 +6,7 @@ on:
       - test/go-ytdlp-bridge
       - feat/chiru-media-engine-go
       - test/instagram-video-remux-first
+      - test/go-webp-h264-integration
   pull_request:
     branches:
       - feat/chiru-media-engine-go
@@ -252,7 +253,7 @@ jobs:
       - name: Verify Go bridge download and legacy migration
         shell: bash
         run: |
-          grep -Fq 'UTLS_RELEASE_TAG="chiru-utls-bridge-$COMMIT"' scripts/install-whatsmeow-termux.sh
+          grep -Fq 'download_release_asset "$UTLS_ARTIFACT_COMMIT" "chiru-utls-bridge" "$UTLS_BINARY_NAME"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-armv7"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'UTLS_BINARY_NAME="chiru-utls-bridge-android-arm64"' scripts/install-whatsmeow-termux.sh
           grep -Fq 'CHIRU_UTLS_YTDLP' scripts/install-whatsmeow-termux.sh
@@ -261,7 +262,7 @@ jobs:
 
   publish-test-release:
     name: Publish checksum-verified Go bridge binaries
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/test/go-ytdlp-bridge' || github.ref == 'refs/heads/feat/chiru-media-engine-go' || github.ref == 'refs/heads/test/instagram-video-remux-first' || github.ref == 'refs/heads/test/go-webp-h264-integration')
     needs:
       - go-tests
       - node-tests
