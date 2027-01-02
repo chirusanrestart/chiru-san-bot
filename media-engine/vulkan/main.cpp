@@ -422,7 +422,6 @@ bool hasDeviceExtension(
     return false;
 }
 
-#if defined(VK_KHR_video_queue) && defined(VK_KHR_video_decode_queue) && defined(VK_KHR_video_decode_h264)
 struct H264ProfileProbe {
     bool supported = false;
     bool sampled420 = false;
@@ -431,6 +430,7 @@ struct H264ProfileProbe {
     std::uint32_t maxHeight = 0;
 };
 
+#if defined(VK_KHR_video_queue) && defined(VK_KHR_video_decode_queue) && defined(VK_KHR_video_decode_h264)
 H264ProfileProbe probeH264Profile(
     VkPhysicalDevice physical,
     PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR getCapabilities,
@@ -666,7 +666,7 @@ int probeVulkanCapabilities() {
         }
 #endif
         const bool h264DecodeReady =
-            h264DecodeQueue &&
+            computeQueue && h264DecodeQueue &&
             ((baseline.supported && baseline.sampled420) ||
              (mainProfile.supported && mainProfile.sampled420) ||
              (high.supported && high.sampled420));
