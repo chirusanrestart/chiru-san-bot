@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log"
 	"os"
 	"strings"
 
@@ -136,6 +137,7 @@ func openVideoFrameDecoder(inputPath, selection string) (videoFrameDecoder, erro
 		if hardwareErr == nil {
 			return hardware, nil
 		}
+		log.Printf("chiru-media-engine: Android MediaCodec unavailable: %v; falling back to Go decoder", hardwareErr)
 		software, softwareErr := openGoVideoFrameDecoder(inputPath)
 		if softwareErr != nil {
 			return nil, fmt.Errorf("MediaCodec unavailable (%v); Go decoder: %w", hardwareErr, softwareErr)
