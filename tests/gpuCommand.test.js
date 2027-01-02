@@ -98,3 +98,69 @@ test(".gpu converts one attached still image and reports the CPU fallback", asyn
         else process.env.CHIRU_MEDIA_VULKAN_BIN = previousVulkanBinary;
     }
 });
+
+
+test(".gpu accepts a quoted video and routes frame resizing through the Vulkan video pipeline", async () => {
+    const originalCwd = process.cwd();
+    const workingDirectory = await mkdtemp(path.join(os.tmpdir(), "chiru gpu video command "));
+    const calls = [];
+    const sent = [];
+    const videoCommand = createGpuCommand({
+        async downloadMediaToFile(source, type, filePath) {
+            assert.equal(type, "video");
+            await writeFile(filePath, await source.__whatsmeowDownload());
+        },
+        async runMediaEngine(command, args) {
+            calls.push({ command, args });
+            await writeFile(args[1], Buffer.from("RIFF\\x04\\x00\\x00\\x00WEBP"));
+            return "backend=Vulkan-GPU; decoder=Android-MediaCodec; encoder=Go-WebP; frames=12; gpu_frames=12; cpu_frames=0";
+        },
+        async addStickerMetadataBuffer(buffer) {
+            return buffer;
+        }
+    });
+
+    try {
+        process.chdir(workingDirectory);
+        const message = {
+            key: { remoteJid: "123@s.whatsapp.net" },
+            pushName: "Teste Vulkan",
+            message: {
+                extendedTextMessage: {
+                    contextInfo: {
+                        quotedMessage: {
+                            videoMessage: {
+                                mimetype: "video/mp4",
+                                async __whatsmeowDownload() {
+                                    return Buffer.from("test-video");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        const sock = {
+            async sendMessage(jid, payload, options) {
+                sent.push({ jid, payload, options });
+                return { key: { id: String(sent.length) } };
+            }
+        };
+
+        await videoCommand.execute(sock, message);
+
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].command, "video-sticker-webp");
+        assert.equal(calls[0].args[2], "76");
+        assert.equal(calls[0].args[3], "995904");
+
+        const stickerMessage = sent.find(item => Buffer.isBuffer(item.payload.sticker));
+        assert.ok(stickerMessage, "expected an animated WebP sticker to be sent");
+        assert.equal(stickerMessage.payload.isAnimated, true);
+        assert.ok(sent.some(item => typeof item.payload.text === "string" &&
+            item.payload.text.includes("backend=Vulkan-GPU")));
+    } finally {
+        process.chdir(originalCwd);
+        await rm(workingDirectory, { recursive: true, force: true });
+    }
+});
