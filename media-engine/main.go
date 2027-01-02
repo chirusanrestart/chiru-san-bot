@@ -53,7 +53,7 @@ func run(args []string) error {
 		if args[1] == "image" {
 			fmt.Println("gpu_image_decode=not_implemented; no CPU decoder was invoked")
 		} else {
-			if strings.Contains(report, "h264_decode_ready=1") {
+			if strings.Contains(report, "VULKAN_VIDEO_H264_READY|") {
 				fmt.Println("gpu_video_decode_capability=available; H.264 4:2:0 8-bit profile and sampled decode output were reported by the driver")
 				fmt.Println("gpu_video_decode_backend=not_integrated; no MediaCodec or Go decoder was invoked")
 			} else {
