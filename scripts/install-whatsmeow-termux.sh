@@ -92,6 +92,7 @@ need_command node nodejs-lts
 need_command npm nodejs-lts
 need_command dpkg dpkg
 need_command sha256sum coreutils
+need_command unzip unzip
 
 node -e '
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -219,186 +220,38 @@ printf 'Commit de origem dos binários: %s\n' "$ARTIFACT_COMMIT"
 printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
 printf 'Commit de origem do Ruby: %s\n' "$RUBY_ARTIFACT_COMMIT"
 
-RELEASE_TAG="whatsmeow-test-$ARTIFACT_COMMIT"
-RELEASE_JSON="$TMP_DIR/release.json"
-printf 'Consultando a publicação pública da compilação...\n'
-RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RELEASE_TAG")" ||
-  fail "Falha de rede ao consultar a API pública do GitHub."
+download_actions_artifact() {
+  local commit="$1" workflow_id="$2" artifact_name="$3" output_path="$4" label="$5"
+  local runs_json="$TMP_DIR/${label}-runs.json" artifacts_json="$TMP_DIR/${label}-artifacts.json"
+  local run_id artifact_id artifact_digest zip_path entry actual_digest
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Commit inválido para $artifact_name."
+  printf "Localizando build Actions de %s no commit %s...\\n" "$label" "$commit"
+  api_get "$API/actions/workflows/$workflow_id/runs?head_sha=$commit&status=success&per_page=100" "$runs_json"
+  run_id="$(jq -er --arg sha "$commit" '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success")) | sort_by(.run_number) | last | .id' "$runs_json")" ||
+    fail "Não existe workflow concluído com sucesso para $label no commit $commit."
+  api_get "$API/actions/runs/$run_id/artifacts?per_page=100" "$artifacts_json"
+  artifact_id="$(jq -er --arg name "$artifact_name" '.artifacts[] | select(.name == $name and .expired == false) | .id' "$artifacts_json")" ||
+    fail "O build $label não contém $artifact_name ou o artefato expirou."
+  artifact_digest="$(jq -r --arg name "$artifact_name" '.artifacts[] | select(.name == $name and .expired == false) | .digest // empty' "$artifacts_json")"
+  zip_path="$TMP_DIR/${label}-${artifact_id}.zip"
+  printf "Baixando artefato Actions %s...\\n" "$artifact_name"
+  curl -fLsS "${API_HEADERS[@]}" "$API/actions/artifacts/$artifact_id/zip" -o "$zip_path" || fail "Falha ao baixar $artifact_name pela API do GitHub Actions."
+  if [[ "$artifact_digest" =~ ^sha256:[[:xdigit:]]{64}$ ]]; then
+    actual_digest="sha256:$(sha256sum "$zip_path" | cut -d " " -f 1)"
+    [ "$actual_digest" = "$artifact_digest" ] || fail "Checksum inválido no ZIP de $artifact_name."
+  fi
+  entry="$(unzip -Z1 "$zip_path" | awk -v name="$artifact_name" '$0 == name || $0 ~ ("/" name "$") { print; exit }')"
+  [ -n "$entry" ] || fail "O ZIP de $artifact_name não contém o arquivo esperado."
+  unzip -p "$zip_path" "$entry" > "$output_path" || fail "Falha ao extrair $artifact_name."
+  [ -s "$output_path" ] || fail "O arquivo extraído de $artifact_name está vazio."
+}
 
-if [ "$RELEASE_STATUS" = "404" ]; then
-  # GitHub pode retornar 404 no endpoint por tag mesmo quando a release já
-  # aparece na listagem pública. Tenta localizar a mesma tag pela coleção.
-  printf 'Endpoint por tag retornou 404; procurando a mesma tag na lista pública...\n'
-  api_get "$API/releases?per_page=100" "$TMP_DIR/releases.json"
-  jq -e --arg tag "$RELEASE_TAG" '
-    .[] | select(.tag_name == $tag)
-  ' "$TMP_DIR/releases.json" > "$RELEASE_JSON" ||
-    fail "A compilação $RELEASE_TAG não aparece na lista pública de releases."
-elif [ "$RELEASE_STATUS" != "200" ]; then
-  fail "A API pública do GitHub respondeu HTTP $RELEASE_STATUS ao consultar a release."
-fi
+download_actions_artifact "$ARTIFACT_COMMIT" 464720147 "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "whatsmeow"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "media-engine"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$VULKAN_HELPER_BINARY_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "mp4-remux"
 
-BINARY_URL="$(jq -er --arg name "$BINARY_NAME" '
-  .assets[] | select(.name == $name) | .browser_download_url
-' "$RELEASE_JSON" 2>/dev/null)" ||
-  fail "A compilação foi encontrada, mas o binário ainda não foi publicado. Aguarde o job 'Publish public Termux test binaries' terminar e execute novamente."
-
-CHECKSUM_URL="$(jq -er '
-  .assets[] | select(.name == "SHA256SUMS") | .browser_download_url
-' "$RELEASE_JSON" 2>/dev/null)" ||
-  fail "A publicação não contém o arquivo de checksums. Não vou instalar um binário sem validação."
-
-printf 'Baixando o binário público %s...\n' "$BINARY_NAME"
-curl -fLsS "$BINARY_URL" -o "$TMP_DIR/$BINARY_NAME" ||
-  fail "Não foi possível baixar o binário público da release."
-
-curl -fLsS "$CHECKSUM_URL" -o "$TMP_DIR/SHA256SUMS" ||
-  fail "Não foi possível baixar o arquivo de checksums."
-
-EXPECTED_SHA256="$(
-  awk -v name="$BINARY_NAME" '
-    NF >= 2 {
-      filename = $NF
-      sub(/\r$/, "", filename)
-      sub(/^\*/, "", filename)
-      while ((slash = index(filename, "/")) > 0) {
-        filename = substr(filename, slash + 1)
-      }
-      if (filename == name) {
-        print $1
-        exit
-      }
-    }
-  ' "$TMP_DIR/SHA256SUMS"
-)"
-[[ "$EXPECTED_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do binário $BINARY_NAME não foi encontrado ou é inválido."
-
-ACTUAL_SHA256="$(sha256sum "$TMP_DIR/$BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_SHA256" = "$EXPECTED_SHA256" ] ||
-  fail "O checksum do binário não confere. O arquivo baixado foi rejeitado."
-
-MEDIA_ENGINE_RELEASE_TAG="chiru-media-engine-$ARTIFACT_COMMIT"
-MEDIA_ENGINE_RELEASE_JSON="$TMP_DIR/media-engine-release.json"
-printf 'Consultando o motor multimídia compilado para o mesmo commit...\n'
-MEDIA_ENGINE_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$MEDIA_ENGINE_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$MEDIA_ENGINE_RELEASE_TAG")" ||
-  fail "Falha de rede ao consultar a release do Chiru Media Engine."
-
-if [ "$MEDIA_ENGINE_RELEASE_STATUS" = "404" ]; then
-  printf 'Release por tag ainda não localizada; consultando a lista pública...\n'
-  api_get "$API/releases?per_page=100" "$TMP_DIR/media-engine-releases.json"
-  jq -e --arg tag "$MEDIA_ENGINE_RELEASE_TAG" '
-    .[] | select(.tag_name == $tag)
-  ' "$TMP_DIR/media-engine-releases.json" > "$MEDIA_ENGINE_RELEASE_JSON" ||
-    fail "A compilação do motor multimídia $MEDIA_ENGINE_RELEASE_TAG ainda não foi publicada."
-elif [ "$MEDIA_ENGINE_RELEASE_STATUS" != "200" ]; then
-  fail "A API pública do GitHub respondeu HTTP $MEDIA_ENGINE_RELEASE_STATUS ao consultar o motor multimídia."
-fi
-
-MEDIA_ENGINE_BINARY_URL="$(jq -er --arg name "$MEDIA_ENGINE_BINARY_NAME" '
-  .assets[] | select(.name == $name) | .browser_download_url
-' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release foi encontrada, mas não contém $MEDIA_ENGINE_BINARY_NAME."
-
-MEDIA_ENGINE_CHECKSUM_URL="$(jq -er '
-  .assets[] | select(.name == "SHA256SUMS") | .browser_download_url
-' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release do motor multimídia não contém SHA256SUMS."
-
-printf 'Baixando o motor multimídia %s...\n' "$MEDIA_ENGINE_BINARY_NAME"
-curl -fLsS "$MEDIA_ENGINE_BINARY_URL" -o "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" ||
-  fail "Não foi possível baixar o motor multimídia."
-
-curl -fLsS "$MEDIA_ENGINE_CHECKSUM_URL" -o "$TMP_DIR/media-engine-SHA256SUMS" ||
-  fail "Não foi possível baixar o checksum do motor multimídia."
-
-EXPECTED_MEDIA_ENGINE_SHA256="$(
-  awk -v name="$MEDIA_ENGINE_BINARY_NAME" '
-    NF >= 2 {
-      filename = $NF
-      sub(/\r$/, "", filename)
-      sub(/^\*/, "", filename)
-      while ((slash = index(filename, "/")) > 0) {
-        filename = substr(filename, slash + 1)
-      }
-      if (filename == name) {
-        print $1
-        exit
-      }
-    }
-  ' "$TMP_DIR/media-engine-SHA256SUMS"
-)"
-[[ "$EXPECTED_MEDIA_ENGINE_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do motor multimídia está ausente ou inválido."
-
-ACTUAL_MEDIA_ENGINE_SHA256="$(sha256sum "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_MEDIA_ENGINE_SHA256" = "$EXPECTED_MEDIA_ENGINE_SHA256" ] ||
-  fail "O checksum do motor multimídia não confere. O arquivo foi rejeitado."
-
-VULKAN_HELPER_URL="$(jq -er --arg name "$VULKAN_HELPER_BINARY_NAME" '
-  .assets[] | select(.name == $name) | .browser_download_url
-' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release do Media Engine ainda não contém $VULKAN_HELPER_BINARY_NAME."
-
-printf 'Baixando o helper Vulkan %s...\n' "$VULKAN_HELPER_BINARY_NAME"
-curl -fLsS "$VULKAN_HELPER_URL" -o "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" ||
-  fail "Não foi possível baixar o helper Vulkan."
-
-EXPECTED_VULKAN_SHA256="$(
-  awk -v name="$VULKAN_HELPER_BINARY_NAME" '
-    NF >= 2 {
-      filename = $NF
-      sub(/\r$/, "", filename)
-      sub(/^\*/, "", filename)
-      while ((slash = index(filename, "/")) > 0) {
-        filename = substr(filename, slash + 1)
-      }
-      if (filename == name) {
-        print $1
-        exit
-      }
-    }
-  ' "$TMP_DIR/media-engine-SHA256SUMS"
-)"
-[[ "$EXPECTED_VULKAN_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do helper Vulkan está ausente ou inválido."
-
-ACTUAL_VULKAN_SHA256="$(sha256sum "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_VULKAN_SHA256" = "$EXPECTED_VULKAN_SHA256" ] ||
-  fail "O checksum do helper Vulkan não confere. O arquivo foi rejeitado."
-
-MP4_REMUX_BINARY_URL="$(jq -er --arg name "$MP4_REMUX_BINARY_NAME" '
-  .assets[] | select(.name == $name) | .browser_download_url
-' "$MEDIA_ENGINE_RELEASE_JSON" 2>/dev/null)" ||
-  fail "A release do Media Engine ainda não contém $MP4_REMUX_BINARY_NAME."
-
-printf 'Baixando o helper MP4v2 %s...\n' "$MP4_REMUX_BINARY_NAME"
-curl -fLsS "$MP4_REMUX_BINARY_URL" -o "$TMP_DIR/$MP4_REMUX_BINARY_NAME" ||
-  fail "Não foi possível baixar o helper MP4v2."
-
-EXPECTED_MP4_REMUX_SHA256="$(
-  awk -v name="$MP4_REMUX_BINARY_NAME" '
-    NF >= 2 {
-      filename = $NF
-      sub(/\r$/, "", filename)
-      sub(/^\*/, "", filename)
-      while ((slash = index(filename, "/")) > 0) {
-        filename = substr(filename, slash + 1)
-      }
-      if (filename == name) {
-        print $1
-        exit
-      }
-    }
-  ' "$TMP_DIR/media-engine-SHA256SUMS"
-)"
-[[ "$EXPECTED_MP4_REMUX_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-  fail "O checksum do helper MP4v2 está ausente ou inválido."
-
-ACTUAL_MP4_REMUX_SHA256="$(sha256sum "$TMP_DIR/$MP4_REMUX_BINARY_NAME" | cut -d ' ' -f 1)"
-[ "$ACTUAL_MP4_REMUX_SHA256" = "$EXPECTED_MP4_REMUX_SHA256" ] ||
-  fail "O checksum do helper MP4v2 não confere. O arquivo foi rejeitado."
-
+for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
 
 
 INSTALL_UTLS_BRIDGE=0
@@ -408,79 +261,11 @@ if [ "$EXISTING_TARGET" -eq 1 ] && [ -f "$TARGET/.env" ] &&
 fi
 
 if [ "$INSTALL_UTLS_BRIDGE" -eq 1 ]; then
-  UTLS_RELEASE_TAG="chiru-utls-bridge-$UTLS_ARTIFACT_COMMIT"
-  UTLS_RELEASE_JSON="$TMP_DIR/utls-release.json"
-  printf 'Consultando a ponte yt-dlp/uTLS Go pré-compilada...\\n'
-  UTLS_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$UTLS_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$UTLS_RELEASE_TAG")" ||
-    fail "Falha de rede ao consultar a release da ponte Go uTLS."
-
-  if [ "$UTLS_RELEASE_STATUS" = "404" ]; then
-    api_get "$API/releases?per_page=100" "$TMP_DIR/utls-releases.json"
-    jq -e --arg tag "$UTLS_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/utls-releases.json" > "$UTLS_RELEASE_JSON" ||
-      fail "A compilação da ponte Go uTLS $UTLS_RELEASE_TAG ainda não foi publicada. Aguarde o workflow Go uTLS yt-dlp bridge terminar e execute novamente."
-  elif [ "$UTLS_RELEASE_STATUS" != "200" ]; then
-    fail "A API pública do GitHub respondeu HTTP $UTLS_RELEASE_STATUS ao consultar a ponte Go uTLS."
-  fi
-
-  UTLS_BINARY_URL="$(jq -er --arg name "$UTLS_BINARY_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
-    fail "A release da ponte Go uTLS não contém $UTLS_BINARY_NAME."
-  UTLS_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$UTLS_RELEASE_JSON" 2>/dev/null)" ||
-    fail "A release da ponte Go uTLS não contém SHA256SUMS."
-
-  printf 'Baixando a ponte Go uTLS %s...\n' "$UTLS_BINARY_NAME"
-  curl -fLsS "$UTLS_BINARY_URL" -o "$TMP_DIR/$UTLS_BINARY_NAME" ||
-    fail "Não foi possível baixar a ponte Go uTLS."
-  curl -fLsS "$UTLS_CHECKSUM_URL" -o "$TMP_DIR/utls-SHA256SUMS" ||
-    fail "Não foi possível baixar os checksums da ponte Go uTLS."
-
-  EXPECTED_UTLS_SHA256="$(awk -v name="$UTLS_BINARY_NAME" '
-    NF >= 2 {
-      filename = $NF
-      sub(/\r$/, "", filename)
-      sub(/^\*/, "", filename)
-      while ((slash = index(filename, "/")) > 0) filename = substr(filename, slash + 1)
-      if (filename == name) { print $1; exit }
-    }
-  ' "$TMP_DIR/utls-SHA256SUMS")"
-  [[ "$EXPECTED_UTLS_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-    fail "O checksum da ponte Go uTLS está ausente ou inválido."
-  ACTUAL_UTLS_SHA256="$(sha256sum "$TMP_DIR/$UTLS_BINARY_NAME" | cut -d ' ' -f 1)"
-  [ "$ACTUAL_UTLS_SHA256" = "$EXPECTED_UTLS_SHA256" ] ||
-    fail "O checksum da ponte Go uTLS não confere. O arquivo foi rejeitado."
+  download_actions_artifact "$UTLS_ARTIFACT_COMMIT" 469719229 "$UTLS_BINARY_NAME" "$TMP_DIR/$UTLS_BINARY_NAME" "utls"
+  chmod 700 "$TMP_DIR/$UTLS_BINARY_NAME"
+fiif [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
+  download_actions_artifact "$RUBY_ARTIFACT_COMMIT" 467396140 "$RUBY_PACKAGE_NAME" "$TMP_DIR/$RUBY_PACKAGE_NAME" "ruby"
 fi
-if [ "$INSTALL_CUSTOM_RUBY" -eq 1 ]; then
-  RUBY_RELEASE_TAG="chiru-ruby-termux-$RUBY_ARTIFACT_COMMIT"
-  RUBY_RELEASE_JSON="$TMP_DIR/ruby-release.json"
-  printf 'Consultando o pacote Ruby Termux pré-compilado...\n'
-  RUBY_RELEASE_STATUS="$(curl -sS -L "${API_HEADERS[@]}" -o "$RUBY_RELEASE_JSON" -w '%{http_code}' "$API/releases/tags/$RUBY_RELEASE_TAG")" ||
-    fail "Falha de rede ao consultar a release Ruby Termux."
-
-  if [ "$RUBY_RELEASE_STATUS" = "404" ]; then
-    api_get "$API/releases?per_page=100" "$TMP_DIR/ruby-releases.json"
-    jq -e --arg tag "$RUBY_RELEASE_TAG" '.[] | select(.tag_name == $tag)' "$TMP_DIR/ruby-releases.json" > "$RUBY_RELEASE_JSON" ||
-      fail "O pacote Ruby ARMv7 $RUBY_RELEASE_TAG ainda não foi publicado. Aguarde o workflow Ruby terminar e execute novamente."
-  elif [ "$RUBY_RELEASE_STATUS" != "200" ]; then
-    fail "A API pública do GitHub respondeu HTTP $RUBY_RELEASE_STATUS ao consultar o pacote Ruby."
-  fi
-
-  RUBY_PACKAGE_URL="$(jq -er --arg name "$RUBY_PACKAGE_NAME" '.assets[] | select(.name == $name) | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
-    fail "A release Ruby não contém ruby-termux-armv7.deb."
-  RUBY_CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "$RUBY_RELEASE_JSON" 2>/dev/null)" ||
-    fail "A release Ruby não contém SHA256SUMS."
-
-  curl -fLsS "$RUBY_PACKAGE_URL" -o "$TMP_DIR/$RUBY_PACKAGE_NAME" ||
-    fail "Não foi possível baixar o pacote Ruby ARMv7."
-  curl -fLsS "$RUBY_CHECKSUM_URL" -o "$TMP_DIR/ruby-SHA256SUMS" ||
-    fail "Não foi possível baixar o checksum Ruby."
-
-  EXPECTED_RUBY_SHA256="$(awk -v name="$RUBY_PACKAGE_NAME" '$2 == name { print $1; exit }' "$TMP_DIR/ruby-SHA256SUMS")"
-  [[ "$EXPECTED_RUBY_SHA256" =~ ^[[:xdigit:]]{64}$ ]] ||
-    fail "O checksum do pacote Ruby está ausente ou inválido."
-  ACTUAL_RUBY_SHA256="$(sha256sum "$TMP_DIR/$RUBY_PACKAGE_NAME" | cut -d ' ' -f 1)"
-  [ "$ACTUAL_RUBY_SHA256" = "$EXPECTED_RUBY_SHA256" ] ||
-    fail "O checksum do pacote Ruby não confere. O pacote foi rejeitado."
-fi
-
 
 
 if [ "$EXISTING_TARGET" -eq 1 ]; then
