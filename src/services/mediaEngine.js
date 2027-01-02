@@ -20,6 +20,15 @@ export function resolveMediaEngineTimeout(command) {
         : DEFAULT_TIMEOUT_MS;
 }
 
+function forwardDiagnostics(output, writer) {
+    const diagnostics = String(output || "").trim();
+    if (!diagnostics) return;
+
+    for (const line of diagnostics.split(/\r?\n/)) {
+        writer(`[Media Engine] ${line}`);
+    }
+}
+
 function resolveBinaryPath() {
     const configured = process.env.CHIRU_MEDIA_ENGINE_BIN?.trim();
     if (configured) {
@@ -42,17 +51,27 @@ export async function runMediaEngine(command, args = []) {
         throw new TypeError("Media engine arguments must be an array of strings.");
     }
 
-    const { stdout } = await execFileAsync(
-        resolveBinaryPath(),
-        [command, ...args],
-        {
-            timeout: resolveMediaEngineTimeout(command),
-            maxBuffer: 4 * 1024 * 1024,
-            windowsHide: true
-        }
-    );
+    let result;
+    try {
+        result = await execFileAsync(
+            resolveBinaryPath(),
+            [command, ...args],
+            {
+                timeout: resolveMediaEngineTimeout(command),
+                maxBuffer: 4 * 1024 * 1024,
+                windowsHide: true
+            }
+        );
+    } catch (error) {
+        forwardDiagnostics(error?.stderr, console.error);
+        throw error;
+    }
 
-    return stdout;
+    // The Go binary writes backend selection and hardware-fallback details to stderr.
+    // Forward both streams so successful runs are just as observable as failures.
+    forwardDiagnostics(result.stderr, console.info);
+    forwardDiagnostics(result.stdout, console.info);
+    return result.stdout;
 }
 
 export async function tryMediaEngine(command, args = []) {
