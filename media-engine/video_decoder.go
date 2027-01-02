@@ -126,14 +126,7 @@ func openVideoFrameDecoder(inputPath, selection string) (videoFrameDecoder, erro
 	}
 	switch selection {
 	case "gpu":
-		if runtime.GOOS == "android" {
-			decoder, err := openMediaCodecVideoFrameDecoder(inputPath)
-			if err != nil {
-				return nil, fmt.Errorf("GPU sticker mode requires Android hardware MediaCodec; software fallback is disabled: %w", err)
-			}
-			return decoder, nil
-		}
-		return nil, errors.New("Vulkan Video H.264 decoder is not implemented for this platform yet; .gpu will not fall back to a CPU decoder")
+		return nil, errors.New("Vulkan Video H.264 decoder is not integrated yet; .gpu refuses MediaCodec and Go CPU decoding")
 	case "go":
 		return openGoVideoFrameDecoder(inputPath)
 	case "mediacodec":
