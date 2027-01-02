@@ -233,26 +233,16 @@ func convertGPUFrameBatchToWebP(inputPaths []string, outputDir string, quality i
 		return "", fmt.Errorf("calculate batch frame geometry: %w", err)
 	}
 
-	fittedFrames, device, vulkanErr := resizeRGBAFramesWithVulkan(
+	fittedFrames, device, err := resizeRGBAFramesWithVulkan(
 		frames, contentWidth, contentHeight, offsetX, offsetY,
 	)
-	report := ""
-	if vulkanErr != nil {
-		fittedFrames = make([]*image.NRGBA, len(frames))
-		for index, frame := range frames {
-			fittedFrames[index], err = fitToSquare(frame, stickerSize)
-			if err != nil {
-				return "", fmt.Errorf("CPU fallback for frame %d: %w", index+1, err)
-			}
-		}
-		reason := strings.Join(strings.Fields(vulkanErr.Error()), " ")
-		if len(reason) > 180 {
-			reason = reason[:180]
-		}
-		report = "backend=CPU; fallback=" + reason
-	} else {
-		report = fmt.Sprintf("backend=Vulkan-GPU; device=%s; frames=%d", device, len(fittedFrames))
+	if err != nil {
+		return "", fmt.Errorf("Vulkan GPU resize is required for every frame: %w", err)
 	}
+	report := fmt.Sprintf(
+		"backend=Vulkan-GPU; device=%s; frames=%d; encoder=Go-WebP",
+		device, len(fittedFrames),
+	)
 
 	for index, frame := range fittedFrames {
 		outputPath := filepath.Join(outputDir, frameWebPName(index))

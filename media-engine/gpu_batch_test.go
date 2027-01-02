@@ -125,7 +125,7 @@ func TestResizeRGBAFramesWithVulkanRejectsWrongFrameCount(t *testing.T) {
 	}
 }
 
-func TestConvertGPUFrameBatchFallsBackToCPUAndWritesWebPFrames(t *testing.T) {
+func TestConvertGPUFrameBatchFailsWithoutVulkanInsteadOfUsingCPUResize(t *testing.T) {
 	directory := t.TempDir()
 	inputPaths := make([]string, 2)
 	for index := range inputPaths {
@@ -144,28 +144,12 @@ func TestConvertGPUFrameBatchFallsBackToCPUAndWritesWebPFrames(t *testing.T) {
 
 	outputDir := filepath.Join(directory, "frames")
 	t.Setenv("CHIRU_MEDIA_VULKAN_BIN", filepath.Join(directory, "missing-vulkan-helper"))
-	report, err := convertGPUFrameBatchToWebP(inputPaths, outputDir, 80)
-	if err != nil {
-		t.Fatalf("convertGPUFrameBatchToWebP returned error: %v", err)
+	if _, err := convertGPUFrameBatchToWebP(inputPaths, outputDir, 80); err == nil ||
+		!strings.Contains(err.Error(), "Vulkan GPU resize is required") {
+		t.Fatalf("expected Vulkan failure without CPU fallback, got %v", err)
 	}
-	if !strings.HasPrefix(report, "backend=CPU;") {
-		t.Fatalf("expected CPU fallback report, got %q", report)
-	}
-
-	for index := range inputPaths {
-		outputPath := filepath.Join(outputDir, frameWebPName(index))
-		file, err := os.Open(outputPath)
-		if err != nil {
-			t.Fatalf("open output frame %d: %v", index, err)
-		}
-		config, err := webp.DecodeConfig(file)
-		_ = file.Close()
-		if err != nil {
-			t.Fatalf("decode output frame %d: %v", index, err)
-		}
-		if config.Width != stickerSize || config.Height != stickerSize {
-			t.Fatalf("frame %d has dimensions %dx%d", index, config.Width, config.Height)
-		}
+	if _, err := os.Stat(filepath.Join(outputDir, frameWebPName(0))); !os.IsNotExist(err) {
+		t.Fatalf("CPU fallback must not create output frames, stat error=%v", err)
 	}
 }
 

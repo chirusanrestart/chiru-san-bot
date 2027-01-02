@@ -480,3 +480,19 @@ func TestVideoWebPByteLimitWriterStopsBeforeExceedingBudget(t *testing.T) {
 		t.Fatalf("writer emitted unexpected bytes %q", output.String())
 	}
 }
+
+func TestResizeVideoFrameBatchRequiresVulkanWhenRequested(t *testing.T) {
+	t.Setenv("CHIRU_MEDIA_VULKAN_BIN", filepath.Join(t.TempDir(), "missing-vulkan-helper"))
+	frames := []*image.NRGBA{
+		image.NewNRGBA(image.Rect(0, 0, 8, 8)),
+		image.NewNRGBA(image.Rect(0, 0, 8, 8)),
+	}
+
+	resized, usedGPU, err := resizeVideoFrameBatch(frames, true)
+	if err == nil || !strings.Contains(err.Error(), "Vulkan GPU resize is required") {
+		t.Fatalf("expected strict Vulkan resize failure, got %v", err)
+	}
+	if usedGPU || resized != nil {
+		t.Fatalf("strict Vulkan failure must not return CPU-resized frames: gpu=%v frames=%d", usedGPU, len(resized))
+	}
+}

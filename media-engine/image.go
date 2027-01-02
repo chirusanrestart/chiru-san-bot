@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -424,13 +425,20 @@ func resolveVulkanHelperPath() string {
 		return filepath.Clean(configured)
 	}
 
+	helperName := "chiru-media-vulkan"
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		helperName = "chiru-media-vulkan-linux-amd64"
+	}
+	if runtime.GOOS == "windows" {
+		helperName = "chiru-media-vulkan.exe"
+	}
 	if executable, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(executable), "chiru-media-vulkan")
+		sibling := filepath.Join(filepath.Dir(executable), helperName)
 		if info, statErr := os.Stat(sibling); statErr == nil && info.Mode().IsRegular() {
 			return sibling
 		}
 	}
-	return filepath.Join("media-engine", "dist", "chiru-media-vulkan")
+	return filepath.Join("media-engine", "dist", helperName)
 }
 
 func resizeWithVulkan(source *image.NRGBA, contentWidth, contentHeight, offsetX, offsetY int) (*image.NRGBA, string, error) {

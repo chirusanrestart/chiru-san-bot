@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(chiru_media_vulkan LANGUAGES CXX)
 
-if(NOT ANDROID)
-    message(FATAL_ERROR "The Chiru Vulkan helper is built for Android targets only.")
-endif()
+# The helper uses the system Vulkan loader on Linux and the NDK loader on Android.
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resize_spv.h")
     message(FATAL_ERROR "resize_spv.h is missing. Compile resize.comp and embed SPIR-V first.")
 endif()

@@ -7,6 +7,7 @@ import (
 	"iter"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/go-avkit/avkit/container"
@@ -124,6 +125,15 @@ func openVideoFrameDecoder(inputPath, selection string) (videoFrameDecoder, erro
 		selection = "auto"
 	}
 	switch selection {
+	case "gpu":
+		if runtime.GOOS == "android" {
+			decoder, err := openMediaCodecVideoFrameDecoder(inputPath)
+			if err != nil {
+				return nil, fmt.Errorf("GPU sticker mode requires Android hardware MediaCodec; software fallback is disabled: %w", err)
+			}
+			return decoder, nil
+		}
+		return nil, errors.New("Vulkan Video H.264 decoder is not implemented for this platform yet; .gpu will not fall back to a CPU decoder")
 	case "go":
 		return openGoVideoFrameDecoder(inputPath)
 	case "mediacodec":
@@ -144,7 +154,7 @@ func openVideoFrameDecoder(inputPath, selection string) (videoFrameDecoder, erro
 		}
 		return software, nil
 	default:
-		return nil, fmt.Errorf("unsupported video decoder selection %q: use auto, mediacodec, or go", selection)
+		return nil, fmt.Errorf("unsupported video decoder selection %q: use auto, mediacodec, go, or gpu", selection)
 	}
 }
 

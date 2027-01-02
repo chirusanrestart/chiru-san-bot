@@ -203,6 +203,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y glslang-tools
 
+      - name: Install Linux Vulkan build dependencies
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev glslang-tools
+
       - name: Build standalone media engine
         working-directory: media-engine
         env:
@@ -262,6 +268,32 @@ jobs:
         with:
           name: chiru-media-engine-vulkan-${{ matrix.artifact }}
           path: media-engine/dist/chiru-media-vulkan-${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build Linux AMD64 Vulkan resize helper
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          glslangValidator -V --target-env vulkan1.0 \
+            media-engine/vulkan/resize.comp \
+            -o media-engine/vulkan/resize.spv
+          python3 media-engine/vulkan/embed_spirv.py \
+            media-engine/vulkan/resize.spv \
+            media-engine/vulkan/resize_spv.h
+          cmake -S media-engine/vulkan -B build/vulkan/linux-amd64 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/vulkan/linux-amd64 --target chiru-media-vulkan --parallel "$(nproc)"
+          install -m 755 build/vulkan/linux-amd64/chiru-media-vulkan \
+            media-engine/dist/chiru-media-vulkan-linux-amd64
+
+      - name: Upload Linux AMD64 Vulkan helper
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        uses: actions/upload-artifact@v6
+        with:
+          name: chiru-media-engine-vulkan-linux-amd64
+          path: media-engine/dist/chiru-media-vulkan-linux-amd64
           if-no-files-found: error
           retention-days: 14
 

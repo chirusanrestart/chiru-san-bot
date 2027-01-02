@@ -13,7 +13,7 @@ func usage() string {
 		"Usage:\n" +
 		"  chiru-media-engine sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"  chiru-media-engine gif-sticker-webp INPUT.gif OUTPUT.webp [QUALITY]\n" +
-		"  chiru-media-engine video-sticker-webp INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES]\n" +
+		"  chiru-media-engine video-sticker-webp INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES] [gpu]\n" +
 		"  chiru-media-engine webp-to-png INPUT OUTPUT\n" +
 		"  chiru-media-engine gpu-sticker-webp INPUT OUTPUT [QUALITY]\n" +
 		"  chiru-media-engine gpu-frame-batch OUTPUT_DIR QUALITY INPUT_1 [INPUT_2 ...]\n" +
@@ -22,9 +22,9 @@ func usage() string {
 		"Commands:\n" +
 		"  sticker-webp        Convert a still image into a 512x512 WebP sticker.\n" +
 		"  gif-sticker-webp    Convert an animated GIF with the experimental pure-Go encoder.\n" +
-		"  video-sticker-webp  Decode MP4/WebM in Go and encode an animated WebP without FFmpeg.\n" +
+		"  video-sticker-webp  Decode video, Vulkan-resize frames in gpu mode, and encode animated WebP with Go.\n" +
 		"  webp-to-png         Decode the first WebP frame into a PNG image.\n" +
-		"  gpu-sticker-webp    Resize a still image with Vulkan when available.\n" +
+		"  gpu-sticker-webp    Decode a still image in Go, require Vulkan resize, and encode WebP with Go.\n" +
 		"  gpu-frame-batch     Resize 1-32 still frames in one Vulkan session, with CPU fallback.\n" +
 		"  gpu-probe           Inspect GPU properties, Vulkan Compute and Vulkan Video H.264 extensions.\n"
 }
@@ -110,8 +110,8 @@ func run(args []string) error {
 		return nil
 
 	case "video-sticker-webp":
-		if len(args) < 3 || len(args) > 5 {
-			return errors.New("video-sticker-webp expects INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES]\n" + usage())
+		if len(args) < 3 || len(args) > 6 {
+			return errors.New("video-sticker-webp expects INPUT OUTPUT [QUALITY] [MAX_OUTPUT_BYTES] [gpu]\n" + usage())
 		}
 		quality := defaultVideoQuality
 		if len(args) >= 4 {
@@ -129,7 +129,15 @@ func run(args []string) error {
 			}
 			maxOutputBytes = parsedLimit
 		}
-		report, err := convertVideoToAnimatedWebP(args[1], args[2], quality, maxOutputBytes)
+		options := videoStickerOptions{}
+		if len(args) == 6 {
+			if args[5] != "gpu" {
+				return fmt.Errorf("invalid video sticker mode %q: use gpu", args[5])
+			}
+			options.requireVulkanResize = true
+			options.decoderSelection = "gpu"
+		}
+		report, err := convertVideoToAnimatedWebP(args[1], args[2], quality, maxOutputBytes, options)
 		if err != nil {
 			return err
 		}

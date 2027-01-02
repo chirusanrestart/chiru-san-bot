@@ -268,20 +268,20 @@ type videoEncodeStats struct {
 	decoder       string
 }
 
-func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) {
+type videoStickerOptions struct {
+	requireVulkanResize bool
+	decoderSelection    string
+}
+
+func resizeVideoFrameBatch(frames []*image.NRGBA, requireVulkan bool) ([]*image.NRGBA, bool, error) {
 	if len(frames) == 0 {
 		return nil, false, errors.New("video frame batch is empty")
 	}
 
-	fallbackReason := ""
 	width, height, validationErr := validateRGBAFrameBatch(frames)
-	if validationErr != nil {
-		fallbackReason = fmt.Sprintf("invalid Vulkan frame batch: %v", validationErr)
-	} else {
+	if validationErr == nil {
 		contentWidth, contentHeight, offsetX, offsetY, geometryErr := gpuFitGeometry(width, height, stickerSize)
-		if geometryErr != nil {
-			fallbackReason = fmt.Sprintf("Vulkan geometry unavailable: %v", geometryErr)
-		} else {
+		if geometryErr == nil {
 			resized, device, gpuErr := resizeRGBAFramesWithVulkan(
 				frames, contentWidth, contentHeight, offsetX, offsetY,
 			)
@@ -289,11 +289,22 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) 
 				log.Printf("chiru-media-engine: video resize backend=Vulkan-GPU device=%q frames=%d", device, len(frames))
 				return resized, true, nil
 			}
-			fallbackReason = fmt.Sprintf("Vulkan helper failed: %v", gpuErr)
+			if requireVulkan {
+				return nil, false, fmt.Errorf("Vulkan GPU resize is required for every video frame: %w", gpuErr)
+			}
+			validationErr = fmt.Errorf("Vulkan helper failed: %w", gpuErr)
+		} else {
+			validationErr = fmt.Errorf("Vulkan geometry unavailable: %w", geometryErr)
 		}
+	} else {
+		validationErr = fmt.Errorf("invalid Vulkan frame batch: %w", validationErr)
 	}
 
-	log.Printf("chiru-media-engine: video resize backend=CPU fallback=true frames=%d reason=%s", len(frames), fallbackReason)
+	if requireVulkan {
+		return nil, false, fmt.Errorf("Vulkan GPU resize is required: %w", validationErr)
+	}
+
+	log.Printf("chiru-media-engine: video resize backend=CPU fallback=true frames=%d reason=%s", len(frames), validationErr)
 	resized := make([]*image.NRGBA, len(frames))
 	for index, frame := range frames {
 		fitted, err := fitToSquare(frame, stickerSize)
@@ -304,6 +315,7 @@ func resizeVideoFrameBatch(frames []*image.NRGBA) ([]*image.NRGBA, bool, error) 
 	}
 	return resized, false, nil
 }
+
 func videoFrameBatchWouldExceedLimit(currentBytes, nextFrameBytes int64) bool {
 	if currentBytes < 0 || nextFrameBytes < 0 || currentBytes > maxGPUFrameBatchInputBytes {
 		return true
@@ -326,7 +338,7 @@ func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimation
 		pixels[index] = frame.pixels
 	}
 
-	resized, usedGPU, resizeErr := resizeVideoFrameBatch(pixels)
+	resized, usedGPU, resizeErr := resizeVideoFrameBatch(pixels, false)
 	if resizeErr != nil {
 		return resizeErr
 	}
@@ -347,7 +359,7 @@ func flushVideoFrameBatch(encoder *animation.AnimEncoder, batch []videoAnimation
 	return nil
 }
 
-func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFrame, stats *videoEncodeStats) error {
+func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFrame, stats *videoEncodeStats, requireVulkan bool) error {
 	if cache == nil || stats == nil {
 		return errors.New("video frame cache or encode stats is nil")
 	}
@@ -365,7 +377,7 @@ func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFra
 		pixels[index] = frame.pixels
 	}
 
-	resized, usedGPU, err := resizeVideoFrameBatch(pixels)
+	resized, usedGPU, err := resizeVideoFrameBatch(pixels, requireVulkan)
 	if err != nil {
 		return err
 	}
@@ -386,7 +398,7 @@ func flushVideoFrameCacheBatch(cache *videoFrameCache, batch []videoAnimationFra
 	return nil
 }
 
-func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (videoEncodeStats, error) {
+func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache, requireVulkan bool) (videoEncodeStats, error) {
 	stats := videoEncodeStats{}
 	if decoder == nil || cache == nil {
 		return stats, errors.New("video frame decoder or cache is nil")
@@ -408,7 +420,7 @@ func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (video
 	var lastObservedIntervalTicks int64
 
 	flush := func() error {
-		if err := flushVideoFrameCacheBatch(cache, batch, &stats); err != nil {
+		if err := flushVideoFrameCacheBatch(cache, batch, &stats, requireVulkan); err != nil {
 			return err
 		}
 		for index := range batch {
@@ -497,8 +509,11 @@ func streamVideoFrames(decoder videoFrameDecoder, cache *videoFrameCache) (video
 	return stats, nil
 }
 
-func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEncodeStats, error) {
-	selection := strings.ToLower(strings.TrimSpace(os.Getenv("CHIRU_VIDEO_STICKER_DECODER")))
+func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache, options videoStickerOptions) (videoEncodeStats, error) {
+	selection := strings.ToLower(strings.TrimSpace(options.decoderSelection))
+	if selection == "" {
+		selection = strings.ToLower(strings.TrimSpace(os.Getenv("CHIRU_VIDEO_STICKER_DECODER")))
+	}
 	if selection == "" {
 		selection = "auto"
 	}
@@ -508,7 +523,7 @@ func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEnc
 		return videoEncodeStats{}, err
 	}
 	log.Printf("chiru-media-engine: video decoder selected=%s requested=%s", decoder.Name(), selection)
-	streamStats, streamErr := streamVideoFrames(decoder, cache)
+	streamStats, streamErr := streamVideoFrames(decoder, cache, options.requireVulkanResize)
 	closeErr := decoder.Close()
 
 	if shouldFallbackToGo(selection, streamStats, streamErr) {
@@ -520,7 +535,7 @@ func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEnc
 				streamErr, fallbackOpenErr,
 			)
 		}
-		fallbackStats, fallbackStreamErr := streamVideoFrames(software, cache)
+		fallbackStats, fallbackStreamErr := streamVideoFrames(software, cache, options.requireVulkanResize)
 		fallbackCloseErr := software.Close()
 		if fallbackStreamErr != nil {
 			return fallbackStats, fmt.Errorf(
@@ -546,6 +561,13 @@ func decodeVideoToFrameCache(inputPath string, cache *videoFrameCache) (videoEnc
 func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, quality, maxOutputBytes int, stats videoEncodeStats) (string, error) {
 	if cache == nil {
 		return "", errors.New("video frame cache is nil")
+	}
+	if len(requestedOptions) > 1 {
+		return "", errors.New("at most one video sticker options value may be supplied")
+	}
+	var options videoStickerOptions
+	if len(requestedOptions) == 1 {
+		options = requestedOptions[0]
 	}
 	if quality < 1 || quality > 100 {
 		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
@@ -609,7 +631,7 @@ func encodeVideoFrameCacheAtQuality(cache *videoFrameCache, outputPath string, q
 	), nil
 }
 
-func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int) (string, error) {
+func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutputBytes int, requestedOptions ...videoStickerOptions) (string, error) {
 	if quality < 1 || quality > 100 {
 		return "", fmt.Errorf("quality must be from 1 to 100, got %d", quality)
 	}
@@ -626,7 +648,7 @@ func convertVideoToAnimatedWebP(inputPath, outputPath string, quality, maxOutput
 	}
 	defer func() { _ = cache.Close() }()
 
-	stats, err := decodeVideoToFrameCache(inputPath, cache)
+	stats, err := decodeVideoToFrameCache(inputPath, cache, options)
 	if err != nil {
 		return "", err
 	}
