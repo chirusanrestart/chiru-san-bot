@@ -1,99 +1,62 @@
-# Android Hardware Video Sticker Implementation Plan
+# Strict Vulkan Video H.264 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the opt-in Go video-sticker backend fast enough for Android by using the device media decoder, preserving Vulkan resizing, and avoiding repeated source decoding during WebP quality retries.
+**Goal:** Establish a verified Android Vulkan Video H.264 capability gate and ensure strict `.gpu` never decodes through MediaCodec or the Go CPU decoder.
 
-**Architecture:** Android-only cgo code wraps NDK MediaExtractor/MediaCodec and yields YUV 4:2:0 frames to the existing Go conversion pipeline. Vulkan continues to resize frames when available; the Go animated-WebP encoder remains the final encoder. A bounded disk-backed cache holds resized frames so the output can be retried at lower qualities without decoding the source again. Linux and unsupported Android devices use the existing Go decoder.
+**Architecture:** The native Vulkan helper enumerates required video extensions, queue-family codec operations, H.264 4:2:0 8-bit profiles, and sampled YUV420 decode-output formats. The Go command reports this as capability-only. Strict video decoder selection fails closed until the actual Vulkan Video decoder is implemented; the static sticker path remains operational.
 
-**Tech Stack:** Go, Node.js 24, Android NDK 27.2.12479018, NDK MediaCodec/MediaExtractor/AImageReader, existing Vulkan helper, existing Go animated-WebP encoder.
+**Tech Stack:** Go, C++17, Vulkan 1.1+ queue-family properties2, VK_KHR_video_queue, VK_KHR_video_decode_queue, VK_KHR_video_decode_h264, Android NDK, Node.js tests.
 
 **Spec:** `docs/superpowers/specs/2027-01-01-android-hardware-video-sticker-design.md`
 
 ## Global Constraints
 
-- Keep `CHIRU_VIDEO_STICKER_BACKEND=go` opt-in; FFmpeg remains the default backend.
-- Keep `GOMAXPROCS`, CPU concurrency, memory-controller policy, and all existing device settings unchanged.
-- Keep Whatsmeow transport, yt-dlp/H.264 selection, MP4 remux, audio, FIGSOM, image stickers, GIF stickers, metadata, and the 1,000,000-byte cap unchanged.
-- Android MediaCodec is an optional decoder only; the Go WebP encoder remains CPU-based.
-- Linux stays `CGO_ENABLED=0`; Android ARMv7 and ARM64 use the pinned NDK with cgo enabled.
-- MediaCodec initialization failure may fall back in `auto`; mid-stream failures must be surfaced instead of silently mixing decoder output.
-- Do not merge this stacked test work or enable it in the production bot.
+- Do not use MediaCodec or Go software decoding from strict `.gpu` mode.
+- Do not change the normal `auto`, `mediacodec`, or `go` decoder paths.
+- Do not change CPU/GOMAXPROCS policy or the existing bot/device settings.
+- Keep static `.gpu` stickers working with Vulkan Compute resize and Go WebP encoding.
+- Do not claim hardware decode is implemented from a capability-probe result.
+- Do not merge or publish the experimental branch.
 
 ## Review Focus
 
-- Android vendor decoder returns padded or pixel-strided YUV planes: preserve the correct pixels and reject truncated plane buffers.
-- MediaCodec outputs reordered or repeated timestamps: sampler must retain monotonic presentation order and avoid duplicate timestamps.
-- Decoder initialization succeeds but no output image arrives: terminate with a bounded, descriptive error rather than waiting forever.
-- Disk is full or the temporary frame cache is truncated: clean up temporary files and return a useful error without leaving a partial WebP.
-- Vulkan is unavailable or loses the device: CPU resize fallback must still complete without changing the output cap.
+- Vulkan loader or device reports API 1.0: do not call queue-family properties2 as though core 1.1 were available.
+- Extensions exist but no queue family advertises H.264 decode: report unavailable.
+- Queue advertises decode but no H.264 4:2:0 8-bit profile is accepted: report unavailable.
+- Decode profile works but no sampled YUV420 output format is supported: report unavailable.
+- A strict `.gpu` request arrives before the decoder is integrated: fail before invoking any alternate decoder.
 
 ---
 
-### Task 1: Bounded decoded-frame cache and single-decode retries
+### Task 1: Strict Vulkan Video capability probe and fail-closed decoder selection
 
 **Files:**
-- Create: `media-engine/video_frame_cache.go`
-- Test: `media-engine/video_frame_cache_test.go`
-- Modify: `media-engine/video_sticker.go`
-- Modify: `media-engine/adaptive_webp.go`
-- Test: `media-engine/adaptive_webp_test.go`
-- Test: `media-engine/video_sticker_test.go`
-
-**Interfaces:**
-- `newVideoFrameCache(tempDir string, maxFrames int) (*videoFrameCache, error)`
-- `(*videoFrameCache).Append(frame *image.NRGBA, duration time.Duration) error`
-- `(*videoFrameCache).Replay(consume func(*image.NRGBA, time.Duration) error) error`
-- `(*videoFrameCache).Close() error`
-- `videoAdaptiveWebPQualities(requested int) []int`
-
-- [x] Write tests for frame/duration round-trip
-- [x] Run the focused Go tests
-- [x] Implement the temporary-file cache
-- [x] Write tests proving the video quality ladder
-- [x] Run the adaptive-quality tests
-- [x] Change video conversion to decode
-- [x] Run `go test ./...` from `media-engine`
-
-### Task 2: Android NDK MediaCodec decoder
-
-**Files:**
-- Create: `media-engine/android_mediacodec.h`
-- Create: `media-engine/android_mediacodec.c`
-- Create: `media-engine/android_mediacodec_android.go`
-- Create: `media-engine/android_mediacodec_stub.go`
-- Create: `media-engine/video_decoder.go`
-- Test: `media-engine/video_decoder_test.go`
-- Modify: `media-engine/video_sticker.go`
-- Modify: `media-engine/go.mod` only if a testable helper dependency is strictly required.
-
-**Interfaces:**
-- `videoFrameDecoder` exposes backend name, time base, duration, frame iteration, and close.
-- `openVideoFrameDecoder(inputPath string, selection string) (videoFrameDecoder, error)`
-- Decoder selection values are `auto`, `mediacodec`, and `go`.
-
-- [x] Write host-side tests for decoder selection:
-- [ ] Run the focused tests and confirm RED before implementation.
-- [ ] Implement the Go decoder adapter around the existing go-avkit container reader and decoder iterator.
-- [ ] Implement the Android cgo adapter using NDK MediaExtractor, MediaCodec, and AImageReader YUV_420_888 planes. Copy each frame into Go-owned memory before releasing the AImage; validate plane lengths, row strides, pixel strides, dimensions, EOS, and timestamps.
-- [ ] In `auto`, fall back to Go only when MediaCodec cannot initialize before emitting a frame. Do not fall back after a mid-stream decode or callback error.
-- [ ] Integrate the decoder abstraction into the existing sampler/frame-cache pipeline without changing frame limits or GOMAXPROCS.
-- [ ] Run `go test ./...` on Linux; expected: all tests pass and Linux continues using the Go decoder.
-
-### Task 3: Android build, diagnostics, and regression verification
-
-**Files:**
-- Modify: `.github/workflows/chiru-media-engine.yml`
+- Modify: `media-engine/vulkan/main.cpp`
 - Modify: `media-engine/main.go`
-- Modify: `media-engine/video_sticker.go`
-- Modify: `src/services/mediaEngine.js` only if needed for structured diagnostics; preserve the 600,000 ms video timeout unless measurements demonstrate a justified change.
-- Modify: `media-engine/VIDEO_STICKER.md`
-- Modify: `docs/superpowers/specs/2027-01-01-android-hardware-video-sticker-design.md` if implementation constraints differ.
+- Modify: `media-engine/video_decoder.go`
+- Test: `media-engine/video_decoder_test.go`
+- Test: `media-engine/gpu_probe_test.go`
+- Modify: `docs/superpowers/specs/2027-01-01-android-hardware-video-sticker-design.md`
 
-- [ ] Add phase diagnostics for selected decoder, decode time, frame count, GPU/CPU resize counts, cache bytes, encode-attempt count, chosen quality, output bytes, and total duration.
-- [ ] Keep the existing `GOMAXPROCS` diagnostic and do not change its value or policy.
-- [ ] Enable NDK cgo linking for Android ARMv7 and ARM64 using the current pinned NDK; keep Linux targets CGO-disabled.
-- [ ] Add tests that verify timeouts for unrelated media-engine commands remain unchanged.
-- [ ] Run Go tests, Go vet, Node tests, and Android ARMv7/ARM64 cross-builds in GitHub Actions; expected: every required job succeeds.
-- [ ] Inspect the resulting artifacts and SHA-256 checksums for the exact branch commit.
-- [ ] Document that actual MediaCodec selection, playback, timing, and RAM/disk use still require testing on the Samsung A10s before considering the path ready.
+**Interfaces:**
+- Native helper command: `chiru-media-vulkan probe`.
+- Machine-readable fields: `h264_decode_queue`, `h264_baseline_420_8bit`, `h264_main_420_8bit`, `h264_high_420_8bit`, and `h264_decode_ready`.
+- Strict decoder selection: `openVideoFrameDecoder(inputPath, "gpu")` returns an explicit error until Vulkan Video decode is integrated.
+
+- [x] Replace extension-only probing with queue-family H.264 operation checks.
+- [x] Query Baseline, Main, and High progressive 4:2:0 8-bit profiles.
+- [x] Query sampled YUV420 decode-output formats.
+- [x] Make `gpu-probe video` report capability-only and backend-not-integrated states.
+- [x] Make strict `.gpu` video mode reject MediaCodec and Go CPU decode.
+- [x] Add regression coverage for strict selection and report fields.
+- [ ] Run `go test ./...` in `media-engine`.
+- [ ] Run `go test -tags noasm ./...` in `media-engine`.
+- [ ] Run `go vet ./...` in `media-engine`.
+- [ ] Build Linux AMD64 and Android ARMv7/ARM64 helper binaries.
+- [ ] Run the probe on the actual Samsung A10s and record its output.
+- [ ] Do not begin Vulkan Video session/DPB implementation unless the real device passes the capability gate.
+
+## Deferred work: actual Vulkan Video decoder
+
+A follow-up plan is required after the on-device capability result. It must cover container sample extraction, H.264 access-unit and SPS/PPS parsing, Vulkan video-session creation, session parameter updates, decoded-picture-buffer/reference slots, bitstream buffers, queue synchronization, YCbCr conversion/resize on Vulkan, host readback for Go WebP encoding, and end-to-end video fixtures. This is intentionally not represented as complete by Task 1.
