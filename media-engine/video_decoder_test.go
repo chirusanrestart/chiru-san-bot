@@ -8,6 +8,17 @@ import (
 	"testing"
 )
 
+
+func TestOpenVideoFrameDecoderGPURejectsNonVulkanDecoders(t *testing.T) {
+	_, err := openVideoFrameDecoder(filepath.Join(t.TempDir(), "missing.mp4"), "gpu")
+	if err == nil || !strings.Contains(err.Error(), "Vulkan Video H.264 decoder is not integrated") {
+		t.Fatalf("GPU decoder error = %v, want strict Vulkan Video integration error", err)
+	}
+	if strings.Contains(err.Error(), "MediaCodec") == false || strings.Contains(err.Error(), "Go CPU decoding") == false {
+		t.Fatalf("GPU decoder error must state that MediaCodec and Go CPU decoding are forbidden: %v", err)
+	}
+}
+
 func TestOpenVideoFrameDecoderRejectsUnknownSelection(t *testing.T) {
 	_, err := openVideoFrameDecoder("unused.mp4", "automatic")
 	if err == nil || !strings.Contains(err.Error(), "unsupported video decoder") {
