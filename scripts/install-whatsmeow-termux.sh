@@ -239,7 +239,7 @@ download_release_asset() {
     fail "O checksum de $asset_name não está presente em $checksum_name."
   [[ "$expected_digest" =~ ^[[:xdigit:]]{64}$ ]] ||
     fail "O checksum publicado para $asset_name tem formato inválido."
-  printf '%s  %s\\n' "$expected_digest" "$output_path" | sha256sum -c - >/dev/null ||
+  printf '%s  %s\n' "$expected_digest" "$output_path" | sha256sum -c - >/dev/null ||
     fail "Checksum SHA-256 inválido para $asset_name."
   [ -s "$output_path" ] || fail "O arquivo baixado de $asset_name está vazio."
 }
