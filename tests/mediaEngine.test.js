@@ -117,7 +117,7 @@ test("rejects unsupported media engine commands", async () => {
     );
 });
 
-test("GPU sticker CLI falls back to CPU when the Vulkan helper is missing", async () => {
+test("GPU sticker CLI rejects CPU resize when the Vulkan helper is missing", async () => {
     const previousVulkanBinary = process.env.CHIRU_MEDIA_VULKAN_BIN;
     process.env.CHIRU_MEDIA_VULKAN_BIN = path.join(os.tmpdir(), "chiru-vulkan-helper-intentionally-missing");
     const directory = await mkdtemp(path.join(os.tmpdir(), "chiru gpu media test "));
@@ -125,11 +125,11 @@ test("GPU sticker CLI falls back to CPU when the Vulkan helper is missing", asyn
     const output = path.join(directory, "gpu sticker.webp");
     try {
         await writeFile(input, makeRgbaPng());
-        const report = await runMediaEngine("gpu-sticker-webp", [input, output, "80"]);
-        assert.match(report, /backend=CPU/);
-        const webp = await readFile(output);
-        assert.equal(webp.toString("ascii", 0, 4), "RIFF");
-        assert.equal(webp.toString("ascii", 8, 12), "WEBP");
+        await assert.rejects(
+            runMediaEngine("gpu-sticker-webp", [input, output, "80"]),
+            /Vulkan GPU resize is required/
+        );
+        await assert.rejects(readFile(output), { code: "ENOENT" });
     } finally {
         await rm(directory, { recursive: true, force: true });
         if (previousVulkanBinary === undefined) delete process.env.CHIRU_MEDIA_VULKAN_BIN;
