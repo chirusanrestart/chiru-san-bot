@@ -248,7 +248,7 @@ download_actions_artifact() {
 
 download_actions_artifact "$ARTIFACT_COMMIT" 464720147 "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "whatsmeow"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "media-engine"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "chiru-media-engine-vulkan-$ARCH" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "chiru-media-engine-vulkan-android-$ARCH" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "mp4-remux"
 
 for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
