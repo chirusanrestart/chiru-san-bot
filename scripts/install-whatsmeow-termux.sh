@@ -221,7 +221,7 @@ printf 'Commit de origem da ponte uTLS: %s\n' "$UTLS_ARTIFACT_COMMIT"
 printf 'Commit de origem do Ruby: %s\n' "$RUBY_ARTIFACT_COMMIT"
 
 download_actions_artifact() {
-  local commit="$1" workflow_id="$2" artifact_name="$3" output_path="$4" label="$5"
+  local commit="$1" workflow_id="$2" artifact_name="$3" output_path="$4" label="$5" entry_name="${6:-$3}"
   local runs_json="$TMP_DIR/${label}-runs.json" artifacts_json="$TMP_DIR/${label}-artifacts.json"
   local run_id artifact_id artifact_digest zip_path entry actual_digest
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Commit inválido para $artifact_name."
@@ -240,15 +240,15 @@ download_actions_artifact() {
     actual_digest="sha256:$(sha256sum "$zip_path" | cut -d " " -f 1)"
     [ "$actual_digest" = "$artifact_digest" ] || fail "Checksum inválido no ZIP de $artifact_name."
   fi
-  entry="$(unzip -Z1 "$zip_path" | awk -v name="$artifact_name" '$0 == name || $0 ~ ("/" name "$") { print; exit }')"
-  [ -n "$entry" ] || fail "O ZIP de $artifact_name não contém o arquivo esperado."
+  entry="$(unzip -Z1 "$zip_path" | awk -v name="$entry_name" '$0 == name || $0 ~ ("/" name "$") { print; exit }')"
+  [ -n "$entry" ] || fail "O ZIP de $artifact_name não contém o arquivo esperado ($entry_name)."
   unzip -p "$zip_path" "$entry" > "$output_path" || fail "Falha ao extrair $artifact_name."
   [ -s "$output_path" ] || fail "O arquivo extraído de $artifact_name está vazio."
 }
 
 download_actions_artifact "$ARTIFACT_COMMIT" 464720147 "$BINARY_NAME" "$TMP_DIR/$BINARY_NAME" "whatsmeow"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MEDIA_ENGINE_BINARY_NAME" "$TMP_DIR/$MEDIA_ENGINE_BINARY_NAME" "media-engine"
-download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$VULKAN_HELPER_BINARY_NAME" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan"
+download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "chiru-media-engine-vulkan-$ARCH" "$TMP_DIR/$VULKAN_HELPER_BINARY_NAME" "vulkan" "$VULKAN_HELPER_BINARY_NAME"
 download_actions_artifact "$ARTIFACT_COMMIT" 467005623 "$MP4_REMUX_BINARY_NAME" "$TMP_DIR/$MP4_REMUX_BINARY_NAME" "mp4-remux"
 
 for binary in "$BINARY_NAME" "$MEDIA_ENGINE_BINARY_NAME" "$VULKAN_HELPER_BINARY_NAME" "$MP4_REMUX_BINARY_NAME"; do chmod 700 "$TMP_DIR/$binary"; done
